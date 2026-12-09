@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Fase 3 — rodando</title>
+  <style>body { margin: 16px; background: #1b1f27; color: #dfe6f0; font: 13px ui-monospace, Consolas, monospace; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: testa isolados os módulos da "física do
+    imprevisto" (src/sim/collide.js, attributes.js, execution.js), sem a partida.
+    O título vira "pronto" e o resultado fica em window.__result.
+    Cada bloco tem um campo "ok" que diz se a regra que ele prova se sustenta.
+  -->
+  <pre id="out">rodando…</pre>
+  <script type="module">
+    import { collideBall, collideGoalFrame, onBounce, resolveChallenge } from '../src/sim/collide.js';
+    import { rollSquad, physical, chooseFoot, ATTR_KEYS } from '../src/sim/attributes.js';
+    import { pressureOn, balanceOf, kickError, touchError } from '../src/sim/execution.js';
+    import { makeRng } from '../src/sim/util.js';
+    import { PITCH, BALL } from '../src/config.js';
+
+    const DT = 1 / 60, HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth, GH = PITCH.goalHeight;
+    const mkBall = (x, y, z, vx, vy, vz) => ({ x, y, z, px: x, py: y, pz: z, vx, vy, vz, spinY: 0 });
+    const mkPlayer = (x, z, o = {}) => ({ x, z, px: x, pz: z, vx: 0, vz: 0, facing: Math.PI, height: 1.8, team: 1, role: 'DF', action: 'none', stamina: 1, ...o });
+    const fly = (b, dt = DT) => { b.px = b.x; b.py = b.y; b.pz = b.z; b.x += b.vx * dt; b.y = Math.max(BALL.radius, b.y + b.vy * dt); b.z += b.vz * dt; };
+    const mean = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
+    const sd = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((v) => (v - m) ** 2))); };
+    const r2 = (v) => +v.toFixed(2), r3 = (v) => +v.toFixed(3);
+    const R = {};
+
+    // 1. A bola não atravessa corpo, nem a 33 m/s, e nunca sai mais rápida do que entrou.
+    {
+      const rng = makeRng(11);
+      let shots = 0, hits = 0, through = 0, nutmeg = 0, faster = 0, nan = 0;
+      const parts = {}, angles = [];
+      for (const speed of [8, 18, 33]) for (const y of [0.12, 0.6, 1.2, 1.7]) for (let i = 0; i < 60; i++) {
+        // Um jogador só, e a bola mirada dentro da largura da parte do corpo
+        // naquela altura (a cabeça é mais estreita que o tronco: com uma fila de
+        // jogadores, bola na altura da cabeça passa entre duas cabeças, e está certo).
+        const wall = [mkPlayer(10, 0)];
+        const half = (y < 1.8 * 0.52 ? 0.19 : y < 1.8 * 0.82 ? 0.23 : 0.11) + BALL.radius - 0.03;
+        const z0 = (rng() * 2 - 1) * half;
+        const b = mkBall(0, y, z0, speed, 0, 0);
+        shots++;
+        let hit = null;
+        for (let s = 0; s < 120 && !hit && b.x < 12; s++) { fly(b); hit = collideBall(b, wall, { rng, dt: DT }); }
+        if (!Number.isFinite(b.x + b.y + b.z + b.vx + b.vz)) nan++;
+        if (hit) {
+          hits++; parts[hit.part] = (parts[hit.part] || 0) + 1;
+          if (Math.hypot(b.vx, b.vz) > speed + 0.01) faster++;
+          angles.push(Math.atan2(b.vz, b.vx));
+        } else if (y < 0.3) nutmeg++; else through++;
+      }
+      R.corpo = { chutes: shots, bateram: hits, atravessaram: through, canetas: nutmeg, maisRapidaQueEntrou: faster, valorInvalido: nan,
+        partes: parts, variacaoDoDesvioEmGraus: r2(sd(angles) * 57.3), ok: through === 0 && faster === 0 && nan === 0 && sd(angles) > 0.3 };
+    }
+
+    // 2. Trave: o resultado muda com o ponto em que a bola pega, sem sorteio pesado.
+    {
+      const rng = makeRng(5);
+      const out = { golLimpo: 0, traveEEntra: 0, traveEVolta: 0, traveESai: 0, fora: 0 };
+      let faster = 0, n = 0;
+      for (let z = 3.3; z <= 4.05; z += 0.005) {
+        const b = mkBall(HL - 6, 0.5, z, 25, 0, 0);
+        let hit = null, speed0 = 25;
+        for (let s = 0; s < 60; s++) {
+          fly(b);
+          const h = collideGoalFrame(b, DT, rng);
+          if (h) { hit = h; if (Math.hypot(b.vx, b.vy, b.vz) > speed0 + 0.01) faster++; }
+          if (b.x > HL + 0.5 || b.x < HL - 7) break;
+        }
+        n++;
+        const inside = b.x > HL && Math.abs(b.z) < GHW;
+        if (!hit) out[inside ? 'golLimpo' : 'fora']++;
+        else if (inside) out.traveEEntra++;
+        else if (b.vx < 0) out.traveEVolta++;
+        else out.traveESai++;
+      }
+      // Travessão: mesma coisa na altura.
+      const bar = { passaPorBaixo: 0, travessaoEEntra: 0, travessaoEVolta: 0, travessaoESobe: 0, porCima: 0 };
+      for (let y = 2.1; y <= 2.8; y += 0.005) {
+        const b = mkBall(HL - 6, y, 0, 25, 0, 0);
+        let hit = null;
+        for (let s = 0; s < 60; s++) { fly(b); const h = collideGoalFrame(b, DT, rng); if (h) hit = h; if (b.x > HL + 0.5 || b.x < HL - 7) break; }
+        if (!hit) bar[b.y < GH ? 'passaPorBaixo' : 'porCima']++;
+        else if (b.x > HL && b.y < GH) bar.travessaoEEntra++;
+        else if (b.vx < 0) bar.travessaoEVolta++;
+        else bar.travessaoESobe++;
+      }
+      R.trave = { poste: out, travessao: bar, maisRapidaQueEntrou: faster,
+        ok: faster === 0 && out.traveEEntra > 0 && out.traveEVolta > 0 && out.traveESai > 0 && bar.travessaoEEntra > 0 && bar.travessaoEVolta > 0 };
+    }
+
+    // 3. Quique: efeito para trás freia, para a frente corre, de lado desvia.
+    {
+      const rng = makeRng(3);
+      const run = (top, spin) => { const v = [], a = []; for (let i = 0; i < 300; i++) { const b = mkBall(0, 0.11, 0, 12, 4, 0); b.topSpin = top; b.spinY = spin; onBounce(b, rng); v.push(Math.hypot(b.vx, b.vz)); a.push(Math.atan2(b.vz, b.vx) * 57.3); } return { velocidade: r2(mean(v)), desvioGraus: r2(mean(a)), variacaoGraus: r2(sd(a)) }; };
+      const neutro = run(0, 0), tras = run(-12, 0), frente = run(5, 0), lado = run(0, 40), outroLado = run(0, -40);
+      R.quique = { neutro, efeitoParaTras: tras, efeitoParaFrente: frente, efeitoLateral: lado, efeitoLateralOposto: outroLado,
+        ok: tras.velocidade < neutro.velocidade && frente.velocidade > neutro.velocidade && lado.desvioGraus > 2 && outroLado.desvioGraus < -2 && neutro.variacaoGraus > 0.1 };
+    }
+
+    // 4. Dividida: o mais forte e mais embalado leva mais vezes, mas não sempre.
+    {
+      const rng = makeRng(8);
+      const trial = (sa, sb, va) => { let a = 0, b = 0, none = 0; for (let i = 0; i < 2000; i++) { const A = mkPlayer(0, 0, { vx: va, team: 0 }), B = mkPlayer(1, 0, { vx: -3 }); const ball = mkBall(0.5, 0.11, 0, 0, 0, 0); const r = resolveChallenge(ball, A, B, rng, sa, sb); if (r.favor === A) a++; else if (r.favor === B) b++; else none++; } return { a: r2(a / 2000), b: r2(b / 2000), ninguem: r2(none / 2000) }; };
+      const igual = trial(0.5, 0.5, 3), forte = trial(0.8, 0.3, 3), embalado = trial(0.5, 0.5, 8);
+      R.dividida = { iguais: igual, aMaisForte: forte, aMaisEmbalado: embalado,
+        ok: Math.abs(igual.a - igual.b) < 0.06 && forte.a > forte.b + 0.25 && forte.b > 0.03 && embalado.a > embalado.b + 0.1 };
+    }
+
+    // 5. Atributos: média no meio da escala, posições diferentes entre si, mesmo sorteio para a mesma semente.
+    {
+      const slots = [['GK', 0], ['DF', -0.62], ['DF', -0.2], ['DF', 0.2], ['DF', 0.62], ['MF', -0.7], ['MF', -0.22], ['MF', 0.22], ['MF', 0.7], ['FW', -0.16], ['FW', 0.16]];
+      const squad = (seed, ratings) => { const ps = slots.map(([role, homeZ]) => ({ role, homeZ })); rollSquad(makeRng(seed), ps, ratings); return ps; };
+      const all = []; for (let s = 1; s <= 400; s++) all.push(...squad(s, null));
+      const byRole = (role, k) => r2(mean(all.filter((p) => p.role === role).map((p) => p.attrs[k])));
+      const overall = r2(mean(all.flatMap((p) => ATTR_KEYS.map((k) => p.attrs[k]))));
+      const left = r2(all.filter((p) => p.foot === 'L').length / all.length);
+      const leftOnLeft = r2(mean(all.filter((p) => p.homeZ < -0.4).map((p) => (p.foot === 'L' ? 1 : 0))));
+      const same = JSON.stringify(squad(77, null)) === JSON.stringify(squad(77, null));
+      const strong = mean(squad(5, { attack: 88, midfield: 88, defense: 88, pace: 88 }).flatMap((p) => ATTR_KEYS.map((k) => p.attrs[k])));
+      const weak = mean(squad(5, { attack: 58, midfield: 58, defense: 58, pace: 58 }).flatMap((p) => ATTR_KEYS.map((k) => p.attrs[k])));
+      const sprint = all.map((p) => physical({ ...p, stamina: 1 }).sprint);
+      const heights = all.map((p) => p.height);
+      R.atributos = { mediaGeral: overall, finalizacao: { DF: byRole('DF', 'shooting'), MF: byRole('MF', 'shooting'), FW: byRole('FW', 'shooting') },
+        desarme: { DF: byRole('DF', 'tackling'), FW: byRole('FW', 'tackling') }, canhotos: left, canhotosNaEsquerda: leftOnLeft,
+        alturas: [Math.min(...heights), r2(mean(heights)), Math.max(...heights)], velocidadeMaxima: [r2(Math.min(...sprint)), r2(mean(sprint)), r2(Math.max(...sprint))],
+        timeForteContraFraco: [r2(strong), r2(weak)], mesmaSementeMesmoElenco: same,
+        ok: Math.abs(overall - 0.5) < 0.03 && byRole('FW', 'shooting') > byRole('DF', 'shooting') + 0.2 && byRole('DF', 'tackling') > byRole('FW', 'tackling') + 0.2 && leftOnLeft > left + 0.2 && same && strong > weak + 0.2 && Math.abs(mean(sprint) - 1) < 0.02 };
+      // Pé: prefere o bom, usa o ruim quando a bola está do outro lado.
+      const righty = { foot: 'R', weakFoot: 0.5 };
+      R.pe = { bolaNaDireita: chooseFoot(righty, 0.2), bolaPoucoAEsquerda: chooseFoot(righty, -0.1), bolaBemAEsquerda: chooseFoot(righty, -0.4),
+        ok: !chooseFoot(righty, 0.2).weak && !chooseFoot(righty, -0.1).weak && chooseFoot(righty, -0.4).weak };
+    }
+
+    // 6. Erro: cresce com pressão, desequilíbrio, pé ruim e cansaço; cai com qualidade.
+    {
+      const rng = makeRng(21);
+      const P = (attrs = {}, o = {}) => ({ attrs: { passing: 0.5, shooting: 0.5, composure: 0.5, firstTouch: 0.5, vision: 0.5, heading: 0.5, tackling: 0.5, ...attrs }, weakFoot: 0.55, stamina: 1, ...o });
+      // Erro médio de um passe de 20 metros, em metros.
+      const miss = (p, kind, ctx) => { const a = []; for (let i = 0; i < 3000; i++) a.push(Math.abs(Math.tan(kickError(p, kind, ctx, rng).angle)) * 20); return r2(mean(a)); };
+      const livre = miss(P(), 'pass', { pressure: 0, balance: 1 });
+      const apertado = miss(P(), 'pass', { pressure: 0.8, balance: 1 });
+      const torto = miss(P(), 'pass', { pressure: 0, balance: 0.4 });
+      const peRuim = miss(P(), 'pass', { pressure: 0, balance: 1, weak: true });
+      const cansado = miss(P({}, { stamina: 0.1 }), 'pass', { pressure: 0, balance: 1 });
+      const tudoJunto = miss(P({}, { stamina: 0.2 }), 'pass', { pressure: 0.8, balance: 0.4, weak: true });
+      const craque = miss(P({ passing: 0.9, composure: 0.9 }), 'pass', { pressure: 0.8, balance: 1 });
+      const pernaDePau = miss(P({ passing: 0.2, composure: 0.2 }), 'pass', { pressure: 0.8, balance: 1 });
+      const chuteLivre = miss(P(), 'shot', { pressure: 0, balance: 1, power: 0.6 });
+      const chuteForte = miss(P(), 'shot', { pressure: 0, balance: 1, power: 1 });
+      const voleio = miss(P(), 'volley', { pressure: 0.3, balance: 0.7, firstTime: true, ballSpeed: 15 });
+      R.erroDoPasseA20m = { livre, apertado, corpoTorto: torto, peRuim, cansado, tudoJunto, craqueApertado: craque, pernaDePauApertado: pernaDePau,
+        chuteMedio: chuteLivre, chuteForcaMaxima: chuteForte, voleio,
+        ok: apertado > livre * 1.5 && torto > livre * 1.3 && peRuim > livre * 1.3 && cansado > livre && tudoJunto > apertado * 2 && craque < pernaDePau * 0.6 && chuteForte > chuteLivre && voleio > chuteLivre * 2 && livre < 0.5 };
+
+      // Domínio: quanto a bola escapa, e com que frequência fica em disputa.
+      const touch = (p, ctx) => { const h = []; let loose = 0, clean = 0; for (let i = 0; i < 3000; i++) { const t = touchError(p, ctx, rng); h.push(t.heavy); if (t.loose) loose++; if (t.heavy < 0.05) clean++; } return { escapaMetros: r2(mean(h)), limpo: r2(clean / 3000), ficaEmDisputa: r3(loose / 3000) }; };
+      const fac = touch(P(), { relSpeed: 8, pressure: 0, balance: 1 });
+      const forte = touch(P(), { relSpeed: 20, pressure: 0, balance: 1 });
+      const forteApertado = touch(P(), { relSpeed: 20, pressure: 0.8, balance: 0.7 });
+      const pancada = touch(P(), { relSpeed: 26, pressure: 0.5, balance: 0.7 });
+      const craqueForte = touch(P({ firstTouch: 0.9 }), { relSpeed: 20, pressure: 0.8, balance: 0.7 });
+      R.dominio = { passeNormalLivre: fac, bolaForteLivre: forte, bolaForteApertado: forteApertado, pancada, craqueBolaForteApertado: craqueForte,
+        ok: fac.limpo > 0.97 && fac.ficaEmDisputa === 0 && forte.escapaMetros > fac.escapaMetros && forteApertado.escapaMetros > forte.escapaMetros * 1.4 && craqueForte.escapaMetros < forteApertado.escapaMetros * 0.6 && pancada.ficaEmDisputa > forte.ficaEmDisputa };
+
+      // Pressão e equilíbrio medidos numa cena montada.
+      const me = mkPlayer(0, 0, { team: 0, facing: 0 });
+      const far = [mkPlayer(8, 0)], near = [mkPlayer(1.2, 0)], closing = [mkPlayer(2.5, 0, { vx: -7 })], two = [mkPlayer(1.5, 0.5), mkPlayer(1.5, -0.8)], behind = [mkPlayer(-1.2, 0)];
+      const pr = { longe: r2(pressureOn(far, me)), colado: r2(pressureOn(near, me)), vindoCorrendo: r2(pressureOn(closing, me)), dois: r2(pressureOn(two, me)), porTras: r2(pressureOn(behind, me)) };
+      const bal = { parado: r2(balanceOf(me, 0)), noPique: r2(balanceOf({ ...me, vx: 8.3 }, 0)), cruzado: r2(balanceOf(me, 1.6)), deCostas: r2(balanceOf(me, 3)) };
+      R.pressao = { ...pr, ok: pr.longe === 0 && pr.colado > 0.5 && pr.dois > pr.colado && pr.porTras < pr.colado && pr.vindoCorrendo > 0.3 };
+      R.equilibrio = { ...bal, ok: bal.parado === 1 && bal.noPique < 0.85 && bal.cruzado < 0.85 && bal.deCostas < Math.min(bal.cruzado, bal.noPique) - 0.2 };
+    }
+
+    R.tudoOk = Object.values(R).every((v) => v.ok !== false);
+    window.__result = R;
+    document.getElementById('out').textContent = JSON.stringify(R, null, 2);
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+import { BALL } from '../config.js';
+
+export class Ball {
+  constructor() {
+    this.x = 0; this.y = BALL.radius; this.z = 0;
+    this.vx = 0; this.vy = 0; this.vz = 0;
+    this.spinY = 0; // efeito lateral (rad/s)
+    this.decel = BALL.rollDecel; // a partida aumenta durante a condução
+    this.px = 0; this.py = BALL.radius; this.pz = 0;
+  }
+
+  savePrev() { this.px = this.x; this.py = this.y; this.pz = this.z; }
+
+  place(x, z) {
+    this.x = x; this.y = BALL.radius; this.z = z;
+    this.vx = this.vy = this.vz = 0;
+    this.spinY = 0;
+    this.savePrev();
+  }
+
+  get speed() { return Math.hypot(this.vx, this.vy, this.vz); }
+
+  step(dt) {
+    const r = BALL.radius;
+    const airborne = this.y > r + 0.005 || this.vy > 0.01;
+    const sp = this.speed;
+
+    if (sp > 0.001) {
+      const k = BALL.airDrag * sp * dt;
+      this.vx -= this.vx * k; this.vy -= this.vy * k; this.vz -= this.vz * k;
+      if (airborne && this.spinY !== 0) {
+        const m = BALL.magnus * this.spinY * dt;
+        const vx = this.vx, vz = this.vz;
+        this.vx += -vz * m;
+        this.vz += vx * m;
+      }
+    }
+    if (airborne) this.vy -= BALL.gravity * dt;
+
+    this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+
+    if (this.y < r) {
+      this.y = r;
+      if (this.vy < 0) {
+        if (-this.vy > BALL.minBounce) {
+          this.vy = -this.vy * BALL.restitution;
+          this.vx *= BALL.bounceFriction; this.vz *= BALL.bounceFriction;
+        } else {
+          this.vy = 0;
+        }
+      }
+    }
+
+    if (this.y <= r + 0.005 && this.vy === 0) {
+      const hs = Math.hypot(this.vx, this.vz);
+      if (hs > 0) {
+        const n = Math.max(0, hs - this.decel * dt) / hs;
+        this.vx *= n; this.vz *= n;
+      }
+    }
+    this.spinY *= Math.exp(-BALL.spinDecay * dt);
+  }
+}

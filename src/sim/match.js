@@ -1,0 +1,643 @@
+// Estado e passo da partida. Não depende de three.js: roda igual no navegador,
+// em testes ou (no futuro) num servidor de multiplayer. As mecânicas ficam em
+// módulos próprios (condução, chutes, defesa, jogo aéreo, regras) que entram
+// como métodos desta classe: quem usa a partida de fora não vê a divisão.
+import { PITCH, BALL, PLAYER, MATCH, DIFFICULTY } from '../config.js';
+import { Ball } from './ball.js';
+import { Player } from './player.js';
+import { formationOf, teamAttrs, normalizeTeam } from './squad.js';
+import { clamp, turnToward, makeRng, stepLength } from './util.js';
+import { updateAI, planTeams } from './ai.js';
+import { attackDir, setSidesSwapped } from './sides.js';
+import { carryMethods } from './carry.js';
+import { kickMethods } from './kicks.js';
+import { defenseMethods } from './defense.js';
+import { aerialMethods } from './aerial.js';
+import { restartMethods } from './restarts.js';
+import { collideBall, collideGoalFrame, onBounce } from './collide.js';
+import { rollSquad } from './attributes.js';
+import { estrelasDe } from './skills.js';
+
+// Semente do elenco: vem do time, não da partida. O mesmo time tem os mesmos
+// jogadores (atributos, altura, pé) em todo jogo.
+const squadSeed = (T, i) => {
+  let h = (2166136261 ^ i) >>> 0;
+  for (const c of String(T.id || T.name || i)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h;
+};
+
+export { attackDir };
+
+const HL = PITCH.halfLength, HW = PITCH.halfWidth;
+const GHW = PITCH.goalHalfWidth;
+
+// Tipo de chute pelo modificador segurado (campos podem chegar indefinidos: falso).
+const shotKind = (i) => (i.chipHeld ? 'chip' : i.finesseHeld ? 'finesse' : 'shot');
+
+export const IDLE_INPUT = Object.freeze({
+  moveX: 0, moveZ: 0, sprint: false,
+  passPressed: false, lobPressed: false, throughPressed: false,
+  shootHeld: false, shootPressed: false, shootReleased: false,
+  skillPressed: false, closeHeld: false, switchPressed: false,
+  flickX: 0, flickZ: 0,
+  chipHeld: false, finesseHeld: false, // modificadores do chute (cavadinha, colocado)
+  // Analógico direito a cada leitura (no teclado: WASD com U segurado) e U
+  // segurado: gestos dos dribles (duplo, segurar, meia-lua).
+  aimX: 0, aimZ: 0, skillHeld: false,
+});
+
+const PATH_DT = 1 / 30, PATH_N = 75; // previsão da bola: 2,5 s
+
+export class Match {
+  // teams: [casa, fora] no formato de src/data/teams.js (formação e notas mudam
+  // posições e atributos); sem teams, o padrão de sempre.
+  // difficulty ('easy' | 'normal' | 'hard'; aceita 'facil'/'dificil') vale para a
+  // IA adversária do humano; na demo, para os dois times. levels: [nível do time
+  // 0, nível do time 1], para testes. duration: segundos de jogo (dois tempos).
+  // autoSwitch: ao perder a bola, o controle passa sozinho ao defensor mais bem colocado.
+  constructor({ seed = 1, demo = false, teams = null, difficulty = 'normal', autoSwitch = true, levels = null, duration = 0 } = {}) {
+    this.demo = demo; // demo: os dois times são controlados pela IA
+    // Nível por time: contra o humano vale para a IA adversária (time 1); na demo, para os dois.
+    const lv = (d) => ({ facil: 'easy', dificil: 'hard', 'difícil': 'hard', 'fácil': 'easy' }[d] || (DIFFICULTY[d] ? d : 'normal'));
+    this.difficulty = lv(difficulty);
+    this.levels = levels ? levels.map(lv) : demo ? [this.difficulty, this.difficulty] : ['normal', this.difficulty];
+    this.autoSwitch = autoSwitch;
+    this.ball = new Ball();
+    this.ghost = new Ball();
+    this.path = { tick: -1, n: PATH_N, x: new Float64Array(PATH_N), y: new Float64Array(PATH_N), z: new Float64Array(PATH_N) };
+    this.tick = 0;
+    this.input = IDLE_INPUT;
+    this.teams = [normalizeTeam(teams && teams[0], 0), normalizeTeam(teams && teams[1], 1)];
+    this.players = [];
+    let id = 0;
+    for (const team of [0, 1]) {
+      const T = this.teams[team];
+      formationOf(T.formation).forEach((s, slot) => {
+        const p = new Player(id++, team, slot, s.role, s.x, s.z);
+        p.teamAttr = teamAttrs(T.ratings, s.role);
+        // Linha de três: os abertos do meio (vagas 5 e 8) recompõem como alas.
+        p.wingBack = s.role === 'MF' && (slot === 5 || slot === 8) && formationOf(T.formation).filter((f) => f.role === 'DF').length === 3;
+        this.players.push(p);
+      });
+      // Jogadores diferentes entre si: atributos individuais em volta da nota do
+      // time, altura, força e pé bom/ruim (attributes.js).
+      rollSquad(makeRng(squadSeed(T, team)), this.players.filter((q) => q.team === team), T.ratings);
+    }
+    // Estrelas de drible (1 a 5, skills.js): do atributo sem cansaço, para não
+    // mudarem no meio do jogo. p.skillStars (nota vinda do time) sobrepõe.
+    for (const p of this.players) p.stars = p.skillStars || estrelasDe(p.attrs ? p.attrs.dribbling : 0.5);
+    this.duration = duration || MATCH.duration; // segundos de jogo (os dois tempos)
+    this.events = [];
+    this.chasers = [null, null];
+    this.offLine = [0, 0];
+    this.reset(seed);
+  }
+
+  reset(seed = 1) {
+    this.rng = makeRng(seed);
+    this.score = [0, 0];
+    this.time = 0;
+    this.charge = 0;
+    this.kickoffTeam = 0;
+    // Dois tempos: no segundo os times trocam de lado (attackDir) e quem não
+    // deu a saída no primeiro dá a do segundo.
+    this.half = 1;
+    setSidesSwapped(false);
+    this.cards = [];
+    for (const p of this.players) { p.stamina = 1; p.yellow = 0; p.sentOff = false; }
+    this.kickoff(0);
+  }
+
+  // ---------- consultas ----------
+
+  keeper(team) { return this.players[team * 11]; }
+  levelOf(team) { return DIFFICULTY[this.levels[team]]; }
+  possessionTeam() { return this.owner ? this.owner.team : (this.lastTouch ? this.lastTouch.team : -1); }
+
+  inAttackBox(p) {
+    const rx = p.x * attackDir(p.team);
+    return rx > HL - PITCH.boxDepth && Math.abs(p.z) < PITCH.boxHalfWidth;
+  }
+
+  inOwnBox(p) {
+    const rx = p.x * attackDir(p.team);
+    return rx < -HL + PITCH.boxDepth && Math.abs(p.z) < PITCH.boxHalfWidth;
+  }
+
+  // Ponto onde o jogador consegue alcançar a bola, supondo que ela segue rolando.
+  intercept(p) {
+    const b = this.ball;
+    if (b.y > 0.4 || b.vy > 1) {
+      // Bola no ar: segue a trajetória prevista e procura o primeiro ponto em que
+      // ela já desceu à altura da cabeça (ou do peito, para quem vai dominar) e
+      // o jogador chega a tempo.
+      const path = this.ballPath();
+      const top = this.prefersControl(p) ? PLAYER.headLow - 0.1 : PLAYER.headTop;
+      for (let i = 0; i < path.n; i++) {
+        const t = (i + 1) * PATH_DT, x = path.x[i], z = path.z[i];
+        if (path.y[i] > top) continue;
+        if (Math.hypot(x - p.x, z - p.z) <= PLAYER.sprintSpeed * t + 0.4) return { x, z };
+      }
+      const k = path.n - 1;
+      return { x: path.x[k], z: path.z[k] };
+    }
+    for (let t = 0; t <= 2.4; t += 0.1) {
+      const f = t * Math.max(0.3, 1 - 0.18 * t);
+      const x = b.x + b.vx * f, z = b.z + b.vz * f;
+      if (Math.hypot(x - p.x, z - p.z) <= PLAYER.sprintSpeed * t + 0.4) return { x, z };
+    }
+    return { x: b.x + b.vx, z: b.z + b.vz };
+  }
+
+  // Trajetória prevista da bola (a mesma física, em passos de 1/30 s), feita uma
+  // vez por passo de simulação e compartilhada por todos que precisam dela.
+  ballPath() {
+    const P = this.path;
+    if (P.tick === this.tick) return P;
+    P.tick = this.tick;
+    const g = this.ghost, b = this.ball;
+    g.x = b.x; g.y = b.y; g.z = b.z; g.vx = b.vx; g.vy = b.vy; g.vz = b.vz;
+    g.spinY = b.spinY; g.decel = BALL.rollDecel;
+    for (let i = 0; i < P.n; i++) { g.step(PATH_DT); P.x[i] = g.x; P.y[i] = g.y; P.z[i] = g.z; }
+    return P;
+  }
+
+  // ---------- movimento ----------
+
+  // Com a bola o jogador vira mais pesado; na condução curta, mais ágil.
+  accelOf(p) {
+    const k = 0.9 + 0.2 * this.attr(p, 'accel'); // arrancada pela nota
+    if (this.owner !== p) return (p.jockey ? PLAYER.jockeyAccel : PLAYER.accel) * k;
+    return (p.close ? PLAYER.accelClose : PLAYER.accelBall) * k;
+  }
+
+  steer(p, dx, dz, speed, dt) {
+    const len = Math.hypot(dx, dz);
+    let tx = 0, tz = 0;
+    // Cansado, o jogador perde parte da arrancada.
+    if (speed > PLAYER.jogSpeed) speed = PLAYER.jogSpeed + (speed - PLAYER.jogSpeed) * (0.35 + 0.65 * p.stamina);
+    speed *= 0.94 + 0.12 * this.attr(p, 'pace'); // velocidade pela nota (0,5: a de sempre)
+    if (len > 1e-4 && speed > 0) { tx = dx / len * speed; tz = dz / len * speed; }
+    p.tvx = tx; p.tvz = tz;
+    const ax = tx - p.vx, az = tz - p.vz;
+    const al = Math.hypot(ax, az);
+    const rate = (tx !== 0 || tz !== 0 ? this.accelOf(p) : PLAYER.decel) * dt;
+    if (al <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += ax / al * rate; p.vz += az / al * rate; }
+    p.x += p.vx * dt; p.z += p.vz * dt;
+    if (p.speed > 0.6) p.facing = turnToward(p.facing, Math.atan2(p.vz, p.vx), PLAYER.turnRate * dt);
+  }
+
+  steerTo(p, x, z, maxSpeed, dt) {
+    const dx = x - p.x, dz = z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.15) this.steer(p, 0, 0, 0, dt);
+    else this.steer(p, dx, dz, Math.min(maxSpeed, d * 4), dt);
+  }
+
+  face(p, x, z, dt) {
+    p.facing = turnToward(p.facing, Math.atan2(z - p.z, x - p.x), PLAYER.turnRate * 0.6 * dt);
+  }
+
+  // ---------- posse e chutes ----------
+
+  // Bola solta e rápida batendo no corpo de alguém (collide.js): perna rebate,
+  // peito amortece, cabeça rebate mais; rasteira, quem está livre estica a perna.
+  // Bola que dá para dominar não chega aqui: o checkPickup já a entregou.
+  ballHitsBody(dt) {
+    const b = this.ball;
+    const speed = Math.hypot(b.vx, b.vy, b.vz);
+    if (speed < 7) return;
+    const hit = collideBall(b, this.players, {
+      rng: this.rng, dt,
+      jumpOf: (p) => this.jumpOf(p),
+      skip: (p) => p.sentOff || p.action === 'header' || (p.id === this.noPickupId && this.noPickupT > 0)
+        || (p.role === 'GK' && this.inOwnBox(p)) // o goleiro na área usa as mãos (checkPickup)
+        // Quem consegue dominar essa bola não leva bolada: vai dominá-la quando chegar.
+        || (!p.busy && b.y <= 1.2 && this.ctlSpeed(p) <= this.controlLimit(p)),
+      legReach: (p) => (p.busy ? 0 : PLAYER.legStretch),
+    });
+    if (!hit) return;
+    this.events.push({ type: 'deflect', team: hit.player.team, id: hit.player.id, part: hit.part, speed });
+    this.noVolleyT = 0.7; // bola espirrada não vira voleio de quem está colado
+    this.touch(hit.player, 0.25);
+    this.lastHow = 'other'; this.lastShot = null;
+  }
+
+  setOwner(p) {
+    this.touchIn = null; this.ownSince = this.time;
+    if (p.team === 1 && this.possessionTeam() === 0) this.autoSwitchPending = true; // perdeu a bola
+    this.owner = p; this.lastTouch = p; this.passTarget = null; this.crossAim = null;
+    this.offside = null;
+    this.forceTouch = true; // primeiro toque: domina a bola na hora
+    this.firstTouch = true; this.directT = 0; // pode ser direcionado (carryBall)
+    this.ball.spinY = 0;
+    p.aiT = 0.25 + this.rng() * 0.3; p.aiDx = 0; p.aiDz = 0; p.holdT = 0;
+    if (!this.demo && p.team === 0 && p.role !== 'GK') this.controlled = p;
+  }
+
+  // ---------- passo de simulação ----------
+
+  step(dt, input = IDLE_INPUT) {
+    for (const p of this.players) p.savePrev();
+    this.ball.savePrev();
+    if (this.phase === 'fulltime') return;
+    setSidesSwapped(this.half === 2); // o lado é global (desenho e IA leem attackDir)
+    this.tick++;
+    this.input = input;
+
+    this.noPickupT -= dt;
+    if (this.noVolleyT > 0) this.noVolleyT -= dt;
+    if (this.protectT > 0) this.protectT -= dt;
+    for (const p of this.players) {
+      if (p.kickT > 0) p.kickT -= dt;
+      if (p.tackleCd > 0) p.tackleCd -= dt;
+      if (p.skillCd > 0) p.skillCd -= dt;
+      if (p.touchT > 0) p.touchT -= dt;
+      if (p.touchCd > 0) p.touchCd -= dt;
+      if (p.feintT > 0) p.feintT -= dt;
+      if (p.downT > 0) p.downT -= dt;
+      if (p !== this.owner) p.drag = false;
+      if (p.boostT > 0) p.boostT -= dt;
+      if (p.diveT > 0) p.diveT -= dt;
+      if (p.headCd > 0) p.headCd -= dt;
+      if (p.runCd > 0) p.runCd -= dt;
+      if (p.jockeyT > 0) p.jockeyT -= dt;
+    }
+
+    if (this.phase === 'goal') {
+      const b = this.ball;
+      b.step(dt);
+      b.vx *= 0.9; b.vz *= 0.9;
+      b.x = clamp(b.x, -HL - PITCH.goalDepth + 0.3, HL + PITCH.goalDepth - 0.3);
+      b.z = clamp(b.z, -GHW + 0.2, GHW - 0.2);
+      for (const p of this.players) { p.action = 'none'; this.steer(p, 0, 0, 0, dt); }
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) this.kickoff(this.kickoffTeam);
+      return;
+    }
+
+    if (this.phase === 'kickoff' || this.phase === 'restart') {
+      this.attachBall(dt);
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) this.phase = 'play';
+      return;
+    }
+
+    this.time += dt;
+    if (this.deadBallT > 0 && (this.deadBallT -= dt) <= 0) {
+      this.deadBall = null;
+      for (const p of this.players) p.wall = false; // cobrança demorou: a barreira se desfaz
+    }
+    for (const p of this.players) {
+      const s = p.speed;
+      if (s > PLAYER.jogSpeed + 0.4) p.stamina = Math.max(0, p.stamina - PLAYER.staminaDrain * (1.3 - 0.6 * this.attr(p, 'stamina')) * dt);
+      else p.stamina = Math.min(1, p.stamina + (s < 1 ? PLAYER.staminaRest : PLAYER.staminaJog) * dt);
+    }
+    this.computeRoles(dt);
+    this.updateUser(dt, input);
+    const order = this.updateOrder();
+    for (const p of order) if (p !== this.controlled) updateAI(this, p, dt);
+    for (const p of order) this.updateAction(p, dt);
+    this.separate();
+    this.updateDuels(dt);
+    for (const p of this.players) {
+      p.x = clamp(p.x, -HL - 2, HL + 2); p.z = clamp(p.z, -HW - 2, HW + 2);
+      const s = p.speed;
+      p.stride += (Math.PI * s * dt) / stepLength(s, p === this.owner);
+    }
+
+    this.updateKicks(dt);
+    this.ball.decel = BALL.rollDecel;
+    if (this.owner) this.carryBall(dt);
+    else {
+      const b = this.ball, vy0 = b.vy, lt = this.lastTouch, ks = this.kickSeq;
+      b.step(dt);
+      if (vy0 < -1 && b.vy > 0) onBounce(b, this.rng); // quique com efeito
+      // Trave e travessão de verdade: o que acontece depende de onde a bola pega.
+      const fr = collideGoalFrame(b, dt, this.rng);
+      if (fr) this.events.push({ type: 'post', hit: fr.hit, speed: fr.speed });
+      this.checkPickup();
+      if (!this.owner && this.phase === 'play') this.checkAerial();
+      // Ninguém dominou nem cabeceou neste passo: a bola ainda pode bater em alguém.
+      if (!fr && !this.owner && this.phase === 'play' && this.lastTouch === lt && this.kickSeq === ks) this.ballHitsBody(dt);
+    }
+    this.checkBounds();
+    if (this.phase === 'play') this.updateAdvantage(dt);
+    this.animFields(dt);
+
+    // Fim de cada tempo: espera o lance de perigo acabar (até MATCH.stoppage s).
+    const end = this.half === 1 ? this.duration / 2 : this.duration;
+    if (this.phase === 'play' && this.time >= end && (this.time >= end + MATCH.stoppage || this.calmBall())) {
+      if (this.half === 1) this.halftime();
+      else {
+        this.phase = 'fulltime';
+        this.events.push({ type: 'fulltime' });
+      }
+    }
+  }
+
+  // Ordem de atualização dos jogadores. Quem é atualizado primeiro levava
+  // vantagem grande (na versão anterior, 280 x 235 finalizações em 40 partidas
+  // com o time 0 primeiro e 216 x 310 invertendo a ordem): por padrão a ordem
+  // alterna a cada passo. orderMode 0: time 0 primeiro; 1: time 1 primeiro.
+  updateOrder() {
+    const mode = this.orderMode ?? 2;
+    if (mode === 0 || (mode === 2 && !(this.tick & 1))) return this.players;
+    return this.playersFlip ||= [...this.players.slice(11), ...this.players.slice(0, 11)];
+  }
+
+  // Bola longe das áreas e sem chute a caminho: dá para apitar o fim do tempo.
+  calmBall() {
+    const b = this.ball;
+    return Math.abs(b.x) < HL - 25 || (b.speed < 6 && !this.owner && Math.abs(b.x) < HL - 16);
+  }
+
+  halftime() {
+    this.events.push({ type: 'halftime', score: this.score.slice() });
+    this.half = 2;
+    this.time = this.duration / 2; // o relógio recomeça do 45:00
+    setSidesSwapped(true);
+    this.advantage = null;
+    for (const p of this.players) p.stamina = Math.min(1, p.stamina + 0.5); // intervalo
+    this.kickoff(1);
+  }
+
+  // Campos derivados para a animação: duração da ação em curso (detecta ação
+  // nova ou recomeçada) e goleiro recuando de costas.
+  animFields(dt) {
+    for (const p of this.players) {
+      if (p.action !== p.prevAction || p.actionT > p.prevActionT + 1e-6) p.actionDur = Math.max(dt, p.actionT + dt);
+      if (p.action === 'none') p.actionDur = 0;
+      p.prevAction = p.action; p.prevActionT = p.actionT;
+      // A forma do bote vale durante ele e na recuperação que vem depois.
+      if (p.action !== 'tackle' && p.action !== 'recover') p.tackleKind = '';
+      const s = p.speed;
+      p.backpedal = p.role === 'GK' && s > 0.8 && (p.vx * Math.cos(p.facing) + p.vz * Math.sin(p.facing)) < -0.5 * s;
+    }
+  }
+
+  // Quem de cada time vai na bola quando o time não tem a posse.
+  computeRoles(dt) {
+    for (const team of [0, 1]) {
+      this.offLine[team] = this.offsideLineFor(team);
+      this.chasers[team] = null;
+      if (this.owner && this.owner.team === team) continue;
+      if (!this.owner && this.passTarget && this.passTarget.team === team) continue;
+      let best = null, bd = Infinity;
+      for (const p of this.players) {
+        if (p.team !== team || p.role === 'GK' || p.busy || p === this.controlled) continue;
+        const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
+        if (d < bd) { bd = d; best = p; }
+      }
+      // Passe adversário a caminho: só sai do lugar para cortar quem chega bem
+      // antes do receptor. Senão segura a marcação e fecha no domínio (sem isso
+      // o marcador colado roubava quase todo passe e o jogo travava).
+      const pt = this.passTarget;
+      if (best && !this.owner && pt && pt.team !== team) {
+        const ti = this.intercept(best), tr = this.intercept(pt);
+        const tb = Math.hypot(ti.x - best.x, ti.z - best.z), tp = Math.hypot(tr.x - pt.x, tr.z - pt.z);
+        if (tb > tp - 1.5 * this.levelOf(team).cut) best = null;
+      }
+      this.chasers[team] = best;
+    }
+    // Pressão do companheiro (finesse segurado sem a bola): o segundo mais bem
+    // colocado (o primeiro costuma ser o controlado) vai em cima de quem tem a bola.
+    for (const p of this.players) p.helpPress = false;
+    if (!this.demo && this.input.finesseHeld && this.owner && this.owner.team === 1) {
+      const r = this.switchRanking().filter((e) => e.p !== this.controlled && !e.p.busy && !e.p.sentOff);
+      if (r[0]) r[0].p.helpPress = true;
+    }
+    planTeams(this, dt);
+  }
+
+  updateUser(dt, input) {
+    if (!this.controlled) return;
+    if (this.buf && (this.buf.t -= dt) <= 0) this.buf = null;
+    // No controle, LB só troca de jogador (chega como switchPressed e lobPressed
+    // juntos); no teclado a mesma tecla faz lançamento com a bola e troca sem ela.
+    const lobPressed = input.lobPressed && !input.switchPressed;
+    if (this.autoSwitchPending) { this.autoSwitchPending = false; this.autoSwitchNow(); }
+    if (input.lobPressed && this.owner !== this.controlled) this.switchControl();
+    // Sem a bola, um empurrão do analógico direito escolhe quem controlar pela direção.
+    const fl0 = Math.hypot(input.flickX || 0, input.flickZ || 0);
+    if (fl0 < 0.3) this.flickArmed = true;
+    else if (fl0 > 0.5 && this.flickArmed && this.owner !== this.controlled) {
+      this.flickArmed = false;
+      this.switchToward(input.flickX / fl0, input.flickZ / fl0);
+      input = { ...input, flickX: 0, flickZ: 0 }; // não vira drible guardado
+    }
+    const p = this.controlled;
+    if (this.skillQueued > 0 && (this.skillQueued -= dt) <= 0) this.skillCmd = null;
+    // Finta de chute: o soltar do botão de chute que vem depois é engolido.
+    if (this.swallowShot) {
+      if (input.shootReleased || !input.shootHeld) this.swallowShot = false;
+      input = { ...input, shootHeld: false, shootPressed: false, shootReleased: false };
+    }
+
+    let mx = input.moveX, mz = input.moveZ;
+    let len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; len = 1; }
+    const moving = len > 0.02; // a zona morta do analógico já foi tratada na entrada
+    p.wishX = moving ? mx : 0; p.wishZ = moving ? mz : 0;
+    // Drible (docs/dribles.md, "Comandos"): empurrão do analógico direito, ou o
+    // botão de drible com a direção (no teclado, U + WASD; U sozinho = para a
+    // frente). A direção em relação ao corpo e o modificador segurado escolhem o
+    // drible (resolverComando); os gestos seguintes (duplo, segurar, meia-lua,
+    // emenda) são lidos durante o drible (skillGesture, carry.js).
+    const fl = Math.hypot(input.flickX, input.flickZ);
+    const wantSkill = input.skillPressed || fl > 0.5;
+    const aimX = input.aimX || 0, aimZ = input.aimZ || 0, aimL = Math.hypot(aimX, aimZ);
+    const push = fl > 0.5 ? [input.flickX / fl, input.flickZ / fl]
+      : aimL > 0.5 ? [aimX / aimL, aimZ / aimL]
+        : moving ? [mx / len, mz / len] : null;
+    const mods = { LT: !!input.closeHeld, RB: !!input.finesseHeld, LB: !!input.chipHeld, chute: !!input.shootHeld && this.charge > 0 };
+
+    p.jockey = false; p.shield = false;
+    if (p.busy) {
+      if (p.action !== 'skill' && p.action !== 'header') { this.charge = 0; return; }
+      // No meio de um drible: gestos dos compostos, emendas e comandos guardados
+      // (outro drible, passe, ou o chute que já vai carregando).
+      if (p.action === 'skill' && p.sk && this.owner === p) this.skillGesture(p, input, push, wantSkill, mods, dt);
+      else if (wantSkill) { this.skillQueued = PLAYER.sklQueue; this.skillCmd = { dir: push, mods }; }
+      if (input.passPressed) this.buf = { kind: 'pass', t: 0.6 };
+      else if (input.throughPressed) this.buf = { kind: 'through', t: 0.6 };
+      else if (lobPressed) this.buf = { kind: 'lob', t: 0.6 };
+      if (input.shootReleased && this.charge > 0) {
+        this.buf = { kind: 'shoot', t: 0.6 };
+        this.bufPower = Math.max(0.15, this.charge); this.bufKind = shotKind(input);
+        this.charge = 0;
+      } else if (input.shootHeld) this.charge = Math.min(1, this.charge + dt / PLAYER.chargeTime);
+      return;
+    }
+    const hasBall = this.owner === p;
+    p.close = input.closeHeld && !input.sprint;
+    let top = (input.sprint ? PLAYER.sprintSpeed : PLAYER.jogSpeed) * (hasBall ? PLAYER.dribbleFactor : 1);
+    if (p.close) top = PLAYER.jogSpeed * (hasBall ? PLAYER.closeFactor : 0.85);
+    // Saída de drible: segura por um instante a velocidade que o jogador já tem
+    // (a arrancada da ficha do drible), mas nunca acelera além dela. Antes o teto
+    // ia direto ao pique e a pedalada dava velocidade de graça (auditoria D1).
+    // (steer multiplica pela nota de velocidade: divide antes, senão o teto subia a cada passo.)
+    else if (hasBall && p.boostT > 0) top = Math.max(top, Math.min(PLAYER.sprintSpeed * 1.05, p.speed) / (0.94 + 0.12 * this.attr(p, 'pace')));
+    // Proteção: com a bola, cercar com um marcador perto vira corpo entre ele e a bola.
+    const marker = hasBall && p.close ? this.shieldFrom(p) : null;
+    if (marker) top = PLAYER.jogSpeed * PLAYER.shieldFactor;
+    const foe = this.owner && this.owner.team !== p.team ? this.owner : null;
+
+    // Bola solta por perto, ou passe vindo para ele: o jogador vai ao encontro dela.
+    // Sem direção apertada ele corre sozinho para o ponto de encontro; com direção,
+    // ela é puxada para esse ponto (a não ser que o jogador esteja se afastando).
+    const bd = Math.hypot(this.ball.x - p.x, this.ball.z - p.z);
+    const receiving = !this.owner && this.passTarget === p;
+    const mine = !this.owner && (receiving || bd < 6);
+    // Ponto para onde ele corre sozinho (null = o jogador manda).
+    let go = null;
+    // O direcional que mirou o passe continua apertado quando o controle passa
+    // para quem recebe, e aponta para longe da bola. Ele só vale como comando
+    // depois de solto ou de mudar de direção (recvArmed); antes disso é ignorado.
+    if (!receiving) this.recvFor = null;
+    else if (this.recvFor !== p) {
+      this.recvFor = p; this.recvArmed = !moving;
+      this.recvSx = moving ? mx / len : 0; this.recvSz = moving ? mz / len : 0;
+    } else if (!moving || (mx * this.recvSx + mz * this.recvSz) / len < 0.5) this.recvArmed = true;
+    if (mine) {
+      const t = this.intercept(p);
+      const ix = t.x - p.x, iz = t.z - p.z;
+      const il = Math.hypot(ix, iz);
+      // Para que lado o direcional aponta em relação ao caminho até a bola (1 = a favor, -1 = contra).
+      const along = moving && il > 0.2 ? (mx * ix + mz * iz) / (il * len) : 1;
+      if (!moving) go = t;
+      else if (receiving && !this.recvArmed) go = t;
+      else if (receiving && along > -0.35) {
+        // Passe vindo para ele: vai sozinho ao encontro da bola, no pique, para o
+        // passe não morrer no vazio. O direcional só desloca um pouco o ponto de
+        // encontro (e nunca para longe da bola); para desistir dela é preciso
+        // empurrar para o lado oposto.
+        const k = 0.9 * Math.max(0, along);
+        go = { x: t.x + (mx / len) * k, z: t.z + (mz / len) * k };
+      } else if (!receiving && bd < 3.2 && il > 0.2 && along > -0.3) {
+        // Bola solta bem perto: o direcional é puxado para ela.
+        mx = mx * 0.4 + (ix / il) * len * 0.6; mz = mz * 0.4 + (iz / il) * len * 0.6;
+        const l2 = Math.hypot(mx, mz) || 1;
+        mx *= len / l2; mz *= len / l2;
+      }
+    }
+    if (go) {
+      this.steerTo(p, go.x, go.z, PLAYER.sprintSpeed, dt);
+    } else if (!moving && hasBall && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) > 0.7) {
+      // Soltou a direção com a bola adiantada: dá mais um passo até ela para dominar.
+      this.steerTo(p, this.ball.x + this.ball.vx * 0.15, this.ball.z + this.ball.vz * 0.15, PLAYER.sprintSpeed, dt);
+      p.tvx = 0; p.tvz = 0;
+    } else if (p.close && foe) {
+      // Cercar: passos laterais rápidos de frente para quem tem a bola, com uma
+      // ajuda discreta que mantém a distância e o lado do gol.
+      this.jockeyMove(p, foe, moving ? mx * PLAYER.jockeySpeed : 0, moving ? mz * PLAYER.jockeySpeed : 0, dt);
+    } else if (p.close && !hasBall) {
+      // Marcação de frente: anda para qualquer lado sem tirar o corpo da bola.
+      const f = p.facing;
+      this.steer(p, moving ? mx : 0, moving ? mz : 0, top * len, dt);
+      p.facing = turnToward(f, Math.atan2(this.ball.z - p.z, this.ball.x - p.x), PLAYER.turnRate * dt);
+    } else {
+      this.steer(p, moving ? mx : 0, moving ? mz : 0, top * len, dt);
+    }
+    if (marker) this.shieldBody(p, marker, moving ? len : 0, dt);
+
+    if (hasBall) {
+      const ax = moving ? mx / len : Math.cos(p.facing), az = moving ? mz / len : Math.sin(p.facing);
+      if (p.kick) return; // já armou o chute ou o passe: espera a bola sair
+      if (!this.ballInReach(p)) {
+        // Bola adiantada: o comando fica guardado e sai quando o pé chegar nela.
+        if (input.passPressed) this.buf = { kind: 'pass', t: 0.8 };
+        else if (input.throughPressed) this.buf = { kind: 'through', t: 0.8 };
+        else if (lobPressed) this.buf = { kind: 'lob', t: 0.8 };
+        if (input.shootReleased && this.charge > 0) {
+          this.buf = { kind: 'shoot', t: 0.8 };
+          this.bufPower = Math.max(0.15, this.charge); this.bufKind = shotKind(input);
+          this.charge = 0;
+        } else if (input.shootHeld) this.charge = Math.min(1, this.charge + dt / PLAYER.chargeTime);
+        return;
+      }
+      if (wantSkill) { this.skillQueued = Math.max(this.skillQueued || 0, 0.25); this.skillCmd = { dir: push, mods }; }
+      // Comando guardado (de antes ou do fim do drible anterior) sai agora. Quem
+      // vem de um drible (skillChain) não espera o intervalo entre dribles.
+      if (this.skillQueued > 0 && this.skillCmd && (p.skillCd <= 0 || p.skillChain > 0)) {
+        const cmd = this.skillCmd;
+        this.skillQueued = 0; this.skillCmd = null;
+        if (this.startHumanSkill(p, cmd, p.skillChain > 0)) return;
+      }
+      const buf = this.buf ? this.buf.kind : null; // comando dado antes de a bola chegar
+      this.buf = null;
+      if (input.passPressed || buf === 'pass') { this.charge = 0; this.pass(p, ax, az); return; }
+      if (input.throughPressed || buf === 'through') { this.charge = 0; this.through(p, ax, az); return; }
+      // Com a bola, LB segurado é só o modificador da cavadinha: não lança.
+      if ((lobPressed && !input.chipHeld) || buf === 'lob') { this.charge = 0; this.lob(p, ax, az); return; }
+      if (buf === 'shoot') { this.shoot(p, this.bufPower, moving ? mz : 0, this.bufKind); this.charge = 0; return; }
+      if (input.shootHeld) this.charge = Math.min(1, this.charge + dt / PLAYER.chargeTime);
+      if (input.shootReleased) {
+        this.shoot(p, Math.max(0.15, this.charge), moving ? mz : 0, shotKind(input));
+        this.charge = 0;
+      }
+    } else if (this.possessionTeam() === p.team || (!this.owner && this.ball.y > 0.9)) {
+      // Bola a caminho (ou bola alta em disputa): guarda o comando para jogar de
+      // primeira, de cabeça ou de voleio. Bote em bola no ar não existe.
+      if (input.passPressed) this.buf = { kind: 'pass', t: 1.2 };
+      else if (input.throughPressed) this.buf = { kind: 'through', t: 1.2 };
+      if (input.shootReleased && this.charge > 0) {
+        this.buf = { kind: 'shoot', t: 1.2 };
+        this.bufPower = Math.max(0.15, this.charge); this.bufKind = shotKind(input);
+        this.charge = 0;
+      } else if (input.shootHeld) this.charge = Math.min(1, this.charge + dt / PLAYER.chargeTime);
+      else this.charge = 0;
+    } else {
+      this.charge = 0; this.buf = null;
+      // Bote: sozinho estica o pé ('poke'); com o pique apertado entra com o corpo ('block').
+      if (input.passPressed) this.startTackle(p, 'tackle', input.sprint ? 'block' : 'poke');
+      else if (input.shootPressed) this.startTackle(p, 'slide');
+    }
+  }
+
+  updateAction(p, dt) {
+    if (p.action === 'none' || p.action === 'off') return;
+    p.actionT -= dt;
+    if (p.action === 'tackle') this.updateTackle(p, dt);
+    else if (p.action === 'slide') this.updateSlide(p, dt);
+    else if (p.action === 'dive') this.updateDive(p, dt);
+    else if (p.action === 'header') this.updateHeaderMove(p, dt);
+    else if (p.action === 'skill') this.updateSkill(p, dt);
+    else {
+      // Caiu numa finta (carry.js, skillFeint): desliza com a velocidade do efeito.
+      if (p.foolT > 0) { p.foolT -= dt; p.vx = p.foolVX; p.vz = p.foolVZ; p.x += p.vx * dt; p.z += p.vz * dt; }
+      else this.steer(p, 0, 0, 0, dt);
+      if (p.actionT <= 0) { p.action = 'none'; p.foolT = 0; }
+    }
+  }
+
+  separate() {
+    const min = PLAYER.radius * 2;
+    const ps = this.players;
+    for (let i = 0; i < ps.length; i++) {
+      for (let j = i + 1; j < ps.length; j++) {
+        const a = ps[i], c = ps[j];
+        const dx = c.x - a.x, dz = c.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= min || d < 1e-4) continue;
+        // Drible de bola solta certo: quem dribla passa ao lado do marcador driblado.
+        if ((a.sk && a.sk.livreNow && a.sk.immune === c && a.action === 'skill') || (c.sk && c.sk.livreNow && c.sk.immune === a && c.action === 'skill')) continue;
+        const push = (min - d) / 2;
+        a.x -= dx / d * push; a.z -= dz / d * push;
+        c.x += dx / d * push; c.z += dz / d * push;
+      }
+    }
+  }
+
+  // Atributo do jogador (0..1, 0,5 = o jogo de quando os 22 eram iguais).
+  // Ordem: atributo individual (p.attrs), nota do time (p.teamAttr), 0,5.
+  // O nível da IA soma um ajuste (DIFFICULTY[nível].attr) em tudo do time.
+  attr(p, k) {
+    const a = p.attrs, t = p.teamAttr;
+    const v = a && a[k] !== undefined ? a[k] : t && t[k] !== undefined ? t[k] : 0.5;
+    const bias = this.levelOf(p.team).attr || 0;
+    return bias ? Math.max(0.02, Math.min(0.98, v + bias)) : v;
+  }
+}
+
+Object.assign(Match.prototype, carryMethods, kickMethods, defenseMethods, aerialMethods, restartMethods);

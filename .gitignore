@@ -1,0 +1,10 @@
+# Configuração local do Claude Code (o launch.json do servidor fica versionado)
+.claude/settings.local.json
+.claude/*.local.*
+
+# Segredos e arquivos de sistema
+.env
+.env.*
+Thumbs.db
+.DS_Store
+*.tmp

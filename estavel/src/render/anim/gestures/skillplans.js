@@ -1,0 +1,265 @@
+// Planos dos dribles para o gerador de gestures/skill.js: só o que os dados de
+// src/sim/skills.js não dizem — onde cada pé pisa, por onde passa a perna que
+// contorna a bola e os acentos do corpo de cada técnica (docs/dribles.md, seção 4).
+// Os toques (instante, pé e parte do pé), o caminho da bola e o do corpo vêm
+// dos dados; o tronco, os braços e as fintas são gerados por lá.
+//
+// Tudo na versão canônica (pé principal direito, 'R'); o espelho é automático.
+// Tempos em segundos dos dados (o gerador estica com o tempo do jogador).
+//  apoio(pé, a, b, ref, f, s, {at, yaw, yaw1}): o pé fica plantado no mundo de a
+//    até b. ref: 'bola' (em relação à bola no instante at), 'corpo' (em relação
+//    ao corpo, eixos de entrada), 'passo' (à frente no rumo do movimento, o pé
+//    na sua faixa) ou 'giro' (idem, no rumo do tronco). yaw/yaw1: rumo da ponta
+//    do pé no começo e no fim do apoio (o pé gira sobre a ponta nos giros).
+//  via(pé, t, ref, f, s, h): ponto de passagem do tornozelo (altura h).
+//  toques: { índice: { ate, pitch, yaw } } ajustes de um toque dos dados.
+//  fim: quando o drible devolve as pernas à corrida (em fase com o último apoio).
+//  acentos: trilhas somadas ao corpo gerado ([t, valor], tempo canônico).
+//  modo 'sobre': as pernas seguem a corrida; só o pé do toque vai à bola.
+//
+// Famílias (cada uma é um gerador com poucos parâmetros):
+//  corte · fintaCorpo · pedalada (pedalada/tesoura) · sola (puxadas, parada,
+//  proteção) · giro (roleta) · elastico · atras (toque por trás da perna de
+//  apoio) · chapeu (bola no ar) · toqueCorre (caneta, vaca) · conducao (base).
+
+const ap = (pe, a, b, ref, f, s, o = {}) => ({ tipo: 'apoio', pe, a, b, ref, f, s, ...o });
+const via = (pe, t, ref, f, s, h, o = {}) => ({ tipo: 'via', pe, t, ref, f, s, h, ...o });
+const outro = (pe) => (pe === 'R' ? 'L' : 'R');
+
+// ---- famílias ----
+// Corte com a parte de dentro (ou de fora, na variante): apoio ao lado da bola,
+// o pé envolve a bola e pousa já no rumo novo; o apoio gira sobre a ponta e sai.
+function corte({ tq, apoio = [-0.04, -0.24], antes = 0.04, depois = 0.1, giroApoio = -0.9, passo1 = 0.1, passo2 = 0.14, fim, vias = [], drop = 0.05, acentos = {} }) {
+  const tL = tq - antes;
+  return {
+    pes: [
+      ap('L', tL, tq + depois, 'bola', apoio[0], apoio[1], { at: tq, yaw1: giroApoio }),
+      ...vias,
+      ap('R', tq + depois - 0.005, tq + depois + 0.14, 'passo', passo1, 0, { at: tq + depois }),
+      ap('L', fim, fim + 0.16, 'passo', passo2, 0, { at: fim }),
+    ],
+    fim,
+    acentos: { drop: [[0, 0], [tL, drop * 0.8], [tq + 0.03, drop], [fim, drop * 0.4], [fim + 0.06, 0]], ...acentos },
+  };
+}
+// Finta de corpo: passo largo para o lado da finta, a perna da finta empurra o
+// chão para o outro lado e o pé leva a bola com a parte de fora.
+function fintaCorpo({ tq, passoFinta = 0.1, largo = -0.12, vias = [], fim, acentos = {} }) {
+  return {
+    pes: [
+      ap('L', 0.04, tq + 0.05, 'passo', passoFinta, largo, { at: 0.04 }),
+      ...vias,
+      ap('R', tq + 0.08, tq + 0.2, 'passo', 0.13, 0, { at: tq + 0.08 }),
+      ap('L', fim, fim + 0.16, 'passo', 0.16, 0, { at: fim }),
+    ],
+    fim,
+    acentos: { drop: [[0, 0], [0.08, 0.03], [tq, 0.035], [fim, 0.01], [fim + 0.08, 0]], lean: [[tq, 0], [tq + 0.08, -0.08], [fim + 0.06, -0.04]], ...acentos },
+  };
+}
+// Perna que contorna a bola (pedalada: de dentro para fora; tesoura: de fora
+// para dentro, pela frente). Pé baixo, poucos centímetros acima da bola.
+function contorno(pe, t0, t1, tipo) {
+  const sd = pe === 'R' ? 1 : -1, dt = t1 - t0;
+  if (tipo === 'tesoura') {
+    return [via(pe, t0 + 0.2 * dt, 'bola', -0.05, sd * 0.19, 0.12), via(pe, t0 + 0.5 * dt, 'bola', 0.15, sd * 0.05, 0.27), via(pe, t0 + 0.78 * dt, 'bola', 0.14, -sd * 0.13, 0.16)];
+  }
+  return [via(pe, t0 + 0.2 * dt, 'bola', -0.15, -sd * 0.07, 0.13), via(pe, t0 + 0.5 * dt, 'bola', 0.1, -sd * 0.02, 0.3), via(pe, t0 + 0.78 * dt, 'bola', 0.11, sd * 0.17, 0.2)];
+}
+function pedalada({ tPed = 0.08, dPed = 0.2, tipo = 'pedalada', pousa, fim, extra = [], acentos = {} }) {
+  const t1 = tPed + dPed;
+  return {
+    pes: [
+      ap('L', 0.02, t1 - 0.03, 'bola', -0.12, -0.2, { at: 0.06 }),
+      ...contorno('R', tPed, t1, tipo),
+      ap('R', t1 - 0.03, t1 + 0.08, 'bola', pousa[0], pousa[1], { at: t1 - 0.03 }),
+      ...extra,
+    ],
+    fim,
+    acentos: { lean: [[0, 0], [tPed, -0.08], [t1, -0.08], [fim + 0.05, -0.04]], drop: [[0, 0], [tPed, 0.03], [t1, 0.035], [fim + 0.05, 0]], ...acentos },
+  };
+}
+// Sola em cima da bola: apoio atrás e ao lado dela, joelho de apoio dobrado,
+// tronco recua (a freada sai da cinemática), braços abertos.
+function sola({ pes, fim, drop = 0.045, abd = 0.22, acentos = {}, toques, agacha = false }) {
+  return { pes, fim, toques, agacha, acentos: { drop: [[0, 0], [0.1, drop * 0.8], [Math.max(0.12, fim - 0.12), drop], [fim + 0.06, 0]], abd: [[0, 0], [0.1, abd], [fim, abd * 0.6], [fim + 0.1, 0]], ...acentos } };
+}
+// Bola no ar: pulinho no apoio, braços sobem; depois corre olhando a bola.
+function chapeu({ pes, fim, acentos = {}, toques }) {
+  return { pes, fim, toques, acentos: { abd: [[0, 0], [0.12, 0.15], [fim - 0.08, 0.4], [fim + 0.25, 0]], ...acentos } };
+}
+
+export const PLANOS = {
+  // ======================= 1 estrela =======================
+  corte: corte({ tq: 0.10, apoio: [-0.04, -0.25], antes: 0.04, depois: 0.1, giroApoio: -1.0, passo1: 0.08, fim: 0.29, drop: 0.06 }),
+  finta_corpo: fintaCorpo({ tq: 0.18, fim: 0.37 }),
+  puxada: sola({
+    pes: [
+      ap('L', 0.05, 0.40, 'bola', -0.22, -0.2, { at: 0.1, yaw: 0.1, yaw1: 1.8 }),
+      ap('R', 0.32, 0.40, 'corpo', -0.06, 0.16, { at: 0.32, yaw: 2.5 }),
+      ap('L', 0.45, 0.6, 'passo', 0.1, 0, { at: 0.45 }),
+      ap('R', 0.54, 0.7, 'passo', 0.14, 0, { at: 0.54 }),
+    ],
+    fim: 0.54, drop: 0.05,
+  }),
+  para_arranca: sola({
+    pes: [
+      ap('L', 0.05, 0.47, 'bola', -0.24, -0.18, { at: 0.1 }),
+      ap('R', 0.52, 0.66, 'passo', 0.16, 0, { at: 0.52 }),
+      ap('L', 0.58, 0.74, 'passo', 0.2, 0, { at: 0.58 }),
+    ],
+    fim: 0.58, drop: 0.045,
+    acentos: { nod: [[0.14, 0], [0.2, 0.22], [0.42, 0.22], [0.5, 0]] },
+  }),
+  meia_volta: corte({ tq: 0.10, apoio: [-0.06, -0.23], antes: 0.06, depois: 0.14, giroApoio: -1.9, passo1: 0.06, passo2: 0.12, fim: 0.36, drop: 0.05,
+    acentos: { abA: [[0.08, 0], [0.16, -0.35], [0.3, -0.2], [0.42, 0]], shR: [[0.08, 0], [0.16, 0.3], [0.42, 0]] } }),
+
+  // ======================= 2 estrelas =======================
+  pedalada: pedalada({ pousa: [-0.02, 0.27], fim: 0.36, extra: [ap('L', 0.36, 0.5, 'passo', 0.14, 0, { at: 0.36 })] }),
+  cruyff: corte({ tq: 0.16, apoio: [0.04, -0.24], antes: 0.09, depois: 0.11, giroApoio: -1.6, passo1: 0.06, fim: 0.38, drop: 0.04,
+    vias: [via('R', 0.10, 'corpo', -0.24, 0.15, 0.24), via('R', 0.14, 'bola', 0.15, 0.06, 0.14)] }),
+  troca_pe: {
+    pes: [
+      ap('L', 0.0, 0.13, 'passo', 0.06, -0.06, { at: 0.0 }),
+      ap('R', 0.13, 0.24, 'passo', 0.06, 0.03, { at: 0.13 }),
+      ap('L', 0.26, 0.4, 'passo', 0.14, 0, { at: 0.26 }),
+    ],
+    fim: 0.27,
+    acentos: { drop: [[0, 0], [0.06, 0.04], [0.24, 0.04], [0.32, 0]], abd: [[0, 0], [0.08, 0.2], [0.32, 0]] },
+  },
+  garrincha: fintaCorpo({ tq: 0.16, passoFinta: 0.08, largo: -0.12, fim: 0.35,
+    vias: [via('R', 0.08, 'bola', -0.1, 0.07, 0.1), via('R', 0.12, 'bola', -0.03, -0.21, 0.08)] }),
+  finta_chute: corte({ tq: 0.20, apoio: [-0.04, -0.26], antes: 0.1, depois: 0.08, giroApoio: -1.0, passo1: 0.08, fim: 0.39, drop: 0.04,
+    vias: [via('R', 0.13, 'corpo', -0.3, 0.13, 0.36)] }),
+
+  // ======================= 3 estrelas =======================
+  pedalada_dupla: pedalada({ pousa: [-0.02, 0.27], fim: 0.56,
+    extra: [...contorno('L', 0.28, 0.46, 'pedalada'), ap('L', 0.53, 0.68, 'passo', 0.12, 0, { at: 0.53 }), ap('R', 0.59, 0.74, 'passo', 0.14, 0, { at: 0.59 })],
+    acentos: { lean: [[0, 0], [0.08, -0.08], [0.5, -0.08], [0.62, -0.04]], drop: [[0, 0], [0.08, 0.03], [0.48, 0.035], [0.62, 0]] } }),
+  roleta: sola({
+    pes: [
+      ap('L', 0.04, 0.27, 'bola', -0.2, -0.17, { at: 0.1, yaw: 0, yaw1: 0.6 }),
+      ap('R', 0.27, 0.42, 'giro', 0.0, 0.02, { at: 0.27, yaw: 1.6, yaw1: 3.4 }),
+      ap('L', 0.40, 0.56, 'giro', 0.04, 0, { at: 0.40, yaw: 3.6, yaw1: 5.6 }),
+      ap('R', 0.52, 0.66, 'passo', 0.12, 0, { at: 0.52 }),
+    ],
+    fim: 0.52, drop: 0.07, abd: 0.4, agacha: true,
+  }),
+  caneta: {
+    pes: [ap('L', 0.03, 0.17, 'bola', -0.06, -0.22, { at: 0.1 }), ap('R', 0.2, 0.32, 'passo', 0.14, 0, { at: 0.2 })],
+    fim: 0.21,
+    acentos: { drop: [[0, 0], [0.08, 0.03], [0.22, 0]], lean: [[0.1, 0], [0.2, -0.08], [0.4, 0]] },
+  },
+  rolinho: sola({
+    pes: [
+      ap('L', 0.0, 0.08, 'bola', -0.12, -0.24, { at: 0.03 }),
+      ap('R', 0.155, 0.28, 'bola', -0.02, 0.18, { at: 0.155 }),
+      ap('L', 0.23, 0.36, 'passo', 0.12, 0, { at: 0.23 }),
+      ap('R', 0.34, 0.48, 'passo', 0.14, 0, { at: 0.34 }),
+    ],
+    fim: 0.34, drop: 0.03, abd: 0.25,
+    acentos: { lean: [[0, 0], [0.05, 0.05], [0.16, 0.04], [0.26, -0.05], [0.38, -0.05]] },
+  }),
+  tesoura: pedalada({ tipo: 'tesoura', pousa: [0.1, -0.14], fim: 0.37, extra: [ap('L', 0.37, 0.5, 'passo', 0.14, 0, { at: 0.37 })] }),
+  corte_atras: corte({ tq: 0.12, apoio: [0.1, -0.21], antes: 0.05, depois: 0.1, giroApoio: -1.2, passo1: 0.06, fim: 0.33, drop: 0.04,
+    vias: [via('R', 0.09, 'bola', -0.16, 0.14, 0.1)] }),
+  puxada_v: sola({
+    pes: [
+      ap('L', 0.03, 0.34, 'bola', -0.2, -0.2, { at: 0.08, yaw: 0, yaw1: -1.0 }),
+      via('R', 0.08, 'corpo', -0.12, 0.13, 0.16),
+      ap('R', 0.33, 0.45, 'passo', 0.06, 0, { at: 0.33 }),
+      ap('L', 0.43, 0.58, 'passo', 0.14, 0, { at: 0.43 }),
+    ],
+    fim: 0.43, drop: 0.04,
+  }),
+
+  // ======================= 4 estrelas =======================
+  elastico: {
+    pes: [
+      ap('L', 0.0, 0.15, 'bola', -0.12, -0.26, { at: 0.04 }),
+      via('R', 0.12, 'bola', 0.15, 0.04, 0.1),
+      ap('L', 0.21, 0.34, 'passo', 0.08, -0.05, { at: 0.21 }),
+      ap('R', 0.29, 0.42, 'passo', 0.14, 0, { at: 0.29 }),
+    ],
+    fim: 0.29,
+    acentos: { drop: [[0, 0], [0.06, 0.035], [0.2, 0.035], [0.38, 0]] },
+  },
+  chapeu: chapeu({
+    pes: [
+      ap('L', 0.0, 0.20, 'bola', -0.2, -0.19, { at: 0.06 }),
+      via('R', 0.18, 'bola', -0.24, 0.0, 0.08),
+      ap('L', 0.26, 0.38, 'passo', 0.06, 0, { at: 0.26 }),
+      ap('R', 0.32, 0.44, 'passo', 0.14, 0, { at: 0.32 }),
+    ],
+    toques: { 0: { ate: 0.16 } },
+    fim: 0.33,
+  }),
+  drible_vaca: {
+    pes: [ap('L', -0.02, 0.07, 'bola', -0.1, -0.22, { at: 0.03 }), ap('R', 0.11, 0.22, 'passo', 0.16, 0, { at: 0.11 })],
+    fim: 0.12,
+    acentos: { lean: [[0, 0], [0.1, -0.06], [0.3, 0]] },
+  },
+  rolinho_pedalada: sola({
+    pes: [
+      ap('L', 0.0, 0.08, 'bola', -0.12, -0.24, { at: 0.03 }),
+      ap('R', 0.155, 0.33, 'bola', -0.02, 0.18, { at: 0.155 }),
+      via('L', 0.21, 'bola', -0.13, 0.1, 0.12), via('L', 0.26, 'bola', 0.1, 0.04, 0.3), via('L', 0.31, 'bola', 0.08, -0.17, 0.18),
+      ap('L', 0.34, 0.46, 'bola', -0.02, -0.26, { at: 0.34 }),
+      ap('R', 0.44, 0.58, 'passo', 0.14, 0, { at: 0.44 }),
+    ],
+    fim: 0.44, drop: 0.03, abd: 0.25,
+  }),
+
+  // ======================= 5 estrelas =======================
+  letra: corte({ tq: 0.20, apoio: [0.07, 0.23], antes: 0.12, depois: 0.07, giroApoio: -0.6, passo1: 0.1, fim: 0.36, drop: 0.035,
+    vias: [via('R', 0.15, 'corpo', -0.22, 0.02, 0.15)],
+    acentos: { abA: [[0.05, 0], [0.14, 0.45], [0.25, 0.3], [0.38, 0]], shL: [[0.05, 0], [0.14, 0.5], [0.3, 0.1]] } }),
+  elastico_invertido: {
+    pes: [
+      ap('L', 0.0, 0.20, 'bola', -0.14, -0.3, { at: 0.04 }),
+      via('R', 0.12, 'bola', 0.02, 0.0, 0.33),
+      ap('R', 0.23, 0.36, 'passo', 0.08, 0, { at: 0.23 }),
+      ap('L', 0.30, 0.44, 'passo', 0.14, 0, { at: 0.30 }),
+    ],
+    fim: 0.30,
+    acentos: { drop: [[0, 0], [0.06, 0.035], [0.2, 0.035], [0.38, 0]] },
+  },
+  chapeu_costas: chapeu({
+    pes: [
+      ap('L', 0.0, 0.05, 'bola', -0.2, -0.18, { at: 0.0 }),
+      ap('L', 0.11, 0.32, 'bola', -0.18, -0.18, { at: 0.11 }),
+      ap('R', 0.30, 0.48, 'corpo', 0.04, 0.16, { at: 0.30 }),
+      ap('L', 0.44, 0.6, 'giro', 0.12, 0, { at: 0.44 }),
+    ],
+    fim: 0.45,
+    acentos: { lean: [[0.1, 0], [0.18, -0.14], [0.3, -0.05], [0.5, 0]] },
+  }),
+  lambreta: chapeu({
+    pes: [
+      ap('L', 0.0, 0.22, 'bola', -0.2, -0.19, { at: 0.06 }),
+      ap('L', 0.27, 0.42, 'bola', 0.17, 0.0, { at: 0.36 }),
+      ap('R', 0.44, 0.58, 'corpo', 0.0, 0.13, { at: 0.44 }),
+      ap('L', 0.56, 0.7, 'passo', 0.16, 0, { at: 0.56 }),
+    ],
+    toques: { 2: { ate: 0.42 } },
+    fim: 0.56,
+    acentos: { lean: [[0.35, 0], [0.46, -0.16], [0.56, -0.05], [0.7, 0]], drop: [[0, 0], [0.2, 0.04], [0.42, 0.04], [0.56, 0]] },
+  }),
+
+  // ======================= movimentos de base =======================
+  conducao: { modo: 'sobre', fim: 0.3, acentos: { abd: [[0, 0.06], [0.3, 0.06]] } },
+  conducao_curta: { modo: 'sobre', fim: 0.22, agacha: true, acentos: { drop: [[0, 0.04], [0.22, 0.04]], abd: [[0, 0.22], [0.22, 0.22]] } },
+  toque_longo: { modo: 'sobre', fim: 0.98, acentos: { lean: [[0, 0], [0.1, -0.06], [0.98, -0.08]] } },
+  mudanca_ritmo: { modo: 'sobre', fim: 0.5, acentos: { lean: [[0, 0], [0.15, 0.08], [0.25, 0.06], [0.35, -0.14], [0.5, -0.06]], nod: [[0.05, 0], [0.15, 0.2], [0.3, 0]] } },
+  parada: sola({
+    pes: [ap('L', 0.03, 0.5, 'bola', -0.24, -0.18, { at: 0.1 }), ap('R', 0.3, 0.6, 'bola', -0.08, 0.2, { at: 0.3 })],
+    toques: { 0: { ate: 0.24 } },
+    fim: 0.3, drop: 0.035,
+  }),
+  protecao: sola({
+    pes: [ap('L', 0.03, 0.62, 'bola', -0.12, -0.4, { at: 0.2 })],
+    fim: 0.6, drop: 0.06,
+    acentos: { abA: [[0.05, 0], [0.2, 0.4], [0.6, 0.4]], shL: [[0.05, 0], [0.2, 0.3], [0.6, 0.3]], head: [[0.1, 0], [0.25, -0.6], [0.6, -0.6]] },
+  }),
+  arrasto: { modo: 'sobre', fim: 0.3, acentos: { drop: [[0, 0], [0.08, 0.04], [0.25, 0.04], [0.3, 0]] } },
+};
+void outro;

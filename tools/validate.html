@@ -1,0 +1,1248 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Validação — rodando</title>
+  <style>body { margin: 16px; background: #1b1f27; color: #dfe6f0; font: 13px ui-monospace, Consolas, monospace; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: roda partidas inteiras só na simulação e acusa
+    regressões. Abrir tools/validate.html (opcional: ?matches=12&seed=51; ?only=det ou ?only=c2
+    roda só o determinismo ou só os cenários da defesa e das regras; ?nv=16 partidas
+    por comparação de nível e de time).
+    O título da aba vira "pronto" quando termina; o resultado fica em window.__result.
+
+    O que mede:
+      saltos   — bola que anda mais do que a velocidade dela permite num passo
+                 (teletransporte). Aceitável: nada acima de ~0,4 m.
+      gols     — por partida de IA contra IA. Faixa boa: 2 a 5.
+      passes   — fração recebida por quem era o alvo (cruzamentos à parte).
+                 Faixa boa: acima de 85%.
+      caos     — jogador humano simulado girando o direcional sem parar:
+                 lostAlone deve ser 0 (não perde a bola sozinho).
+      aereo    — cabeceios e voleios na partida livre, e cruzamentos: quem ganha o
+                 primeiro contato e quantos viram finalização.
+      cenarios — lances montados à mão que a partida livre exercita pouco.
+  -->
+  <pre id="out">rodando…</pre>
+  <script type="module">
+    import { Match, IDLE_INPUT, attackDir } from '../src/sim/match.js';
+    import { PITCH, PLAYER } from '../src/config.js';
+    const q = new URLSearchParams(location.search);
+    const matches = +(q.get('matches') || 12), seed0 = +(q.get('seed') || 51);
+    const HL = PITCH.halfLength;
+
+    // ---------- determinismo ----------
+    // Mesma semente, mesma partida: placar e sequência de eventos (tipo, tipo de
+    // bola parada, time e passo) de partidas de IA contra IA e de partidas com um
+    // humano de entradas montadas à mão. Roda duas vezes (tem de repetir) e compara
+    // com a referência gravada abaixo (prova de que uma refatoração não mudou nada).
+    // Mudança de comportamento de propósito: rodar ?only=det e colar a nova referência.
+    const fnv = (s, h) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
+    // Humano de mentira: direção, pique, passe, chute carregado, drible, cercar,
+    // troca e analógico direito, tudo sorteado por um gerador próprio (não o da partida).
+    const scriptedInput = (seed) => {
+      let r = seed * 2654435761 >>> 0;
+      const rnd = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return (r >>> 8) / 16777216; };
+      let ang = 0, hold = 0, sprint = false, close = 0, charge = 0;
+      return () => {
+        if (hold-- <= 0) { ang = rnd() * Math.PI * 2; hold = 10 + Math.floor(rnd() * 50); sprint = rnd() < 0.5; }
+        if (close > 0) close--; else if (rnd() < 0.006) close = 30 + Math.floor(rnd() * 60);
+        const inp = { ...IDLE_INPUT, moveX: Math.cos(ang), moveZ: Math.sin(ang), sprint: sprint && close === 0, closeHeld: close > 0 };
+        if (charge > 0) { charge--; inp.shootHeld = charge > 0; inp.shootReleased = charge === 0; }
+        else if (rnd() < 0.006) { charge = 3 + Math.floor(rnd() * 25); inp.shootPressed = true; inp.shootHeld = true; inp.finesseHeld = rnd() < 0.3; inp.chipHeld = rnd() < 0.15; }
+        const k = rnd();
+        if (k < 0.012) inp.passPressed = true;
+        else if (k < 0.017) inp.throughPressed = true;
+        else if (k < 0.021) inp.lobPressed = true;
+        else if (k < 0.025) { inp.lobPressed = true; inp.switchPressed = true; }
+        else if (k < 0.03) inp.skillPressed = true;
+        else if (k < 0.033) { const a = rnd() * Math.PI * 2; inp.flickX = Math.cos(a); inp.flickZ = Math.sin(a); }
+        return inp;
+      };
+    };
+    const fingerprint = (opts, steps, human) => {
+      const m = new Match(opts), inp = human ? scriptedInput(opts.seed) : null;
+      let h = 2166136261, n = 0;
+      for (let i = 0; i < steps && m.phase !== 'fulltime'; i++) {
+        m.step(1 / 60, inp ? inp() : undefined);
+        for (const e of m.events) { h = fnv(`${e.type}:${e.kind || ''}:${e.team ?? ''}@${m.tick};`, h); n++; }
+        m.events.length = 0;
+      }
+      const b = m.ball;
+      h = fnv(`${m.score.join('-')}|${b.x.toFixed(5)},${b.z.toFixed(5)}`, h);
+      return `${m.score.join('-')} ${n}ev ${h.toString(16)}`;
+    };
+    const detRun = () => {
+      const out = {};
+      for (const s of [11, 12, 13, 14, 15, 16]) out[`ia${s}`] = fingerprint({ seed: s, demo: true }, 60 * 600, false);
+      for (const s of [21, 22]) out[`humano${s}`] = fingerprint({ seed: s }, 60 * 200, true);
+      return out;
+    };
+    // Referência (atualizar só quando o comportamento muda de propósito).
+    // Antes da Fase 2 (refatoração conferida contra estes): {"ia11":"2-1 235ev 47acf60","ia12":"0-2 279ev 59becd54",
+    // "ia13":"2-1 244ev cefe39ab","ia14":"0-1 198ev 45403b1a","ia15":"1-3 242ev af14b8b0","ia16":"1-2 241ev 26f1137e",
+    // "humano21":"0-2 283ev 1cf3cb76","humano22":"0-2 233ev 12b1c389"}.
+    // Fase 2 (defesa e regras): {"ia11":"2-1 251ev d5a8caea","ia12":"2-2 288ev 90d5f414","ia13":"3-0 267ev 8479c6a7",
+    // "ia14":"2-1 255ev 23620e18","ia15":"3-2 265ev f437fb0c","ia16":"3-0 220ev 5ae51884","humano21":"0-4 242ev 64bab7c8",
+    // "humano22":"0-4 213ev 37d89f11"}. Fase 3 (atributos, bola em corpo e trave, erro sob pressão):
+    // {"ia11":"3-0 253ev 38ae850c","ia12":"3-1 264ev 2b45c88a","ia13":"1-2 293ev 215e889e","ia14":"1-2 281ev 1c5753e",
+    // "ia15":"1-1 263ev 27123f39","ia16":"3-3 295ev 127f6666","humano21":"0-0 265ev 873605fa","humano22":"0-1 252ev 43634e81"}.
+    // Atual: Fase 3 pontos 5 e 6 (goleiro com leitura em keeper.js, tática de time em tactics.js) e bote por chance.
+    const DET_REF = {"ia11":"1-2 324ev 696a59f8","ia12":"0-0 323ev 7d276cf7","ia13":"1-3 300ev acf6fbac","ia14":"0-1 299ev 6b7da71e","ia15":"1-1 322ev 63e87c2c","ia16":"2-1 276ev dc3ca947","humano21":"0-2 331ev 6d424c59","humano22":"0-2 318ev 9b3b46c2"};
+    // ?only=tune: não roda nada; só deixa à mão (window.tune) um medidor de
+    // partidas livres para calibrar no console: tune.run(sementes, n, {t, k}) troca
+    // por um instante números de TACTICS (t) e KEEPER_AI (k) e devolve gols,
+    // finalizações, botes, pressões, defesas por tipo e reposições.
+    if (q.get('only') === 'tune') {
+      const C = await import('../src/config.js');
+      const T0 = JSON.parse(JSON.stringify(C.TACTICS)), K0 = JSON.parse(JSON.stringify(C.KEEPER_AI));
+      const one = (seed, extra) => {
+        const m = new Match({ seed, demo: true, ...extra }), o = { goals: 0, ev: {}, how: {}, rel: {}, press: {} };
+        for (let i = 0; i < 60 * 440 && m.phase !== 'fulltime'; i++) {
+          m.step(1 / 60);
+          for (const e of m.events) {
+            o.ev[e.type] = (o.ev[e.type] || 0) + 1;
+            if (e.type === 'save') o.how[e.how] = (o.how[e.how] || 0) + 1;
+            if (e.type === 'gkRelease') { const k = e.how + (e.quick ? 'Rapida' : ''); o.rel[k] = (o.rel[k] || 0) + 1; }
+            if (e.type === 'press') o.press[e.trigger] = (o.press[e.trigger] || 0) + 1;
+          }
+          m.events.length = 0;
+        }
+        o.goals = m.score[0] + m.score[1];
+        return o;
+      };
+      const add = (a, b) => { for (const k in b) a[k] = (a[k] || 0) + b[k]; };
+      window.tune = {
+        C,
+        run(seeds = [2100], n = 12, v = {}, extra = {}) {
+          Object.assign(C.TACTICS, T0, v.t || {}); Object.assign(C.KEEPER_AI, K0, v.k || {});
+          const tot = { goals: 0, ev: {}, how: {}, rel: {}, press: {} }; let N = 0;
+          try {
+            for (const s0 of seeds) for (let s = s0; s < s0 + n; s++) {
+              const o = one(s, extra); N++; tot.goals += o.goals;
+              add(tot.ev, o.ev); add(tot.how, o.how); add(tot.rel, o.rel); add(tot.press, o.press);
+            }
+          } finally { Object.assign(C.TACTICS, T0); Object.assign(C.KEEPER_AI, K0); }
+          const pp = (x) => +((x || 0) / N).toFixed(2);
+          return { partidas: N, gols: pp(tot.goals), finalizacoes: pp(tot.ev.shot), botes: pp((tot.ev.tackle || 0) + (tot.ev.tackleMiss || 0)),
+            pressoes: pp(tot.ev.press), socos: pp(tot.ev.punch), defesas: tot.how, reposicoes: tot.rel, gatilhos: tot.press };
+        },
+        // Roda em segundo plano (o console não trava): resultado em tune.out.
+        bg(...a) { tune.out = null; setTimeout(() => { tune.out = tune.run(...a); }, 10); return 'rodando'; },
+      };
+      document.getElementById('out').textContent = 'tune pronto';
+      document.title = 'pronto';
+      throw new Error('only=tune: só o medidor');
+    }
+    const det = (() => {
+      const a = detRun(), b = detRun();
+      const repete = Object.keys(a).every((k) => a[k] === b[k]);
+      const diff = DET_REF ? Object.keys(a).filter((k) => a[k] !== DET_REF[k]) : null;
+      return { repete, igualReferencia: DET_REF ? diff.length === 0 : 'sem referência', diferentes: diff, atual: a };
+    })();
+    const only = q.get('only') || '';
+
+    // ---------- Frente C2: defesa e regras (cenários montados) ----------
+    // Sementes 5000+ (diferentes das de ajuste). ?only=c2 roda só esta parte.
+    const c2 = {};
+    if (!only || only === 'c2') {
+      const place = (p, x, z, f = 0) => { p.resetState(); p.x = x; p.z = z; p.facing = f; p.vx = 0; p.vz = 0; p.savePrev(); };
+      // Tira todos do lance: time 0 encostado na lateral de cima, time 1 na de baixo.
+      const park = (m) => m.players.forEach((p, i) => place(p, -40 + (i % 11) * 7, p.team === 0 ? 32 : -32));
+      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); park(m); m.phase = 'play'; return m; };
+      const pct = (a, n) => `${a}/${n}`;
+
+      // 1) Bote por tempo. Atacante humano em pique com a bola; o defensor é posto
+      //    ao lado da bola (já ao alcance) e dá o bote num instante escolhido:
+      //    bola colada (cedo), bola longe do pé (no tempo), logo depois de um toque
+      //    (tarde), no meio de um corte (drible). O bote agora é por chance
+      //    (defense.js: 50% com a bola a tackleWindow do pé, sobe com a margem, cai
+      //    logo após um toque): o instante tem de mudar bem a proporção, não decidir sozinho.
+      const tackleCase = (seed, cond, opt = {}) => {
+        const m = setup(seed);
+        const a = m.players[9], d = m.players[13];
+        place(a, -10, (seed % 5) - 2, 0);
+        m.ball.place(a.x + 0.45, a.z); m.setOwner(a); m.controlled = a; m.autoSwitchPending = false;
+        const inp = { ...IDLE_INPUT, moveX: 1, sprint: !opt.close, closeHeld: !!opt.close };
+        m.tackleLog = [];
+        for (let i = 0; i < 300; i++) {
+          d.tackleCd = 9;
+          const b = m.ball;
+          if (i > 30 && cond(m, a)) {
+            place(d, b.x + 0.3, b.z + 0.75, Math.atan2(-0.75, -0.3));
+            d.tackleCd = 0; d.jockey = !!opt.jockey;
+            m.startTackle(d, 'tackle', opt.style || 'poke');
+            m.events.length = 0;
+            m.step(1 / 60, inp);
+            const e = m.events.find((x) => ['tackle', 'tackleMiss', 'beaten', 'foul'].includes(x.type));
+            const lg = m.tackleLog[0];
+            return { r: !e ? 'nada' : e.type === 'tackle' ? 'ganhou' : e.type === 'beaten' ? 'driblado' : e.type === 'foul' ? 'falta' : 'perdeu', dO: lg ? lg.dO : 0, W: lg ? lg.W : 0 };
+          }
+          // Toque longo: a bola sai mais à frente que o normal (só velocidade) e
+          // fica exposta até o pé alcançá-la de novo.
+          if (opt.push && i === 30) { b.vx = a.vx + 4.5; b.vz = 0; }
+          // Drible: direcional para o lado por alguns passos (sai um corte).
+          const sk = opt.skillAt !== undefined && i >= opt.skillAt && i < opt.skillAt + 8;
+          m.step(1 / 60, sk ? { ...inp, moveX: 0, moveZ: 1, skillPressed: i === opt.skillAt } : inp);
+          m.events.length = 0;
+        }
+        return { r: 'semGatilho' };
+      };
+      const tally = (cond, opt, n = 20) => {
+        const t = {}; let dsum = 0, wsum = 0, k = 0;
+        for (let s = 0; s < n; s++) { const r = tackleCase(5000 + s, cond, opt); t[r.r] = (t[r.r] || 0) + 1; if (r.dO) { dsum += r.dO; wsum += r.W; k++; } }
+        // dO: distância bola–adversário no contato; W: janela (acima dela o bote ganha).
+        return { ...t, dOmedio: +(dsum / Math.max(1, k)).toFixed(2), janelaMedia: +(wsum / Math.max(1, k)).toFixed(2) };
+      };
+      // Distância bola–adversário no instante do contato (ele anda antes da bola no passo).
+      const dOf = (m, a) => Math.hypot(m.ball.x - a.x - a.vx / 60, m.ball.z - a.z - a.vz / 60);
+      const TA = PLAYER.touchAnim;
+      c2.bote = {
+        cedo_bolaColada: tally((m, a) => dOf(m, a) < 0.42 && a.touchT < TA - 0.1),
+        noTempo_bolaLonge: tally((m, a) => dOf(m, a) > 0.84 && a.touchT <= 0, { push: true }),
+        tarde_logoAposToque: tally((m, a) => a.touchT >= TA - 0.001),
+        noMeioDoDrible: tally((m, a) => (a.action === 'skill' && a.actionT < a.skillDur - 0.05) || a.feintT > 0.1, { skillAt: 40 }),
+        // Mesma distância da bola, perto da janela (0,42 a 0,50 m): cercando a chance
+        // fica acima de 50%, sem cercar abaixo (com a bola mais longe os dois ganham quase sempre).
+        cercando_mesmaDistancia: tally((m, a) => { const d = dOf(m, a); return d > 0.42 && d < 0.5 && a.touchT <= 0; }, { jockey: true, push: true }, 40),
+        semCercar_mesmaDistancia: tally((m, a) => { const d = dOf(m, a); return d > 0.42 && d < 0.5 && a.touchT <= 0; }, { push: true }, 40),
+      };
+
+      // 2) Cercar: humano sem a bola contra a IA que conduz para cima dele. steer:
+      //    o direcional aponta para o lado do gol de quem tem a bola (quem joga
+      //    tentando ficar na frente); sem steer, só o botão (mede a ajuda).
+      const jockeyCase = (hold, steer) => {
+        let dist = 0, goalSide = 0, n = 0, passed = 0;
+        for (let s = 0; s < 16; s++) {
+          const m = setup(5100 + s);
+          m.players.forEach((p) => { if (p.team === 1) place(p, 48, -20 + p.slot * 4); }); // sem passe para trás
+          const c = m.players[3], o = m.players[11 + 9];
+          place(c, -25, 0, 0); place(o, -12, (s % 5) - 2, Math.PI);
+          m.ball.place(o.x - 0.45, o.z); m.setOwner(o); m.controlled = c; m.autoSwitchPending = false;
+          for (let i = 0; i < 180; i++) {
+            let mx = 0, mz = 0;
+            if (steer) { const tx = o.x - 1.8 - c.x, tz = o.z * 0.9 - c.z, l = Math.hypot(tx, tz); if (l > 0.3) { mx = tx / l; mz = tz / l; } }
+            m.step(1 / 60, { ...IDLE_INPUT, closeHeld: hold, moveX: mx, moveZ: mz });
+            m.events.length = 0;
+            if (m.owner !== o) break;
+            if (i > 30) { dist += Math.hypot(c.x - o.x, c.z - o.z); n++; if (c.x < o.x) goalSide++; }
+          }
+          if (m.owner === o && o.x < c.x) passed++;
+        }
+        return { distanciaMedia: +(dist / Math.max(1, n)).toFixed(2), ladoDoGol: +(goalSide / Math.max(1, n)).toFixed(2), passouPorEle: pct(passed, 16) };
+      };
+      c2.cercar = { soBotao: jockeyCase(true, false), parado: jockeyCase(false, false),
+        direcionalCercando: jockeyCase(true, true), direcionalCorrendo: jockeyCase(false, true) };
+      {
+        // Drible contra quem cerca: proteção do corte (protectT) com e sem o cerco.
+        const m = setup(5150), o = m.players[11 + 9], c = m.players[3];
+        place(o, -12, 0, Math.PI); m.ball.place(o.x - 0.45, 0); m.setOwner(o);
+        place(c, -14.5, 0, 0); c.jockey = true;
+        m.protectT = 0; m.startSkill(o, 'cut', 1); const withJ = +m.protectT.toFixed(2), spJ = +o.skillSpeed.toFixed(2);
+        const m2 = setup(5150), o2 = m2.players[11 + 9];
+        place(o2, -12, 0, Math.PI); m2.ball.place(o2.x - 0.45, 0); m2.setOwner(o2);
+        m2.protectT = 0; m2.startSkill(o2, 'cut', 1);
+        c2.cercar.corteContraCerco = `proteção ${withJ} s e saída ${spJ} m/s cercado; ${+m2.protectT.toFixed(2)} s e ${+o2.skillSpeed.toFixed(2)} m/s livre`;
+      }
+
+      // 3) Proteção de bola: humano parado com a bola, marcador da IA colado por
+      //    trás tentando o bote por 4 s. Segurando cercar (protege) ou não.
+      const shieldCase = (hold) => {
+        let lost = 0, sh = 0, n = 0, att = 0;
+        for (let s = 0; s < 20; s++) {
+          const m = setup(5200 + s);
+          const a = m.players[9], d = m.players[11 + 3];
+          place(a, 20, (s % 7) - 3, 0); m.ball.place(a.x + 0.4, a.z); m.setOwner(a); m.controlled = a;
+          place(d, a.x - 1.1, a.z + 0.2, 0); m.autoSwitchPending = false;
+          for (let i = 0; i < 240; i++) {
+            m.step(1 / 60, { ...IDLE_INPUT, closeHeld: hold });
+            for (const e of m.events) if (e.type === 'tackle' || e.type === 'tackleMiss' || e.type === 'beaten') att++;
+            m.events.length = 0;
+            n++; if (a.shield) sh++;
+            if (m.owner !== a) { lost++; break; }
+          }
+        }
+        return { perdeuEm4s: pct(lost, 20), botesTentados: att, fracaoProtegendo: +(sh / n).toFixed(2) };
+      };
+      c2.protecao = { segurando: shieldCase(true), semSegurar: shieldCase(false) };
+      {
+        // Velocidade protegendo (andando com o marcador perto).
+        const m = setup(5250), a = m.players[9], d = m.players[11 + 3];
+        place(a, 20, 0, 0); m.ball.place(20.4, 0); m.setOwner(a); m.controlled = a; place(d, 18.8, 0.3, 0);
+        let v = 0; for (let i = 0; i < 60; i++) { d.tackleCd = 9; m.step(1 / 60, { ...IDLE_INPUT, moveZ: 1, closeHeld: true }); m.events.length = 0; if (i > 30) v += a.speed; }
+        c2.protecao.velocidadeProtegendo = `${(v / 29).toFixed(2)} m/s (trote ${PLAYER.jogSpeed})`;
+      }
+
+      // 4) Ombro a ombro: humano em pique com a bola, defensor da IA ao lado no mesmo
+      //    embalo (sem bote). Forte contra fraco e o contrário.
+      const duelCase = (defStrong) => {
+        let duel = 0, won = 0;
+        for (let s = 0; s < 20; s++) {
+          const m = setup(5300 + s);
+          const a = m.players[9], d = m.players[11 + 2];
+          place(a, -5, 0, 0); a.vx = 7; m.ball.place(a.x + 0.5, 0); m.setOwner(a); m.controlled = a;
+          place(d, -5.1, (s % 2 ? 1 : -1) * 0.75, 0); d.vx = 7;
+          a.attrs = { strength: defStrong ? 0.15 : 0.85 }; d.attrs = { strength: defStrong ? 0.85 : 0.15 };
+          let had = false;
+          for (let i = 0; i < 120; i++) {
+            d.tackleCd = 9;
+            m.step(1 / 60, { ...IDLE_INPUT, moveX: 1, sprint: true });
+            if (a.duel) had = true;
+            const e = m.events.find((x) => x.type === 'tackle' && x.kind === 'shoulder');
+            m.events.length = 0;
+            if (e) { won++; break; }
+          }
+          if (had) duel++;
+        }
+        return { comDuelo: pct(duel, 20), defensorGanhouNoOmbro: pct(won, 20) };
+      };
+      c2.ombro = { defensorForte: duelCase(true), defensorFraco: duelCase(false) };
+
+      // 5) Pressão do companheiro (finesse segurado sem a bola).
+      {
+        let closer = 0, n = 0;
+        for (let s = 0; s < 10; s++) {
+          const m = setup(5350 + s);
+          const c = m.players[2], o = m.players[11 + 9], h = m.players[6];
+          place(c, -30, 0, 0); place(o, -8, 5, Math.PI); place(h, -15, -6, 0);
+          m.ball.place(o.x - 0.45, o.z); m.setOwner(o); m.controlled = c; m.autoSwitchPending = false;
+          let helper = null, d0 = 0;
+          for (let i = 0; i < 90; i++) {
+            m.step(1 / 60, { ...IDLE_INPUT, finesseHeld: true }); m.events.length = 0;
+            if (!helper) { helper = m.players.find((p) => p.helpPress) || null; if (helper) d0 = Math.hypot(helper.x - o.x, helper.z - o.z); }
+          }
+          if (helper) { n++; if (Math.hypot(helper.x - o.x, helper.z - o.z) < d0 - 2 || m.owner !== o) closer++; }
+        }
+        c2.pressaoCompanheiro = `${closer}/${n} companheiros mandados pressionar fecharam em quem tinha a bola (1,5 s)`;
+      }
+
+      // 6) Vantagem: falta por trás no campo de ataque com a bola ainda com quem sofreu.
+      {
+        const advCase = (seed, x, loseAfter) => {
+          const m = setup(seed);
+          const a = m.players[9], d = m.players[11 + 3], t = m.players[11 + 5];
+          place(a, x, 0, 0); m.ball.place(x + 0.45, 0); m.setOwner(a); m.controlled = a; m.autoSwitchPending = false;
+          place(d, x - 1, 0.3, 0);
+          m.events.length = 0;
+          m.foul(d, a, 'behind');
+          const out = { vantagem: m.events.some((e) => e.type === 'advantage'), voltou: false, seguiu: false, local: null };
+          for (let i = 0; i < 200; i++) {
+            if (loseAfter && i === loseAfter) { place(t, m.ball.x + 0.5, m.ball.z, Math.PI); m.setOwner(t); }
+            m.step(1 / 60, { ...IDLE_INPUT, moveX: 1 });
+            for (const e of m.events) {
+              if (e.type === 'out' && e.kind === 'foul') { out.voltou = true; out.local = +m.ball.x.toFixed(1); }
+              if (e.type === 'advantageOver' && !e.called) out.seguiu = true;
+            }
+            m.events.length = 0;
+            if (out.voltou || out.seguiu) break;
+          }
+          return out;
+        };
+        let keep = 0, back = 0, spot = 0, own = 0;
+        for (let s = 0; s < 10; s++) {
+          const k = advCase(5400 + s, 15, 0); if (k.vantagem && k.seguiu && !k.voltou) keep++;
+          const l = advCase(5400 + s, 15, 30); if (l.vantagem && l.voltou && Math.abs(l.local - 15) < 1.5) { back++; spot++; }
+          const o = advCase(5400 + s, -30, 0); if (!o.vantagem && o.voltou) own++;
+        }
+        c2.vantagem = { manteveABola_jogoSeguiu: pct(keep, 10), perdeuLogo_faltaVoltouNoLugar: pct(back, 10), noProprioCampo_faltaNaHora: pct(own, 10) };
+      }
+
+      // 7) Cartões.
+      {
+        let y = 0, n = 200;
+        const m = setup(5500);
+        const a = m.players[9], d = m.players[11 + 3];
+        place(a, -10, 0, 0); m.ball.place(-9.55, 0); m.setOwner(a); place(d, -11, 0, 0);
+        for (let i = 0; i < n; i++) if (m.cardFor(d, a, 'slideBehind', false) === 'yellow') y++;
+        let yb = 0; for (let i = 0; i < n; i++) if (m.cardFor(d, a, 'late', false) === 'yellow') yb++;
+        // Chance clara: atacante sozinho na entrada da área, ninguém entre ele e o gol.
+        const m2 = setup(5501); const a2 = m2.players[9], d2 = m2.players[11 + 2];
+        m2.players.forEach((p) => { if (p.team === 1 && p.role !== 'GK') place(p, -40, -30 + p.slot * 3); });
+        place(a2, HL - 22, 2, 0); m2.ball.place(HL - 21.55, 2); m2.setOwner(a2); place(d2, HL - 23, 2.3, 0);
+        const red = m2.cardFor(d2, a2, 'behind', false);
+        const redBox = (() => { place(a2, HL - 12, 2, 0); m2.ball.place(HL - 11.55, 2); m2.setOwner(a2); place(d2, HL - 13, 2.3, 0); return m2.cardFor(d2, a2, 'behind', true); })();
+        // Segundo amarelo: expulso, fora do campo, não volta ao jogo.
+        const m3 = new Match({ seed: 5502, demo: true }); m3.phase = 'play';
+        const v = m3.players[11 + 6];
+        m3.giveCard(v, 'yellow'); m3.events.length = 0; m3.giveCard(v, 'yellow');
+        const ev2 = m3.events.find((e) => e.type === 'card');
+        let touched = 0, onPitch = 0;
+        for (let i = 0; i < 60 * 60; i++) { m3.step(1 / 60); m3.events.length = 0; if (m3.owner === v || m3.passTarget === v) touched++; if (Math.abs(v.z) < PITCH.halfWidth) onPitch++; }
+        c2.cartoes = { amareloCarrinhoPorTras: `${Math.round(100 * y / n)}%`, amareloBoteAtrasado: `${Math.round(100 * yb / n)}%`,
+          chanceClaraForaDaArea: red, chanceClaraNaArea: redBox,
+          segundoAmarelo: ev2 ? `${ev2.color}${ev2.second ? ' (segundo amarelo)' : ''}, expulso=${v.sentOff}, tocou na bola ${touched}x e ficou ${onPitch} passos dentro do campo em 60 s` : 'sem evento' };
+      }
+
+      // 8) Dois tempos e troca de lado (partida curta de 60 s).
+      {
+        const m = new Match({ seed: 5600, demo: true, duration: 60 });
+        let ht = null, ft = false;
+        for (let i = 0; i < 60 * 200 && !ft; i++) {
+          m.step(1 / 60);
+          for (const e of m.events) {
+            if (e.type === 'halftime') ht = { tempo: m.time, half: m.half, ataqueTime0: attackDir(0), saida: m.owner ? m.owner.team : -1 };
+            if (e.type === 'fulltime') ft = true;
+          }
+          m.events.length = 0;
+        }
+        // Gol no segundo tempo: o time 0 agora ataca o gol de -x.
+        const g = new Match({ seed: 5601, demo: true, duration: 60 });
+        while (g.half === 1) { g.step(1 / 60); g.events.length = 0; }
+        while (g.phase !== 'play') { g.step(1 / 60); g.events.length = 0; }
+        const s0 = g.score.slice(), sh = g.players[9];
+        place(g.keeper(1), 0, 30); // goleiro fora do lance
+        g.owner = null; g.lastTouch = sh; g.ball.x = -HL + 0.3; g.ball.z = 0; g.ball.y = 0.5; g.ball.vx = -12; g.ball.vz = 0; g.ball.vy = 0;
+        for (let i = 0; i < 10 && g.phase === 'play'; i++) { g.step(1 / 60); g.events.length = 0; }
+        c2.doisTempos = { intervalo: ht, terminou: ft, golNoSegundoTempoParaTime0EmMenosX: g.score[0] === s0[0] + 1 };
+      }
+
+      // 9) Bola parada: pênalti, escanteio e falta com barreira (IA contra IA).
+      {
+        const pen = { n: 0, gol: 0, defesa: 0, fora: 0, cantoDoGoleiroCerto: 0 };
+        for (let s = 0; s < 40; s++) {
+          const m = new Match({ seed: 5700 + s, demo: true }); m.phase = 'play';
+          m.restart(0, HL - PITCH.penaltySpot, 0, 'penalty', m.players[9]);
+          let r = null, guess = 0, aimZ = null;
+          for (let i = 0; i < 60 * 5 && !r; i++) {
+            m.step(1 / 60);
+            for (const e of m.events) {
+              if (e.type === 'penaltyDive') guess = e.side;
+              if (e.type === 'goal') r = 'gol'; else if (e.type === 'save') r = 'defesa'; else if (e.type === 'out' || e.type === 'post') r = r || 'fora';
+            }
+            if (aimZ === null && m.lastShot) aimZ = null;
+            m.events.length = 0;
+            if (!r && m.owner === m.keeper(1)) r = 'defesa';
+          }
+          pen.n++; if (r) pen[r]++;
+        }
+        const cor = { n: 0, cruzou: 0, cabeceioOuVoleio: 0, finalizou: 0, gol: 0 };
+        for (let s = 0; s < 40; s++) {
+          const m = new Match({ seed: 5800 + s, demo: true }); m.phase = 'play';
+          m.restart(0, HL - 0.4, (s % 2 ? 1 : -1) * (PITCH.halfWidth - 0.4), 'corner');
+          const r = { c: 0, h: 0, s: 0, g: 0 };
+          for (let i = 0; i < 60 * 6; i++) {
+            m.step(1 / 60);
+            for (const e of m.events) {
+              if (e.type === 'cross') r.c = 1;
+              if ((e.type === 'header' || e.type === 'volley') && e.team === 0) r.h = 1;
+              if (e.type === 'shot' && e.team === 0) r.s = 1;
+              if (e.type === 'goal' && e.team === 0) r.g = 1;
+            }
+            m.events.length = 0;
+            if (m.phase === 'goal' || (m.phase === 'restart' && i > 60)) break;
+          }
+          cor.n++; cor.cruzou += r.c; cor.cabeceioOuVoleio += r.h; cor.finalizou += r.s; cor.gol += r.g;
+        }
+        const fk = { n: 0, barreiraMedia: 0, barreiraA9m: 0, chuteDireto: 0, bateuNaBarreira: 0, noAlvo: 0, gol: 0 };
+        for (let s = 0; s < 40; s++) {
+          const m = new Match({ seed: 5900 + s, demo: true }); m.phase = 'play';
+          const fx = HL - 20 - (s % 4) * 2, fz = ((s % 5) - 2) * 3;
+          m.restart(0, fx, fz, 'freekick');
+          const wall = m.players.filter((p) => p.wall);
+          fk.n++; fk.barreiraMedia += wall.length;
+          if (wall.length && wall.every((p) => Math.hypot(p.x - fx, p.z - fz) > 9)) fk.barreiraA9m++;
+          const r = { s: 0, w: 0, o: 0, g: 0 };
+          for (let i = 0; i < 60 * 5; i++) {
+            m.step(1 / 60);
+            for (const e of m.events) {
+              if (e.type === 'shot' && e.team === 0) r.s = 1;
+              if (e.type === 'deflect' && wall.some((p) => p.id === e.id)) r.w = 1;
+              if (e.type === 'save' && e.team === 1) r.o = 1;
+              if (e.type === 'goal' && e.team === 0) { r.g = 1; r.o = 1; }
+            }
+            m.events.length = 0;
+            if (m.phase !== 'play' && i > 70) break;
+          }
+          fk.chuteDireto += r.s; fk.bateuNaBarreira += r.w; fk.noAlvo += r.o; fk.gol += r.g;
+        }
+        fk.barreiraMedia = +(fk.barreiraMedia / fk.n).toFixed(1);
+        c2.bolaParada = { penalti: pen, escanteio: cor, faltaComBarreira: fk };
+      }
+
+      // 10) Níveis de dificuldade contra o mesmo adversário (normal), dos dois lados.
+      const versus = (mk, n, seed0, dur = 300) => {
+        const r = { gf: 0, ga: 0, sf: 0, sa: 0, v: 0, e: 0, d: 0 };
+        for (let s = 0; s < n; s++) {
+          const side = s % 2; // o time testado alterna entre 0 e 1
+          const m = new Match({ seed: seed0 + s, demo: true, duration: dur, ...mk(side) });
+          for (let i = 0; i < 60 * (dur + 80) && m.phase !== 'fulltime'; i++) {
+            m.step(1 / 60);
+            for (const e of m.events) if (e.type === 'shot') { if (e.team === side) r.sf++; else r.sa++; }
+            m.events.length = 0;
+          }
+          const gf = m.score[side], ga = m.score[1 - side];
+          r.gf += gf; r.ga += ga; if (gf > ga) r.v++; else if (gf === ga) r.e++; else r.d++;
+        }
+        return `${r.v}V ${r.e}E ${r.d}D · gols ${r.gf}-${r.ga} · finalizações ${r.sf}-${r.sa}`;
+      };
+      const NV = +(q.get('nv') || 16);
+      c2.dificuldade = {};
+      for (const lv of ['easy', 'normal', 'hard']) {
+        c2.dificuldade[lv] = versus((side) => ({ levels: side === 0 ? [lv, 'normal'] : ['normal', lv] }), NV, 6000);
+      }
+      // 11) Times: notas diferentes e notas iguais (formações iguais e diferentes).
+      const T = (id, r, f = '4-4-2') => ({ id, name: id, short: id.slice(0, 3).toUpperCase(), formation: f, kit: {}, ratings: { attack: r, midfield: r, defense: r, pace: r } });
+      c2.times = {
+        forte88_contra_fraco62: versus((side) => ({ teams: side === 0 ? [T('forte', 88), T('fraco', 62)] : [T('fraco', 62), T('forte', 88)] }), NV, 6100),
+        iguais75_mesmaFormacao: versus((side) => ({ teams: [T('a', 75), T('b', 75)] }), NV, 6200),
+        iguais75_433_contra_442: versus((side) => ({ teams: side === 0 ? [T('a', 75, '4-3-3'), T('b', 75)] : [T('b', 75), T('a', 75, '4-3-3')] }), NV, 6300),
+        iguais75_352_contra_442: versus((side) => ({ teams: side === 0 ? [T('a', 75, '3-5-2'), T('b', 75)] : [T('b', 75), T('a', 75, '3-5-2')] }), NV, 6400),
+      };
+    }
+    // ---------- Fase 3, pontos 5 e 6: goleiro com leitura e time que pensa junto ----------
+    // Sementes 7000+ (diferentes das de ajuste, 2100 e 4200). ?only=f3 roda só esta parte.
+    // O time 0 ataca o gol de +x; o goleiro testado é o do time 1 (m.keeper(1)).
+    const f3 = {};
+    if (!only || only === 'f3') {
+      const place = (p, x, z, f = 0) => { p.resetState(); p.x = x; p.z = z; p.facing = f; p.vx = 0; p.vz = 0; p.savePrev(); };
+      const park = (m) => m.players.forEach((p, i) => { if (p.role !== 'GK') place(p, -40 + (i % 11) * 7, p.team === 0 ? 32 : -32); });
+      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); park(m); place(m.keeper(1), HL - 1, 0, Math.PI); place(m.keeper(0), -HL + 1, 0, 0); m.phase = 'play'; return m; };
+      const stepN = (m, n, inp, fn) => { for (let i = 0; i < n; i++) { m.step(1 / 60, inp ? inp(m, i) : undefined); const evs = m.events.slice(); m.events.length = 0; if (fn && fn(m, evs, i)) return i; } return -1; };
+      const cnt = (o, k) => { o[k] = (o[k] || 0) + 1; };
+
+      // 1) Um contra um: atacante humano conduzindo em pique para o gol, sem chutar.
+      //    Sem defensor, o goleiro tem de sair (modo 'rush') e abafar/dividir; com
+      //    um zagueiro colado do lado do gol, tem de ficar perto da linha.
+      const oneOnOne = (withDef) => {
+        const r = { n: 0, saiu: 0, abafou: 0, dividiu: 0, driblado: 0, faltaPenalti: 0, saidaMaxima: 0 };
+        for (let s = 0; s < 16; s++) {
+          const m = setup(7000 + s);
+          const a = m.players[9], gk = m.keeper(1);
+          place(a, HL - 26, (s % 5) - 2, 0); m.ball.place(a.x + 0.45, a.z); m.setOwner(a); m.controlled = a; m.autoSwitchPending = false;
+          if (withDef) { const d = m.players[11 + 3]; place(d, a.x + 2.2, a.z + 0.6, Math.PI); }
+          let rush = false, off = 0, res = '';
+          stepN(m, 60 * 5, () => ({ ...IDLE_INPUT, moveX: 1, sprint: true }), (mm, evs) => {
+            if (gk.gkMode === 'rush') rush = true;
+            off = Math.max(off, HL - gk.x);
+            for (const e of evs) {
+              if (e.type === 'save' && e.how === 'smother') res = 'abafou';
+              else if (e.type === 'save' && e.how === 'block') res = 'dividiu';
+              else if (e.type === 'beaten' && e.kind === 'smother') res = res || 'driblado';
+              else if (e.type === 'foul' && e.id === gk.id) res = 'faltaPenalti';
+            }
+            return res === 'abafou' || res === 'dividiu' || res === 'faltaPenalti' || mm.owner !== a || mm.phase !== 'play';
+          });
+          r.n++; if (rush) r.saiu++; if (res) r[res]++; r.saidaMaxima += off;
+        }
+        r.saidaMaxima = +(r.saidaMaxima / r.n).toFixed(1);
+        return r;
+      };
+      f3.umContraUm = { semDefensor: oneOnOne(false), comDefensorChegando: oneOnOne(true) };
+
+      // 2) Cruzamento: na pequena área (sem ninguém e com três atacantes em volta)
+      //    e no segundo pau (longe do goleiro). Esperado: agarra o livre, soca no
+      //    meio da disputa, fica no segundo pau.
+      const crossCase = (spot, crowd) => {
+        const r = { n: 0, agarrou: 0, socou: 0, ficou: 0, atacanteCabeceou: 0, outro: 0 };
+        for (let s = 0; s < 16; s++) {
+          const m = setup(7100 + s, { demo: true });
+          const w = m.players[8], fw = m.players[9], gk = m.keeper(1);
+          place(w, 36, 27, 0.2); place(fw, spot[0], spot[1] + ((s % 3) - 1) * 0.5, -0.3);
+          // Três atacantes no ponto (desmarque em curso para ficarem lá, senão a IA os leva embora).
+          if (crowd) for (const [k, ox, oz] of [[10, -0.8, 1.4], [7, 1, -1.5]]) { const q = m.players[k]; place(q, spot[0] + ox, spot[1] + oz); q.runT = 3; q.runX = q.x; q.runZ = q.z; }
+          place(m.players[11 + 2], HL - 14, -10, Math.PI); place(m.players[11 + 3], HL - 14, 10, Math.PI); // linha de impedimento
+          // Bola lançada direto para cair no ponto na altura da cabeça (a mira do
+          // crossTo depende de kicks.js, que outro agente está mudando): acerta a
+          // velocidade pela trajetória prevista da própria partida.
+          const b = m.ball; b.place(w.x + 0.5, w.z); m.owner = null; m.lastTouch = w; m.lastHow = 'foot';
+          const tx = fw.x, tz = fw.z; let k = 1;
+          for (let it = 0; it < 6; it++) {
+            const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz), T = 1.3, h = d / T * k;
+            b.x = w.x + 0.5; b.z = w.z; b.y = 0.11; b.vx = dx / d * h; b.vz = dz / d * h; b.vy = 1.5 / T + 4.9 * T; b.spinY = 0; b.topSpin = 0;
+            m.path.tick = -1; const P = m.ballPath();
+            let land = null; for (let i = 1; i < P.n; i++) if (P.y[i] < 1.7 && P.y[i] < P.y[i - 1]) { land = Math.hypot(P.x[i] - b.x, P.z[i] - b.z); break; }
+            k = Math.max(0.7, Math.min(1.4, land ? k * d / land : k * 0.92));
+          }
+          m.path.tick = -1; m.kickSeq = (m.kickSeq || 0) + 1; m.crossAim = { x: tx, z: tz, id: fw.id };
+          let res = '';
+          stepN(m, 60 * 3, null, (mm, evs) => {
+            if (evs.some((e) => e.type === 'punch')) res = 'socou';
+            else if (mm.owner === gk) res = 'agarrou';
+            else if (evs.some((e) => (e.type === 'header' || e.type === 'volley') && e.team === 0)) res = 'atacanteCabeceou';
+            else if (mm.owner && mm.owner !== w) res = 'outro';
+            return !!res || mm.phase !== 'play';
+          });
+          r.n++;
+          if (!res) res = HL - gk.x < 2.5 ? 'ficou' : 'outro';
+          else if (res === 'atacanteCabeceou' && HL - gk.x < 2.5) r.ficou++;
+          r[res]++;
+        }
+        return r;
+      };
+      f3.cruzamento = {
+        pequenaAreaLivre: crossCase([HL - 4.5, 1.5], false),
+        pequenaAreaComTres: crossCase([HL - 4.5, 1.5], true),
+        segundoPau: crossCase([HL - 9, -6], false),
+      };
+
+      // 3) Tipo de defesa pela bola: chute forte no canto, forte no alto, fraco no
+      //    meio, forte no corpo. Bola lançada direto (sem chute armado) de 16 m.
+      // from/z0: de onde sai a bola (m do gol, lado). Conta também os mergulhos.
+      const saveCase = (vz0, y0, sp, label, attrs, from = 16.5, z0 = 0) => {
+        const r = {};
+        for (let s = 0; s < 40; s++) {
+          const m = setup(7200 + s, { demo: true });
+          const gk = m.keeper(1), a = m.players[9];
+          if (attrs) gk.attrs = { ...gk.attrs, ...attrs };
+          place(a, -20, 25, 0); // só o último toque é dele: longe, para não pegar o rebote
+          // De longe: goleiro adiantado na bissetriz, como fica no jogo.
+          if (from > 17) place(gk, HL - 2.4, z0 * 2.4 / from, Math.PI);
+          m.ball.place(HL - from, z0); m.lastTouch = a; m.owner = null;
+          // Direção para o ponto (gol, vz0) chegando na altura y0 (sem contar o arrasto: um pouco acima).
+          const dx = from, dz = vz0 - z0, d = Math.hypot(dx, dz), t = d / sp;
+          m.ball.vx = dx / d * sp; m.ball.vz = dz / d * sp; m.ball.y = 0.3; m.ball.vy = (y0 - 0.3) / t + 4.9 * t;
+          m.kickSeq = (m.kickSeq || 0) + 1;
+          let res = '', dive = false;
+          stepN(m, 120, null, (mm, evs) => {
+            if (gk.action === 'dive') dive = true;
+            const e = evs.find((x) => x.type === 'save' || x.type === 'goal');
+            if (e) res = e.type === 'goal' ? 'gol' : e.how;
+            else if (mm.owner === gk) res = 'agarrou';
+            else if (evs.some((x) => x.type === 'out')) res = 'fora';
+            return !!res;
+          });
+          cnt(r, res || 'nada');
+          if (dive) cnt(r, 'mergulhou');
+        }
+        return r;
+      };
+      f3.defesas = {
+        // Chutes de 25 m como os da auditoria (2.6): forte a 32,7 m/s subindo até ~2 m, normal a 23,5 m/s.
+        de25_forteNoCanto: saveCase(-2.6, 1.6, 32.7, '', null, 25, 4),
+        de25_forteAlto: saveCase(2.4, 2.1, 32.7, '', null, 25, -4),
+        de25_normalNoCanto: saveCase(2.8, 1.2, 23.5, '', null, 25, 4),
+        forteNoCanto: saveCase(3.0, 0.6, 27),
+        forteNoAlto_perto: saveCase(-0.9, 2.15, 26),
+        forteNoAngulo: saveCase(-2.2, 2.2, 26),
+        fracoNoMeio: saveCase(0.2, 0.3, 13),
+        forteNoCorpo: saveCase(0.0, 1.0, 26),
+        forteNoCanto_maoBoa: saveCase(3.0, 0.6, 27, '', { handling: 0.85, reflexes: 0.85 }),
+        forteNoCanto_maoRuim: saveCase(3.0, 0.6, 27, '', { handling: 0.2, reflexes: 0.2 }),
+      };
+
+      // 4) Reposição: goleiro do time 1 com a bola na mão. Com o adversário todo
+      //    no ataque e um companheiro livre no meio, solta logo; com todos
+      //    marcados, espera. Ganhando no fim, segura.
+      const relCase = (kind) => {
+        const r = { n: 0, soltouEm: 0, rapidas: 0, mao: 0, pe: 0 };
+        for (let s = 0; s < 12; s++) {
+          const m = setup(7300 + s, { demo: true });
+          const gk = m.keeper(1);
+          if (kind === 'livre' || kind === 'livrePerto') {
+            m.players.forEach((p) => { if (p.team === 0 && p.role !== 'GK') place(p, 20 + (p.slot % 4) * 5, -20 + p.slot * 4); }); // adversário no ataque
+            if (kind === 'livre') { place(m.players[11 + 6], 5, 4, Math.PI); place(m.players[11 + 9], -10, -6, Math.PI); }
+            else place(m.players[11 + 6], HL - 20, 14, Math.PI); // livre a ~20 m: lançamento com a mão
+          } else {
+            // Cada companheiro com um adversário colado.
+            m.players.forEach((p) => { if (p.team === 1 && p.role !== 'GK') { place(p, 30 - (p.slot % 5) * 6, -24 + p.slot * 4.5, Math.PI); place(m.players[p.slot], p.x - 0.9, p.z + 0.4, 0); } });
+          }
+          if (kind === 'ganhandoNoFim') { m.time = m.duration * 0.95; m.half = 2; m.score = [0, 1]; }
+          m.ball.place(gk.x - 0.4, 0); m.setOwner(gk);
+          let t = -1, ev = null;
+          stepN(m, 60 * 6, null, (mm, evs, i) => { const e = evs.find((x) => x.type === 'gkRelease'); if (e) { ev = e; t = i / 60; } return !!e; });
+          r.n++;
+          if (ev) { r.soltouEm += t; if (ev.quick) r.rapidas++; if (ev.how === 'throw') r.mao++; else r.pe++; }
+          else r.soltouEm += 6;
+        }
+        r.soltouEm = +(r.soltouEm / r.n).toFixed(2);
+        return r;
+      };
+      // No "ganhandoNoFim" o placar e o relógio vêm do time 1 (o do goleiro): 0x1, aos 95%.
+      f3.reposicao = { companheiroLivreLonge: relCase('livre'), companheiroLivrePerto: relCase('livrePerto'), todosMarcados: relCase('marcados'), ganhandoNoFim: relCase('ganhandoNoFim') };
+
+      // 5) Bloco em partida livre (8 partidas, sementes 7400+): distância entre as
+      //    linhas (zaga–meio, meio–ataque, zaga–ataque) e largura (z do mais aberto
+      //    ao mais aberto, sem o goleiro), com e sem a bola. E a pressão por gatilho.
+      {
+        const acc = { com: { dm: 0, mf: 0, total: 0, larg: 0, n: 0 }, sem: { dm: 0, mf: 0, total: 0, larg: 0, n: 0 } };
+        const trig = {}; let press = 0, segundoHomem = 0, amostras = 0, goals = 0;
+        const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+        for (let s = 7400; s < 7408; s++) {
+          const m = new Match({ seed: s, demo: true });
+          for (let i = 0; i < 60 * 440 && m.phase !== 'fulltime'; i++) {
+            m.step(1 / 60);
+            for (const e of m.events) if (e.type === 'press') { press++; cnt(trig, e.trigger); }
+            m.events.length = 0;
+            if (i % 30 || m.phase !== 'play') continue;
+            amostras++; if (m.players.some((p) => p.tacPress)) segundoHomem++;
+            for (const T of [0, 1]) {
+              const dir = attackDir(T), ps = m.players.filter((p) => p.team === T && !p.sentOff && p.role !== 'GK');
+              const xs = (r) => ps.filter((p) => p.role === r).map((p) => p.x * dir);
+              const df = mean(xs('DF')), mf = mean(xs('MF')), fw = mean(xs('FW'));
+              const zs = ps.map((p) => p.z);
+              const k = m.possessionTeam() === T ? acc.com : acc.sem;
+              k.dm += mf - df; k.mf += fw - mf; k.total += fw - df; k.larg += Math.max(...zs) - Math.min(...zs); k.n++;
+            }
+          }
+          goals += m.score[0] + m.score[1];
+        }
+        for (const k of ['com', 'sem']) { const a = acc[k]; for (const f of ['dm', 'mf', 'total', 'larg']) a[f] = +(a[f] / a.n).toFixed(1); delete a.n; }
+        f3.bloco = { comABola: acc.com, semABola: acc.sem, golsPorPartida: +(goals / 8).toFixed(2),
+          pressoesPorPartida: +(press / 8).toFixed(1), gatilhos: trig, fracaoComSegundoHomem: +(segundoHomem / amostras).toFixed(3) };
+      }
+
+      // 6) Linha de defesa (time 1 defende o gol de +x). Bola recuada pelo time 0
+      //    (saindo da área): a linha sobe. Meia do time 0 livre, de frente, com um
+      //    atacante na linha: a linha recua antes do lançamento.
+      {
+        // Sem demo: o time 0 é "humano" parado (entrada vazia), para o lance não mudar sozinho.
+        const lineAfter = (seed, mk) => {
+          const m = setup(seed, { levels: ['normal', 'hard'] });
+          m.players.forEach((p) => { if (p.team === 1 && p.role === 'DF') place(p, 30, -12 + p.slot * 6, Math.PI); });
+          mk(m);
+          stepN(m, 1, null);
+          const l0 = m.tac.s[1].line;
+          stepN(m, 60, null);
+          return { antes: -l0, depois: -m.tac.s[1].line }; // em x do mundo: maior = mais longe do gol de +x
+        };
+        const recuada = lineAfter(7500, (m) => { const a = m.players[6]; place(a, -10, 20, Math.PI); m.controlled = a; m.owner = null; m.lastTouch = a; m.ball.place(28, 0); m.ball.vx = -16; m.ball.vz = 0; });
+        const lancamento = lineAfter(7501, (m) => {
+          const a = m.players[6]; place(a, 0, 0, 0); m.ball.place(0.45, 0); m.setOwner(a); m.controlled = a;
+          // Dois atacantes parados na linha (desmarque em curso para ficarem ali).
+          for (const [k, z] of [[9, 3], [10, -5]]) { const f = m.players[k]; place(f, 29, z, 0); f.runT = 3; f.runX = 29; f.runZ = z; }
+        });
+        const parado = lineAfter(7502, (m) => { const a = m.players[6]; place(a, 0, 0, Math.PI / 2); m.ball.place(0.2, 0.4); m.setOwner(a); m.controlled = a; place(m.players[11 + 6], 1.5, 0.5, Math.PI); const f = m.players[9]; place(f, 29, 3, 0); f.runT = 3; f.runX = 29; f.runZ = 3; });
+        f3.linha = { bolaRecuada_sobe: recuada, lancamentoPossivel_recua: lancamento, meiaPressionadoDeLado: parado,
+          nota: 'distância da linha da zaga do time 1 ao meio-campo em x (m), antes e 1 s depois; o gol dele é o de +52,5' };
+      }
+
+      // 7) Gatilhos de pressão (time 1 no nível difícil: enxerga todo gatilho).
+      //    Cada lance montado deve gerar o evento 'press' com o gatilho certo e um
+      //    segundo homem (tacPress) indo cercar.
+      {
+        // cx, cz: em volta de onde o time 1 começa (perto do lance, para haver um segundo homem).
+        const trigCase = (mk, want, cx = -5, cz = -12) => {
+          let ok = 0, second = 0;
+          for (let s = 0; s < 6; s++) {
+            const m = setup(7600 + s, { demo: true, levels: ['normal', 'hard'] });
+            m.players.forEach((p) => { if (p.team === 1 && p.role !== 'GK') place(p, cx + (p.slot % 5) * 4, cz + p.slot * 2.5, Math.PI); });
+            mk(m);
+            let got = false, sec = false;
+            stepN(m, 90, null, (mm, evs) => { if (evs.some((e) => e.type === 'press' && e.trigger === want && e.team === 1)) got = true; if (mm.players.some((p) => p.tacPress)) sec = true; return got && sec; });
+            if (got) ok++; if (sec) second++;
+          }
+          return `${ok}/6 com o gatilho, ${second}/6 com o segundo homem`;
+        };
+        f3.gatilhos = {
+          passeParaTras: trigCase((m) => { const a = m.players[7], b = m.players[3]; place(a, -8, 0, Math.PI / 2); place(b, -24, 2, 0); m.ball.place(-8.45, 0); m.setOwner(a); m.ownSince = m.time - 2; m.passTo(a, b); }, 'backPass'),
+          dominioRuim: trigCase((m) => { const a = m.players[7]; place(a, -12, 0, 0); m.ball.place(-10.4, 0.3); m.setOwner(a); m.ball.vx = 3; }, 'heavyTouch'),
+          bolaNoCanto: trigCase((m) => { const a = m.players[5]; place(a, -44, -30, Math.PI / 2); m.ball.place(-44, -29.55); m.setOwner(a); }, 'corner', -40, -30),
+          deCostas: trigCase((m) => { const a = m.players[7]; place(a, -10, 0, Math.PI); m.ball.place(-10.45, 0); m.setOwner(a); }, 'backToGoal'),
+        };
+        // Sem gatilho: meia de frente, conduzindo no próprio campo (nenhum evento esperado).
+        let none = 0;
+        for (let s = 0; s < 6; s++) {
+          const m = setup(7650 + s, { demo: true, levels: ['normal', 'hard'] });
+          const a = m.players[7]; place(a, -15, 0, 0); m.ball.place(-14.55, 0); m.setOwner(a); a.vx = 4;
+          m.ownSince = m.time - 2;
+          let got = false;
+          stepN(m, 20, null, (mm, evs) => { if (evs.some((e) => e.type === 'press')) got = true; return got; });
+          if (!got) none++;
+        }
+        f3.gatilhos.semGatilho_nenhumaPressao = `${none}/6`;
+      }
+
+      // 8) Postura pelo placar no fim (aos 92% do jogo, time 1 nível difícil):
+      //    altura média do bloco do time 1 (x do time, maior = mais adiantado) e
+      //    da linha, perdendo, empatando e ganhando.
+      {
+        const postCase = (score) => {
+          let blk = 0, line = 0, n = 0;
+          for (let s = 0; s < 6; s++) {
+            const m = new Match({ seed: 7700 + s, demo: true, levels: ['normal', 'hard'] });
+            stepN(m, 70, null);
+            m.time = m.duration * 0.92; m.half = 2; m.score = score.slice();
+            stepN(m, 60 * 12, null, (mm, evs, i) => {
+              if (i % 15 === 0 && mm.phase === 'play') {
+                const dir = attackDir(1);
+                blk += mean(mm.players.filter((p) => p.team === 1 && p.role !== 'GK' && !p.sentOff).map((p) => p.x * dir));
+                line += mm.tac.s[1].line; n++;
+              }
+              return mm.phase !== 'play' && i > 70;
+            });
+          }
+          return { bloco: +(blk / n).toFixed(1), linha: +(line / n).toFixed(1), postura: score[1] < score[0] ? 'perdendo' : score[1] > score[0] ? 'ganhando' : 'empate' };
+        };
+        const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+        f3.postura = { perdendo: postCase([1, 0]), empatando: postCase([0, 0]), ganhando: postCase([0, 1]) };
+      }
+    }
+
+    if (only === 'det' || only === 'c2' || only === 'f3') {
+      window.__result = { determinismo: det, c2, f3 };
+      document.getElementById('out').textContent = JSON.stringify(window.__result, null, 2);
+      document.title = 'pronto';
+    } else {
+
+    const jumps = {};
+    let bad = false;
+    const scan = (mm, inp) => {
+      const b = mm.ball;
+      const x0 = b.x, y0 = b.y, z0 = b.z, v0 = Math.hypot(b.vx, b.vy, b.vz), ph0 = mm.phase, o0 = mm.owner;
+      mm.step(1 / 60, inp);
+      if (ph0 === 'play' && mm.phase === 'play') {
+        const d = Math.hypot(b.x - x0, b.y - y0, b.z - z0);
+        // Bola que bateu em alguém no meio do passo andou com a velocidade de antes da batida.
+        const dv = mm.events.reduce((a, e) => (e.type === 'deflect' ? Math.max(a, e.speed) : a), 0);
+        const extra = d - Math.max(v0, dv, Math.hypot(b.vx, b.vy, b.vz)) / 60;
+        if (extra > 0.15) {
+          const o = mm.owner || o0;
+          const k = !o ? 'solta' : o.role === 'GK' ? 'goleiro' : o.action === 'skill' ? 'drible'
+            : o.drag ? 'arrasto' : o0 !== mm.owner ? 'troca de posse' : 'conducao';
+          jumps[k] = jumps[k] || { n: 0, max: 0 };
+          jumps[k].n++; jumps[k].max = Math.max(jumps[k].max, +extra.toFixed(2));
+        }
+      }
+      if (!Number.isFinite(b.x + b.y + b.z) || mm.players.some((p) => !Number.isFinite(p.x + p.z + p.facing + p.stride))) bad = true;
+    };
+
+    const ev = {}, evType = {};
+    // Defesa na partida livre: botes por forma e desfecho, distância bola–adversário no contato.
+    const def = { poke: { n: 0, ganhou: 0, cedo: 0, tarde: 0, driblado: 0 }, block: { n: 0, ganhou: 0, cedo: 0, tarde: 0, driblado: 0 },
+      ombro: 0, carrinhos: 0, cercandoGanhou: 0, cercandoN: 0, semCercarGanhou: 0, semCercarN: 0, dO: [], amostrasCerco: 0, cercando: 0, protegendo: 0, duelos: 0 };
+    let passes = 0, received = 0, dives = 0;
+    const goals = [0, 0], shotsBy = [0, 0];
+    const air = { cabeceios: 0, disputas: 0, cabecaParaOGol: 0, afastadas: 0, escoradas: 0,
+      voleios: 0, voleiosAfastando: 0, golsDeCabeca: 0, golsDeVoleio: 0,
+      cruzamentos: 0, cruzPrimeiroContatoAtaque: 0, cruzPrimeiroContatoDefesa: 0, cruzViraramFinalizacao: 0, golsDeCruzamento: 0 };
+    const styles = {}; // finalizações por tipo: quantas, no alvo, gols
+    const mov = { desmarques: 0, tabelasIniciadas: 0, passesEmProfundidade: 0, profundidadeRecebidos: 0,
+      profundidadeViraramFinalizacao: 0, amostrasMarcacao: 0, atacantesMarcados: 0 };
+    for (let s = seed0; s < seed0 + matches; s++) {
+      const mm = new Match({ seed: s, demo: true });
+      mm.tackleLog = [];
+      let target = null, cross = null, thr = null, curShot = null;
+      for (let i = 0; i < 60 * 440 && mm.phase !== 'fulltime'; i++) {
+        const a = [mm.keeper(0).action, mm.keeper(1).action], pt0 = mm.passTarget, ow0 = mm.owner;
+        scan(mm);
+        // Cruzamento e passe em profundidade são medidos à parte (são lances de risco).
+        const isCross = mm.events.some((e) => e.type === 'cross' || e.type === 'throughball');
+        if (!pt0 && mm.passTarget && !isCross) { passes++; target = mm.passTarget; }
+        if (target && mm.owner) { if (mm.owner === target) received++; target = null; }
+        for (const t of [0, 1]) if (a[t] !== 'dive' && mm.keeper(t).action === 'dive') dives++;
+        if (curShot && (curShot.t += 1 / 60) > 3) curShot = null;
+        // Cruzamento: quem toca primeiro e se sai finalização em até 3 s.
+        if (cross) {
+          cross.t += 1 / 60;
+          if (!cross.first) {
+            const e = mm.events.find((e) => e.type === 'header' || e.type === 'volley');
+            const who = e ? e.team : mm.owner && mm.owner !== ow0 ? mm.owner.team : -1;
+            if (who >= 0) { cross.first = true; if (who === cross.team) air.cruzPrimeiroContatoAtaque++; else air.cruzPrimeiroContatoDefesa++; }
+          }
+          if (!cross.shot && mm.events.some((e) => e.type === 'shot' && e.team === cross.team)) { cross.shot = true; air.cruzViraramFinalizacao++; }
+          if (mm.events.some((e) => e.type === 'goal' && e.team === cross.team)) air.golsDeCruzamento++;
+          if (cross.t > 3 || mm.phase !== 'play') cross = null;
+        }
+        if (i % 30 === 0) for (const p of mm.players) { def.amostrasCerco++; if (p.jockey) def.cercando++; if (p.shield) def.protegendo++; if (p.duel) def.duelos++; }
+        for (const e of mm.events) {
+          const k = e.kind || e.type;
+          ev[k] = (ev[k] || 0) + 1;
+          evType[e.type] = (evType[e.type] || 0) + 1;
+          if (e.type === 'tackle' && e.kind === 'shoulder') def.ombro++;
+          if (e.type === 'beaten' && def[e.kind]) { def[e.kind].n++; def[e.kind].driblado++; }
+          if (e.type === 'tackleMiss' && def[e.kind]) { if (e.early) def[e.kind].cedo++; if (e.late) def[e.kind].tarde++; }
+          if (e.type === 'goal') {
+            goals[e.team]++;
+            if (e.how === 'header') air.golsDeCabeca++;
+            if (e.how === 'volley') air.golsDeVoleio++;
+          }
+          if (e.type === 'shot') {
+            shotsBy[e.team]++;
+            const st = e.header ? 'cabeca' : e.volley ? 'voleio' : e.style || 'shot';
+            styles[st] = styles[st] || { n: 0, noAlvo: 0, gols: 0 };
+            styles[st].n++; curShot = { st, team: e.team, t: 0 };
+          }
+          if (curShot && e.type === 'save' && e.team !== curShot.team) { styles[curShot.st].noAlvo++; curShot = null; }
+          else if (curShot && e.type === 'goal') { if (e.team === curShot.team) { styles[curShot.st].noAlvo++; styles[curShot.st].gols++; } curShot = null; }
+          if (e.type === 'header') {
+            air.cabeceios++; if (e.duel) air.disputas++;
+            if (e.aim === 'goal') air.cabecaParaOGol++; else if (e.aim === 'clear') air.afastadas++; else air.escoradas++;
+            if (target && e.id === target.id) { received++; target = null; } // passe de cabeça recebido de cabeça
+          }
+          if (e.type === 'volley') { if (e.clear) air.voleiosAfastando++; else air.voleios++; }
+          if (e.type === 'cross') { air.cruzamentos++; cross = { team: e.team, t: 0, first: false, shot: false }; }
+          if (e.type === 'run') { if (e.giveAndGo) mov.tabelasIniciadas++; else mov.desmarques++; }
+          if (e.type === 'throughball') { mov.passesEmProfundidade++; thr = { to: e.to, t: 0 }; }
+        }
+        // Passe em profundidade: recebido por quem fez o desmarque? virou finalização em 4 s?
+        if (thr) {
+          thr.t += 1 / 60;
+          if (!thr.got && mm.owner && mm.owner.id === thr.to) { thr.got = true; mov.profundidadeRecebidos++; }
+          else if (!thr.got && mm.owner && mm.owner.id !== thr.to && mm.owner !== ow0 && thr.t > 0.1) thr.t = 99;
+          if (thr.got && !thr.shot && mm.events.some((e) => e.type === 'shot' && e.team === mm.players[thr.to].team)) { thr.shot = true; mov.profundidadeViraramFinalizacao++; }
+          if (thr.t > 4) thr = null;
+        }
+        // Marcação: com a bola no último terço, atacantes sem bola perto do gol
+        // têm defensor a menos de 2,5 m?
+        const o = mm.owner;
+        if (o && o.role !== 'GK' && i % 10 === 0) {
+          const dir = o.team === 0 ? 1 : -1;
+          if (o.x * dir > HL - 35) {
+            for (const a of mm.players) {
+              if (a.team !== o.team || a === o || a.role === 'GK' || Math.hypot(a.x - dir * HL, a.z) > 22) continue;
+              let nd = Infinity;
+              for (const d of mm.players) if (d.team !== o.team && d.role !== 'GK') nd = Math.min(nd, Math.hypot(d.x - a.x, d.z - a.z));
+              mov.amostrasMarcacao++; if (nd < 2.5) mov.atacantesMarcados++;
+            }
+          }
+        }
+        mm.events.length = 0;
+      }
+      for (const t of mm.tackleLog) {
+        if (!def[t.kind]) continue;
+        def[t.kind].n++; if (t.won) def[t.kind].ganhou++;
+        if (t.jockey) { def.cercandoN++; if (t.won) def.cercandoGanhou++; } else { def.semCercarN++; if (t.won) def.semCercarGanhou++; }
+        def.dO.push(t.dO);
+      }
+    }
+    {
+      const a = def.dO.sort((x, y) => x - y), q = (f) => +(a[Math.floor(f * (a.length - 1))] || 0).toFixed(2);
+      def.dO = `p10 ${q(0.1)} · p50 ${q(0.5)} · p90 ${q(0.9)} m`;
+      for (const k of ['poke', 'block']) def[k].taxa = +(def[k].ganhou / Math.max(1, def[k].n)).toFixed(2);
+      def.taxaCercando = +(def.cercandoGanhou / Math.max(1, def.cercandoN)).toFixed(2);
+      def.taxaSemCercar = +(def.semCercarGanhou / Math.max(1, def.semCercarN)).toFixed(2);
+      def.botesPorPartida = +((def.poke.n + def.block.n) / matches).toFixed(1);
+      for (const k of ['cercando', 'protegendo', 'duelos']) def[k] = +(def[k] / def.amostrasCerco).toFixed(3);
+      def.ombroPorPartida = +(def.ombro / matches).toFixed(1);
+    }
+    for (const k of ['cabeceios', 'voleios', 'cruzamentos']) air[k + 'PorPartida'] = +(air[k] / matches).toFixed(1);
+
+    // Jogador humano simulado: direção aleatória trocando o tempo todo.
+    // lostAlone: perdeu a bola conduzindo, sem ninguém por perto (tem de ser 0).
+    // dominioEscapou: a bola fugiu no primeiro toque (bola forte ou marcador em
+    // cima); faz parte do jogo e é contado à parte.
+    const chaos = { lostAlone: 0, dominioEscapou: 0, maxBallDist: 0 };
+    for (let s = 1; s <= 4; s++) {
+      const m = new Match({ seed: s });
+      let r = s * 7919;
+      const rnd = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+      let ang = 0, hold = 0, had = false;
+      for (let i = 0; i < 60 * 240; i++) {
+        if (hold-- <= 0) { ang = rnd() * Math.PI * 2; hold = 1 + Math.floor(rnd() * 8); }
+        const c = m.controlled;
+        scan(m, { ...IDLE_INPUT, moveX: Math.cos(ang), moveZ: Math.sin(ang), sprint: rnd() < 0.6 });
+        const oppNear = m.players.some((p) => p.team === 1 && Math.hypot(p.x - m.ball.x, p.z - m.ball.z) < 2.5);
+        const heavy = m.events.some((e) => e.type === 'heavyTouch' && e.loose);
+        if (heavy) chaos.dominioEscapou++;
+        else if (had && !m.owner && m.lastTouch === c && !oppNear && m.phase === 'play') chaos.lostAlone++;
+        if (m.owner === c) chaos.maxBallDist = Math.max(chaos.maxBallDist, Math.hypot(m.ball.x - c.x, m.ball.z - c.z));
+        had = m.owner === c;
+        m.events.length = 0;
+      }
+    }
+    chaos.maxBallDist = +chaos.maxBallDist.toFixed(2);
+
+    // ---------- cenários montados ----------
+    // Coloca um jogador num ponto (coordenadas do time 0: x cresce para o gol de +x).
+    const put = (p, x, z, facing = 0) => { p.resetState(); p.x = x; p.z = z; p.facing = facing; p.vx = 0; p.vz = 0; p.savePrev(); };
+    // Tira todos de perto do lance, para o cenário não depender da formação.
+    const clear = (m) => m.players.forEach((p, i) => put(p, p.team === 0 ? -30 : -25 + (i % 11), -30 + (i % 11) * 5));
+    const runUntil = (m, secs, inp, stop) => {
+      for (let i = 0; i < 60 * secs; i++) {
+        scan(m, inp ? inp(m) : undefined);
+        const evs = m.events.slice(); m.events.length = 0;
+        const r = stop(m, evs);
+        if (r) return r;
+      }
+      return null;
+    };
+
+    // 1) Cruzamento da ponta para um atacante no segundo pau, com zagueiro (metade
+    //    das vezes) disputando. Mede: houve cabeceio? para o gol? foi gol?
+    const sc = { cruzamento: { n: 0, cabeceioAtaque: 0, cabeceioDefesa: 0, goleiroPegou: 0, paraOGol: 0, gol: 0, nada: 0 } };
+    for (let s = 300; s < 340; s++) {
+      const m = new Match({ seed: s, demo: true });
+      clear(m);
+      const w = m.players[8], fw = m.players[9], df = m.players[11 + 2], gk = m.players[11];
+      put(w, 34, 26, 0.2); put(fw, 44, -1 + (s % 5) * 0.6, -0.2); put(gk, HL - 1, 0, Math.PI);
+      // Linha da defesa dentro da área (longe da trajetória), para o impedimento ser o de um jogo.
+      put(m.players[12], 46.5, -9, Math.PI); put(m.players[15], 46.5, 12, Math.PI);
+      if (s % 2) put(df, 45.5, -0.5, Math.PI); else put(df, 30, -25, Math.PI);
+      m.ball.place(w.x + 0.5, w.z); m.setOwner(w); m.phase = 'play';
+      m.crossTo(w, fw);
+      const r = sc.cruzamento; r.n++;
+      const res = runUntil(m, 4, null, (mm, evs) => {
+        const h = evs.find((e) => e.type === 'header' || e.type === 'volley');
+        if (h) { if (h.team === 0) { r.cabeceioAtaque++; if (h.aim === 'goal' || (h.type === 'volley' && !h.clear)) r.paraOGol++; } else r.cabeceioDefesa++; return h.team === 0 ? 'wait' : 'def'; }
+        if (mm.owner === gk) { r.goleiroPegou++; return 'gk'; }
+        if (mm.owner && mm.owner !== w) return 'own';
+        return null;
+      });
+      if (res === 'wait') { if (runUntil(m, 3, null, (mm, evs) => evs.some((e) => e.type === 'goal') ? 'g' : mm.phase !== 'play' || mm.owner ? 'x' : null) === 'g') r.gol++; }
+      if (!res) r.nada++;
+    }
+
+    // 2) Humano cabeceia: o time 0 cruza, o controle passa para o atacante e o
+    //    jogador segura o chute durante o voo. Esperado: cabeçada para o gol.
+    sc.cabeceioHumano = { n: 0, cabeceou: 0, paraOGol: 0, controleNoAlvo: 0 };
+    for (let s = 400; s < 420; s++) {
+      const m = new Match({ seed: s });
+      clear(m);
+      const w = m.players[8], fw = m.players[9], gk = m.players[11];
+      put(w, 34, 26, 0.2); put(fw, 44, -1, -0.2); put(gk, HL - 1, 0, Math.PI);
+      put(m.players[12], 46.5, -9, Math.PI); put(m.players[15], 46.5, 12, Math.PI);
+      m.ball.place(w.x + 0.5, w.z); m.setOwner(w); m.phase = 'play';
+      m.crossTo(w, fw);
+      const r = sc.cabeceioHumano; r.n++;
+      let after = false;
+      runUntil(m, 4, (mm) => ({ ...IDLE_INPUT, shootHeld: after }), (mm, evs) => {
+        if (mm.controlled === fw) { if (!after) r.controleNoAlvo++; after = true; }
+        const h = evs.find((e) => e.type === 'header' || e.type === 'volley');
+        if (h && h.id === fw.id) { r.cabeceou++; if (h.aim === 'goal' || h.type === 'volley') r.paraOGol++; return 1; }
+        return mm.owner && mm.owner !== w ? 1 : null;
+      });
+    }
+
+    // 3) Lançamento que cai na entrada da área: voleio, domínio ou cabeceio.
+    sc.bolaQueCai = { n: 0, voleio: 0, cabeceio: 0, dominio: 0, outro: 0 };
+    for (let s = 500; s < 530; s++) {
+      const m = new Match({ seed: s, demo: true });
+      clear(m);
+      const mf = m.players[6], fw = m.players[10], gk = m.players[11];
+      put(mf, 10, 0, 0); put(fw, 37, 3 + (s % 3), 0); put(gk, HL - 1, 0, Math.PI);
+      put(m.players[12], 39, -12, Math.PI); put(m.players[15], 39, 16, Math.PI); // linha de impedimento
+      m.ball.place(mf.x + 0.5, mf.z); m.setOwner(mf); m.phase = 'play';
+      m.lobTo(mf, fw);
+      const r = sc.bolaQueCai; r.n++;
+      const res = runUntil(m, 4, null, (mm, evs) => {
+        if (evs.some((e) => e.type === 'volley')) return 'voleio';
+        if (evs.some((e) => e.type === 'header')) return 'cabeceio';
+        if (mm.owner === fw) return 'dominio';
+        if (mm.owner && mm.owner !== mf) return 'outro';
+        return null;
+      });
+      r[res || 'outro']++;
+    }
+
+    // 4) Chute do humano por força, distância e mira, com o goleiro na posição
+    //    normal e um zagueiro longe. A entrada é a de verdade: segura o chute pelo
+    //    tempo da força pedida e solta. mod: '' normal, 'finesse' colocado, 'chip' cavadinha.
+    //    Resultado: fração de gols (e no alvo) em cada combinação.
+    const shotCase = (seed, x, z, power, aimZ, mod, gkX) => {
+      const m = new Match({ seed });
+      clear(m);
+      const p = m.players[9], gk = m.players[11];
+      put(p, x, z, 0); put(gk, gkX ?? HL - 1.2, z * 0.12, Math.PI);
+      m.ball.place(x + 0.45, z); m.setOwner(p); m.controlled = p; m.phase = 'play';
+      // Goleiro se ajeita por meio segundo antes do chute.
+      const mods = { chipHeld: mod === 'chip', finesseHeld: mod === 'finesse' };
+      for (let i = 0; i < 20; i++) { scan(m, { ...IDLE_INPUT, ...mods }); m.events.length = 0; }
+      if (gkX !== undefined) { gk.x = gkX; gk.savePrev(); }
+      const frames = Math.max(1, Math.round(power * PLAYER.chargeTime * 60));
+      // Direcional na diagonal para o canto (ou para a frente, sem mira) enquanto carrega.
+      const mv = aimZ === 0 ? { moveX: 0.6, moveZ: 0 } : { moveX: 0.6, moveZ: aimZ * 0.8 };
+      let res = 'nada', onTarget = false;
+      for (let i = 0; i < 60 * 4; i++) {
+        const inp = { ...IDLE_INPUT, ...mods, ...(i <= frames ? mv : {}), shootHeld: i < frames, shootReleased: i === frames };
+        // Goleiro adiantado: fica saindo do gol até o chute sair (como num mano a mano).
+        if (gkX !== undefined && i <= frames + 7) { gk.x = gkX; gk.z = z * 0.3; gk.vx = 0; gk.vz = 0; gk.savePrev(); }
+        scan(m, inp);
+        for (const e of m.events) {
+          if (e.type === 'goal') res = 'gol';
+          else if (e.type === 'save') { res = res === 'nada' ? 'defesa' : res; onTarget = true; }
+          else if (e.type === 'out') res = res === 'nada' ? 'fora' : res;
+          else if (e.type === 'post') res = res === 'nada' ? 'trave' : res;
+        }
+        m.events.length = 0;
+        if (res === 'gol') { onTarget = true; break; }
+        if (m.phase !== 'play') break;
+        if (i > frames + 5 && m.owner === gk) { onTarget = true; if (res === 'nada') res = 'defesa'; break; }
+        if (i > frames + 5 && m.owner && m.owner !== p && m.owner !== gk) break;
+      }
+      return { res, onTarget };
+    };
+    const shotTable = (mod, spots, powers, aims, n = 16, gkX) => {
+      const t = {};
+      for (const [name, x, z] of spots) for (const pw of powers) for (const [an, az] of aims) {
+        let g = 0, on = 0;
+        for (let s = 0; s < n; s++) { const r = shotCase(700 + s, x, z, pw, az, mod, gkX); if (r.res === 'gol') g++; if (r.onTarget) on++; }
+        t[`${name}|f${pw}|${an}`] = `${Math.round(100 * g / n)}% gol, ${Math.round(100 * on / n)}% no alvo`;
+      }
+      return t;
+    };
+    const spots = [['pequenaArea', HL - 5, 2], ['penalti', HL - 11, 3], ['entradaArea', HL - 17, 4], ['fora', HL - 24, 5]];
+    sc.chuteNormal = shotTable('', spots, [0.3, 0.6, 1.0], [['cantoPerto', 1], ['cantoLongo', -1], ['semMira', 0]]);
+    sc.chuteColocado = shotTable('finesse', spots.slice(1), [0.5, 1.0], [['cantoPerto', 1], ['cantoLongo', -1]]);
+    // Cavadinha: goleiro na linha (posição normal) e adiantado (a 7 m do gol).
+    const chipSpots = [['penalti', HL - 11, 2], ['entradaArea', HL - 17, 3], ['fora', HL - 24, 3]];
+    sc.cavadinhaGoleiroNaLinha = shotTable('chip', chipSpots, [0.5, 0.65, 0.8], [['semMira', 0]]);
+    sc.cavadinhaGoleiroAdiantado = shotTable('chip', chipSpots, [0.5, 0.65, 0.8], [['semMira', 0]], 16, HL - 7);
+
+    // 5) Troca de jogador (LB e analógico direito). O time 0 defende o lado -x.
+    const LB = { ...IDLE_INPUT, lobPressed: true, switchPressed: true };
+    // A montagem do lance não conta como perda de bola (sem troca automática aqui).
+    const press = (m, n, gap = 12) => { m.autoSwitchPending = false; for (let k = 0; k < n; k++) { scan(m, LB); for (let j = 0; j < gap; j++) scan(m); } m.events.length = 0; };
+    const swSetup = (seed) => {
+      const m = new Match({ seed });
+      m.players.forEach((p, i) => put(p, p.team === 0 ? 25 : 45, -28 + (i % 11) * 5));
+      m.phase = 'play';
+      return m;
+    };
+    const sw = {};
+    {
+      // Ponta adversário avançando; lateral entre ele e o gol; meia mais perto, mas atrás do lance.
+      let ok = 0, n = 0;
+      for (let s = 0; s < 10; s++) {
+        const m = swSetup(800 + s);
+        const w = m.players[11 + 5], lat = m.players[4], mf = m.players[8];
+        put(w, -20, 25, Math.PI); put(lat, -32, 20, 0); put(mf, -16, 23, Math.PI);
+        m.ball.place(w.x - 0.45, w.z); m.setOwner(w); w.vx = -6;
+        m.controlled = m.players[2];
+        press(m, 1, 0);
+        n++; if (m.controlled === lat) ok++;
+      }
+      sw.lateralEntreBolaEGol = `${ok}/${n} escolheram o lateral (meia mais perto, atrás do lance)`;
+    }
+    {
+      let two = 0, three = 0, best = 0, n = 0;
+      for (let s = 0; s < 10; s++) {
+        const m = swSetup(820 + s);
+        const w = m.players[11 + 5];
+        put(w, -20, 25, Math.PI); put(m.players[4], -32, 20, 0); put(m.players[8], -16, 23, Math.PI); put(m.players[3], -30, 8, 0);
+        m.ball.place(w.x - 0.45, w.z); m.setOwner(w);
+        m.controlled = m.players[2];
+        const r = m.switchRanking();
+        const m2 = swSetup(820 + s); // mesmo lance, para os três apertos
+        [w, m.players[4], m.players[8], m.players[3]].forEach((p) => { const q = m2.players[p.id]; put(q, p.x, p.z, p.facing); });
+        m2.ball.place(m.ball.x, m.ball.z); m2.setOwner(m2.players[w.id]); m2.controlled = m2.players[2];
+        press(m, 2, 12); // dois apertos a 0,2 s
+        if (m.controlled.id === r[1].p.id) two++;
+        press(m2, 3, 12);
+        if (m2.controlled.id === r[0].p.id) three++;
+        // Aperto com o melhor já controlado: vai ao segundo.
+        const m3 = swSetup(820 + s);
+        [w, m.players[4], m.players[8], m.players[3]].forEach((p) => { const q = m3.players[p.id]; put(q, p.x, p.z, p.facing); });
+        m3.ball.place(m.ball.x, m.ball.z); m3.setOwner(m3.players[w.id]);
+        const r3 = m3.switchRanking();
+        m3.controlled = r3[0].p;
+        press(m3, 1, 0);
+        if (m3.controlled === r3[1].p) best++;
+        n++;
+      }
+      sw.doisApertos = `${two}/${n} foram ao segundo da classificação`;
+      sw.tresApertos = `${three}/${n} voltaram ao melhor`;
+      sw.melhorJaControlado = `${best}/${n} foram ao segundo`;
+    }
+    {
+      // Passe do próprio time em viagem: LB não tira o controle de quem recebe.
+      let ok = 0, n = 0;
+      for (let s = 0; s < 10; s++) {
+        const m = swSetup(840 + s);
+        const a = m.players[6], b = m.players[9];
+        put(a, 0, 0, 0); put(b, 15, 3, Math.PI);
+        m.ball.place(0.45, 0); m.setOwner(a); m.passTo(a, b);
+        for (let j = 0; j < 10 && m.owner; j++) scan(m);
+        if (m.passTarget !== b) continue;
+        press(m, 1, 0);
+        n++; if (m.controlled === b) ok++;
+      }
+      sw.passeEmViagem = `${ok}/${n} mantiveram quem vai receber`;
+    }
+    {
+      // Analógico direito: escolhe o companheiro na direção do empurrão.
+      const dirs = [['direita', 1, 0, 0], ['esquerda', -1, 0, 1], ['cima', 0, -1, 2], ['baixo', 0, 1, 3]];
+      const res = {};
+      for (const [name, fx, fz, want] of dirs) {
+        const m = swSetup(860);
+        const c = m.players[6];
+        put(c, 0, 0, 0);
+        const mates = [m.players[9], m.players[2], m.players[5], m.players[8], m.players[10]];
+        put(mates[0], 10, 1); put(mates[1], -10, -1); put(mates[2], 1, -10); put(mates[3], -1, 10); put(mates[4], 20, -1); // [4] alinhado, mais longe
+        const o = m.players[20]; put(o, 30, 20); m.ball.place(29.5, 20); m.setOwner(o);
+        m.controlled = c; m.autoSwitchPending = false;
+        scan(m, { ...IDLE_INPUT, flickX: fx, flickZ: fz }); scan(m);
+        res[name] = m.controlled === mates[want] ? 'ok' : `foi para ${m.controlled.id}`;
+      }
+      sw.analogicoDireito = res;
+    }
+    {
+      // Partida livre: humano parado que aperta LB a cada 2 s sem a bola. O escolhido
+      // estava entre a bola e o próprio gol? Conta também as trocas automáticas.
+      let n = 0, goalSide = 0, auto = 0;
+      for (let s = 1; s <= 3; s++) {
+        const m = new Match({ seed: 900 + s });
+        for (let i = 0; i < 60 * 240; i++) {
+          const want = i % 120 === 0 && m.possessionTeam() === 1 && m.owner && m.phase === 'play';
+          scan(m, want ? LB : undefined);
+          for (const e of m.events) {
+            if (e.type !== 'switch') continue;
+            if (!e.manual) auto++;
+            else { n++; const c = m.players[e.id]; if (c && (c.x - m.ball.x) * attackDir(0) < 1) goalSide++; }
+          }
+          m.events.length = 0;
+        }
+      }
+      sw.partidaLivre = `${goalSide}/${n} trocas manuais foram para alguém entre a bola e o gol; ${auto} trocas automáticas em 3 partidas`;
+    }
+    sc.troca = sw;
+
+    // 6) Primeiro toque direcionado: o humano recebe de frente para quem passou,
+    //    com o direcional para o lado (90°) ou para trás (180°). Mede o tempo até
+    //    jogador e bola andarem juntos (> 3 m/s) na direção pedida, com e sem o recurso.
+    {
+      const ft = {};
+      for (const on of [true, false]) {
+        PLAYER.directedTouch = on;
+        for (const [name, ax, az] of [['lado', 0, 1], ['tras', -1, 0]]) {
+          let tsum = 0, n = 0, lost = 0, directed = 0, maxD = 0, lead = 0;
+          for (let s = 0; s < 10; s++) {
+            const m = new Match({ seed: 950 + s });
+            m.players.forEach((p, i) => put(p, p.team === 0 ? 20 : 40, -28 + (i % 11) * 5)); // ninguém por perto
+            const a = m.players[6], r = m.players[9];
+            // Passe para trás (sem impedimento); quem recebe está de frente para o passador.
+            put(a, 0, 0, Math.PI); put(r, -14, (s % 3) - 1, 0);
+            m.ball.place(-0.45, 0); m.setOwner(a); m.phase = 'play';
+            m.passTo(a, r); m.autoSwitchPending = false;
+            let t0 = -1, done = false;
+            for (let i = 0; i < 60 * 4 && !done; i++) {
+              const got = m.owner === r;
+              // O direcional já está apertado quando a bola chega (é assim que se pede o domínio).
+              const near = Math.hypot(m.ball.x - r.x, m.ball.z - r.z) < 2.5;
+              scan(m, got || t0 >= 0 || near ? { ...IDLE_INPUT, moveX: ax, moveZ: az } : IDLE_INPUT);
+              if (m.events.some((e) => e.type === 'firstTouch')) directed++;
+              m.events.length = 0;
+              if (m.owner === r && t0 < 0) t0 = i;
+              if (t0 >= 0) {
+                if (m.owner !== r) { lost++; done = true; break; }
+                maxD = Math.max(maxD, Math.hypot(m.ball.x - r.x, m.ball.z - r.z));
+                if (i === t0) r.x0 = r.x * ax + r.z * az;
+                // Bola já saindo para o lado pedido 0,2 s após o domínio (à frente do pé nessa direção).
+                if (i - t0 === 12) lead += (m.ball.x - r.x) * ax + (m.ball.z - r.z) * az;
+                // Quanto o jogador já avançou, com a bola, na direção pedida 0,6 s depois do domínio.
+                if (i - t0 === 36) { tsum += r.x * ax + r.z * az - r.x0; n++; done = true; }
+              }
+            }
+          }
+          ft[`${on ? 'com' : 'sem'}|${name}`] = `${n ? (tsum / n).toFixed(2) : '-'} m avançados na direção pedida em 0,6 s (${n}/10), bola ${(lead / Math.max(1, n)).toFixed(2)} m à frente nessa direção aos 0,2 s, toques direcionados ${directed}, perdeu ${lost}, bola até ${maxD.toFixed(2)} m do pé`;
+        }
+      }
+      PLAYER.directedTouch = true;
+      sc.primeiroToque = ft;
+    }
+
+    const result = {
+      partidas: matches, erroNumerico: bad, determinismo: det,
+      saltos: jumps,
+      golsPorPartida: +((goals[0] + goals[1]) / matches).toFixed(2), gols: goals, finalizacoesPorTime: shotsBy,
+      finalizacoes: ev.shot || 0, defesas: ev.save || 0, mergulhos: dives,
+      passes, passesRecebidosPeloAlvo: +(received / Math.max(1, passes)).toFixed(3),
+      faltasPorPartida: +((evType.foul || 0) / matches).toFixed(1),
+      vantagensPorPartida: +((evType.advantage || 0) / matches).toFixed(1),
+      cartoesPorPartida: +((evType.card || 0) / matches).toFixed(1),
+      defesa: def, eventosPorTipo: evType,
+      finalizacoesPorTipo: Object.fromEntries(Object.entries(styles).map(([k, s]) => [k,
+        `${(s.n / matches).toFixed(1)}/partida, ${Math.round(100 * s.noAlvo / s.n)}% no alvo, ${Math.round(100 * s.gols / s.n)}% gol`])),
+      aereo: air,
+      movimentacao: { ...mov, desmarquesPorPartida: +(mov.desmarques / matches).toFixed(1),
+        fracaoAtacantesMarcados: +(mov.atacantesMarcados / Math.max(1, mov.amostrasMarcacao)).toFixed(2) },
+      eventos: ev, caos: chaos, cenarios: sc, c2, f3,
+    };
+    window.__result = result;
+    document.getElementById('out').textContent = JSON.stringify(result, null, 2);
+    document.title = 'pronto';
+    }
+  </script>
+</body>
+</html>

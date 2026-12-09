@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Futebol Arcade</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b1220; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; color: #fff; }
+    canvas { display: block; }
+    #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+    /* Vinheta leve: tira o aspecto chapado das bordas (pós-processamento barato). */
+    #vignette { position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 55%, rgba(10,8,20,.38) 100%); }
+    /* Faixas de cinema na repetição. */
+    #hud::before, #hud::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: #05070c; transition: height .35s ease; }
+    #hud::before { top: 0; } #hud::after { bottom: 0; }
+    body.replay #hud::before, body.replay #hud::after { height: 9vh; }
+    body.replay #help, body.replay #stamina, body.replay #power { opacity: 0 !important; }
+
+    #board { position: absolute; top: 14px; left: 16px; display: flex; align-items: center; gap: 10px; z-index: 2;
+      background: rgba(10, 16, 30, .8); padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 18px; letter-spacing: .5px;
+      border-bottom: 3px solid transparent; transition: border-color .3s; }
+    #board .chip { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+    #score { display: inline-flex; gap: 6px; font-variant-numeric: tabular-nums; }
+    #score span { display: inline-block; min-width: .7em; text-align: center; }
+    #clock { font-variant-numeric: tabular-nums; font-weight: 600; opacity: .85; margin-left: 6px; }
+    #board.goal { border-bottom-color: var(--goal, #fff); animation: boardGoal 1.6s ease-out; }
+    @keyframes boardGoal {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 var(--goal); }
+      12% { transform: scale(1.12); box-shadow: 0 0 0 6px var(--goal); }
+      30% { transform: scale(1.04); box-shadow: 0 0 22px 4px var(--goal); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+    }
+    #score span.bump { animation: bump 1.1s cubic-bezier(.2,1.6,.4,1); color: #ffe14a; }
+    @keyframes bump {
+      0% { transform: translateY(-90%) scale(.4); opacity: 0; }
+      35% { transform: translateY(0) scale(1.7); opacity: 1; }
+      100% { transform: translateY(0) scale(1); }
+    }
+
+    #msg { position: absolute; top: 34%; left: 0; right: 0; text-align: center; font-size: 64px; font-weight: 800;
+      text-shadow: 0 4px 24px rgba(0,0,0,.6); opacity: 0; transition: opacity .25s; }
+    #msg.show { opacity: 1; }
+    #msg small { display: block; font-size: 20px; font-weight: 500; margin-top: 8px; }
+    #msg.goal { font-size: 120px; letter-spacing: 4px; color: #fff;
+      text-shadow: 0 0 30px var(--goal), 0 6px 30px rgba(0,0,0,.7); animation: goalIn .6s cubic-bezier(.2,1.5,.4,1); }
+    #msg.goal small { font-size: 26px; letter-spacing: 1px; }
+    @keyframes goalIn { 0% { transform: scale(2.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+    #replayTag { position: absolute; top: calc(9vh + 14px); right: 20px; z-index: 2; font-weight: 800; font-size: 15px; letter-spacing: 3px;
+      padding: 6px 12px; border-radius: 6px; background: rgba(10,16,30,.8); border-left: 4px solid #ffe14a; opacity: 0; transition: opacity .3s; }
+    #replayTag.show { opacity: 1; }
+    #replayTag small { display: block; font-size: 10px; font-weight: 500; letter-spacing: 1px; opacity: .75; margin-top: 2px; }
+
+    #plabel { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+      background: rgba(10, 16, 30, .62); white-space: nowrap; opacity: 0; transition: opacity .15s; will-change: transform; }
+    #plabel.show { opacity: .9; }
+
+    #power { position: absolute; bottom: 40px; left: 50%; width: 220px; height: 12px; margin-left: -110px;
+      background: rgba(10, 16, 30, .7); border-radius: 6px; overflow: hidden; opacity: 0; transition: opacity .1s; }
+    #power.show { opacity: 1; }
+    #powerFill { height: 100%; width: 0; background: linear-gradient(90deg, #6fdc6f, #f2c230, #ef4a3a); }
+    #stamina { position: absolute; bottom: 22px; left: 50%; width: 160px; height: 6px; margin-left: -80px;
+      background: rgba(10, 16, 30, .7); border-radius: 3px; overflow: hidden; }
+    #staminaFill { height: 100%; width: 100%; background: #5fd0ff; }
+    #help { position: absolute; bottom: 12px; left: 16px; font-size: 13px; line-height: 1.5; opacity: .8;
+      background: rgba(10, 16, 30, .6); padding: 8px 12px; border-radius: 8px; transition: opacity .3s; }
+    #help b, .sc-help b { font-weight: 700; }
+    .ps { font-size: 15px; }
+    .ps-x { color: #7fb2ff; } .ps-o { color: #ff7a7a; } .ps-s { color: #f39be0; } .ps-t { color: #5fe0b0; }
+    #padState { position: absolute; top: 58px; right: 16px; font-size: 12px; opacity: 0; transition: opacity .3s;
+      background: rgba(10, 16, 30, .6); padding: 4px 10px; border-radius: 6px; max-width: 45vw;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #padState.show { opacity: .75; }
+
+    /* Volume: único pedaço do HUD que recebe clique. */
+    #vol { position: absolute; top: 14px; right: 16px; display: flex; align-items: center; gap: 8px; pointer-events: auto; z-index: 3;
+      background: rgba(10, 16, 30, .7); padding: 5px 10px; border-radius: 8px; }
+    #volBtn { background: none; border: 0; color: #fff; cursor: pointer; padding: 2px; display: flex; }
+    #volBtn:focus-visible, #volRange:focus-visible { outline: 2px solid #ffe14a; outline-offset: 2px; }
+    #volRange { width: 90px; accent-color: #ffe14a; cursor: pointer; }
+    #volNote { font-size: 11px; opacity: 0; max-width: 0; overflow: hidden; white-space: nowrap; transition: opacity .3s, max-width .3s; }
+    #volNote.show { opacity: .8; max-width: 200px; }
+
+    /* Telas de menu. */
+    #screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 5;
+      background: rgba(6, 10, 20, .55); backdrop-filter: blur(3px); opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; }
+    #screen.show { opacity: 1; visibility: visible; }
+    #screen[data-kind="title"] { background: linear-gradient(180deg, rgba(6,10,20,.25), rgba(6,10,20,.8)); }
+    #screenBox { text-align: center; max-width: min(640px, 92vw); padding: 28px 32px; border-radius: 14px;
+      background: rgba(10, 16, 30, .82); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+    #screenBox h1 { font-size: 56px; margin: 0 0 6px; letter-spacing: 1px; font-weight: 900;
+      background: linear-gradient(180deg, #fff, #ffe14a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    #screenBox h2 { font-size: 38px; margin: 0 0 12px; font-weight: 800; }
+    .sc-sub { font-size: 17px; opacity: .85; margin: 0 0 18px; }
+    .sc-hint { font-size: 13px; opacity: .7; margin: 10px 0 0; }
+    .sc-help { font-size: 13px; line-height: 1.6; opacity: .8; margin: 18px 0 4px; text-align: left;
+      background: rgba(255,255,255,.05); padding: 10px 14px; border-radius: 8px; }
+    .sc-btns { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+    #screenBox button { font: inherit; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer;
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25); padding: 10px 22px; border-radius: 8px; }
+    #screenBox button.primary { background: #ffe14a; color: #14181f; border-color: #ffe14a; }
+    #screenBox button:hover { filter: brightness(1.1); }
+    .sc-line { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 22px; font-weight: 700; margin: 4px 0 14px; }
+    .sc-team { display: inline-flex; align-items: center; gap: 8px; }
+    .sc-team i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+    .sc-num { font-size: 40px; font-weight: 900; font-variant-numeric: tabular-nums; }
+    .sc-stats { margin: 0 auto; border-collapse: collapse; font-size: 15px; min-width: 70%; }
+    .sc-stats td, .sc-stats th { padding: 6px 12px; border-top: 1px solid rgba(255,255,255,.08); }
+    .sc-stats th { font-weight: 500; opacity: .7; font-size: 13px; }
+    .sc-stats td { font-weight: 700; font-variant-numeric: tabular-nums; width: 30%; }
+    .sc-stats td:first-child { text-align: right; } .sc-stats td:last-child { text-align: left; }
+    @media (max-width: 640px) { #screenBox h1 { font-size: 36px; } #help { display: none; } #msg.goal { font-size: 72px; } }
+
+    /* Menus navegáveis: foco sempre visível (teclado, controle e mouse movem o mesmo foco). */
+    body.menu #hud > :not(#vol) { opacity: 0 !important; }
+    #screenBox { max-height: 92vh; overflow-y: auto; box-sizing: border-box; }
+    #screen[data-kind="teams"] #screenBox { max-width: min(940px, 96vw); }
+    #screen[data-kind="controls"] #screenBox { max-width: none; width: min(860px, 96vw); }
+    #screenBox [data-nav] { transition: box-shadow .12s, background-color .12s; }
+    #screenBox [data-nav].focus { box-shadow: 0 0 0 2px #0b1220, 0 0 0 5px #ffe14a; }
+    #screenBox button.focus:not(.primary) { background: rgba(255,255,255,.2); }
+    .sc-col { flex-direction: column; align-items: center; }
+    .sc-col button { min-width: 260px; }
+    .sc-vs { font-size: 26px; font-weight: 800; opacity: .6; }
+    .mn-list { display: flex; flex-direction: column; gap: 10px; margin: 8px auto 4px; width: min(380px, 100%); }
+    #screenBox .mn-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 12px 18px; }
+    .mn-item small { font-size: 13px; font-weight: 500; opacity: .7; margin-top: 2px; }
+    .sc-opts { display: flex; flex-direction: column; gap: 8px; margin: 6px auto; width: min(460px, 100%); }
+    .sc-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px 8px 16px;
+      border-radius: 8px; background: rgba(255,255,255,.06); cursor: pointer; text-align: left; margin: 0 auto; }
+    .tm-row + .sc-opt { width: min(460px, 100%); box-sizing: border-box; margin-top: 12px; }
+    .sc-opts .sc-opt { width: 100%; box-sizing: border-box; }
+    .sc-opt-k { font-size: 15px; opacity: .8; }
+    .sc-opt-v { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; }
+    .sc-opt-v b { min-width: 120px; text-align: center; }
+    .sc-opt-v small { opacity: .65; font-weight: 500; }
+    #screenBox button.arr { background: none; border: 0; padding: 2px 8px; font-size: 22px; line-height: 1; opacity: .55; }
+    #screenBox [data-nav].focus button.arr { opacity: 1; color: #ffe14a; }
+    .tm-row { display: flex; align-items: stretch; justify-content: center; gap: 12px; margin-top: 4px; }
+    .tm-vs { align-self: center; font-size: 28px; font-weight: 800; opacity: .5; }
+    .tm-card { flex: 1 1 0; max-width: 400px; padding: 12px 14px 10px; border-radius: 10px; text-align: left; cursor: pointer;
+      background: rgba(255,255,255,.05); border-top: 4px solid var(--team, #888); }
+    .tm-top { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; opacity: .75; }
+    .tm-card.you .tm-ctl { color: #ffe14a; font-weight: 800; opacity: 1; }
+    .tm-pick { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
+    .tm-name { text-align: center; flex: 1; }
+    .tm-name b { display: block; font-size: 21px; }
+    .tm-name small { font-size: 12px; letter-spacing: 2px; opacity: .6; }
+    .tm-body { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+    .tm-shirt { width: 46px; height: 60px; flex: none; }
+    .tm-info { flex: 1; min-width: 0; }
+    .tm-kit { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; opacity: .85; }
+    .tm-sw { display: inline-flex; align-items: center; gap: 4px; }
+    .tm-sw i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,.35); display: inline-block; }
+    .tm-note { font-size: 11px; color: #ffe14a; margin: 3px 0; min-height: 1em; }
+    .tm-form { font-size: 13px; opacity: .85; }
+    .tm-bar { display: grid; grid-template-columns: 78px 1fr 26px; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+    .tm-bar span { opacity: .75; }
+    .tm-bar i { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; display: block; }
+    .tm-bar em { display: block; height: 100%; background: var(--team, #5fd0ff); border-radius: 3px; }
+    .tm-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+    .tm-dots { display: flex; justify-content: center; gap: 5px; margin-top: 8px; }
+    .tm-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.2); }
+    .tm-dots i.on { background: #fff; }
+    .sc-tabs { justify-content: center; width: fit-content; margin: 0 auto 10px; padding: 6px 10px; }
+    .sc-tabs .tabs { display: inline-flex; gap: 4px; }
+    .sc-tabs .tabs span { padding: 4px 12px; border-radius: 6px; font-size: 14px; opacity: .6; }
+    .sc-tabs .tabs span.on { background: rgba(255,255,255,.14); opacity: 1; font-weight: 700; }
+    /* Colunas de texto (e não grade): seções de alturas diferentes não deixam buracos. */
+    .ct-grid { columns: 2 300px; column-gap: 26px; text-align: left; font-size: 13px; }
+    .ct-grid section { break-inside: avoid; }
+    .ct-grid h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; opacity: .6; margin: 10px 0 4px; }
+    .ct-grid table { border-collapse: collapse; width: 100%; }
+    .ct-grid td { padding: 3px 0; vertical-align: top; border-top: 1px solid rgba(255,255,255,.06); }
+    .ct-grid td:first-child { white-space: nowrap; padding-right: 12px; width: 42%; }
+    @media (max-width: 700px) { .tm-row { flex-direction: column; } .tm-vs { display: none; } .tm-card { max-width: none; } }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="vignette"></div>
+  <div id="hud">
+    <div id="board">
+      <span class="chip" id="chip0"></span><span id="name0"></span>
+      <span id="score"><span id="s0">0</span>–<span id="s1">0</span></span>
+      <span id="name1"></span><span class="chip" id="chip1"></span>
+      <span id="clock">00:00</span>
+    </div>
+    <div id="vol">
+      <span id="volNote">clique ou tecle para ativar o som</span>
+      <button id="volBtn" type="button" aria-label="Som"></button>
+      <input id="volRange" type="range" min="0" max="100" step="1" aria-label="Volume">
+    </div>
+    <div id="padState"></div>
+    <div id="replayTag">REPETIÇÃO<small>aperte passe ou chute para pular</small></div>
+    <div id="plabel"></div>
+    <div id="msg"></div>
+    <div id="power"><div id="powerFill"></div></div>
+    <div id="stamina" title="Fôlego"><div id="staminaFill"></div></div>
+    <div id="help">
+      <b>WASD / setas</b> mover · <b>Shift</b> correr<br>
+      Com a bola: <b>J</b> passe · <b>I</b> em profundidade · <b>K</b> chute (segure) · <b>L</b> lançamento<br>
+      Chute: <b>K</b> normal · <b>O</b> + <b>K</b> colocado · <b>P</b> + <b>K</b> cavadinha<br>
+      Bola chegando: <b>J</b>, <b>I</b> ou <b>K</b> antes para jogar de primeira<br>
+      Drible <b>U</b>: + frente pedalada · + lado corte · + trás giro · <b>H</b> (segure) condução curta ou proteção<br>
+      Sem a bola: <b>J</b> bote · <b>K</b> carrinho · <b>L</b> trocar · <b>H</b> (segure) cercar · <b>O</b> (segure) pressão do companheiro
+    </div>
+  </div>
+  <div id="screen"><div id="screenBox"></div></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

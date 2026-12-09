@@ -1,0 +1,79 @@
+// Times na simulação: formação (posições-base) e notas do time viradas em
+// atributos 0..1 por jogador (0,5 = o jogo de quando os 22 eram iguais).
+//
+// Convenção das vagas, que a IA usa: 0 goleiro; 9 e 10 os dois mais adiantados
+// (o 9 dá a saída); 5 e 8 os abertos (pontas, alas ou meias abertos, que fazem
+// o desmarque pelos lados); 6 e 7 o meio central.
+import { TEAMS } from '../config.js';
+import { FORMATION_442 } from './player.js';
+
+const S = (role, x, z) => ({ role, x, z });
+const GK = S('GK', -0.96, 0);
+const BACK4 = [S('DF', -0.62, -0.62), S('DF', -0.7, -0.2), S('DF', -0.7, 0.2), S('DF', -0.62, 0.62)];
+
+export const FORMATIONS = {
+  '4-4-2': FORMATION_442,
+  '4-3-3': [GK, ...BACK4,
+    S('FW', 0.08, -0.66), S('MF', -0.32, -0.26), S('MF', -0.32, 0.26), S('FW', 0.08, 0.66),
+    S('FW', 0.2, 0), S('MF', -0.12, 0)],
+  '3-5-2': [GK, S('DF', -0.68, -0.42), S('DF', -0.72, 0), S('DF', -0.68, 0.42),
+    S('MF', -0.46, 0),
+    S('MF', -0.18, -0.76), S('MF', -0.28, -0.26), S('MF', -0.28, 0.26), S('MF', -0.18, 0.76),
+    S('FW', 0.18, -0.16), S('FW', 0.18, 0.16)],
+  '4-2-3-1': [GK, ...BACK4,
+    S('MF', -0.06, -0.64), S('MF', -0.4, -0.2), S('MF', -0.4, 0.2), S('MF', -0.06, 0.64),
+    S('FW', 0.22, 0), S('MF', -0.06, 0)],
+  '4-5-1': [GK, ...BACK4,
+    S('MF', -0.16, -0.7), S('MF', -0.34, -0.22), S('MF', -0.34, 0.22), S('MF', -0.16, 0.7),
+    S('FW', 0.2, 0), S('MF', -0.12, 0)],
+  '5-3-2': [GK, S('DF', -0.72, -0.32), S('DF', -0.74, 0), S('DF', -0.72, 0.32),
+    S('MF', -0.36, 0),
+    S('DF', -0.5, -0.78), S('MF', -0.3, -0.3), S('MF', -0.3, 0.3), S('DF', -0.5, 0.78),
+    S('FW', 0.18, -0.16), S('FW', 0.18, 0.16)],
+  '3-4-3': [GK, S('DF', -0.68, -0.42), S('DF', -0.72, 0), S('DF', -0.68, 0.42),
+    S('MF', -0.32, -0.2),
+    S('FW', 0.1, -0.62), S('MF', -0.2, -0.72), S('MF', -0.2, 0.72), S('FW', 0.1, 0.62),
+    S('FW', 0.2, 0), S('MF', -0.32, 0.2)],
+};
+
+export const formationOf = (name) => FORMATIONS[String(name || '').trim()] || FORMATION_442;
+
+// Nota de time (0 a 100) para a escala do jogo: 70 é a média (0,5).
+const R = (v) => Math.max(0.05, Math.min(0.95, 0.5 + ((v == null ? 70 : v) - 70) / 100));
+
+// Atributos de um jogador a partir das notas do time e da posição.
+// Notas iguais nos dois times dão atributos iguais: jogo equilibrado.
+export function teamAttrs(ratings, role) {
+  if (!ratings) return null;
+  const { attack: a = 70, midfield: m = 70, defense: d = 70, pace: v = 70 } = ratings;
+  const line = role === 'FW' ? a : role === 'MF' ? m : d;
+  const t = {
+    pace: R(v), accel: R(v), stamina: R((m + v) / 2),
+    strength: R(role === 'DF' || role === 'GK' ? d : (d + m) / 2),
+    passing: R(role === 'FW' ? (a + m) / 2 : role === 'DF' ? (m + d) / 2 : m),
+    vision: R(role === 'DF' ? (m + d) / 2 : m),
+    firstTouch: R((line + m) / 2),
+    shooting: R(role === 'FW' ? a : role === 'MF' ? (a + m) / 2 : (a + d) / 2 - 8),
+    composure: R((a + line) / 2),
+    dribbling: R(role === 'DF' ? (m + d) / 2 - 5 : (a + m) / 2),
+    tackling: R(role === 'DF' ? d : role === 'MF' ? (d + m) / 2 : (d + a) / 2 - 8),
+    heading: R(line),
+  };
+  if (role === 'GK') {
+    for (const k of ['reflexes', 'reach', 'handling', 'positioning', 'rushing']) t[k] = R(d);
+    t.kicking = R((d + m) / 2);
+  }
+  return t;
+}
+
+// Time completo, com os campos que faltarem preenchidos. Sem time, o padrão de
+// sempre (cores de config.TEAMS, 4-4-2 e sem notas: todos os atributos em 0,5).
+export function normalizeTeam(t, i) {
+  const base = TEAMS[i] || TEAMS[0];
+  if (!t) {
+    return { id: i === 0 ? 'casa' : 'fora', name: base.name, short: base.short,
+      kit: { shirt: base.shirt, shorts: base.shorts, socks: base.socks ?? base.shirt, gk: base.gk },
+      formation: '4-4-2', ratings: null };
+  }
+  return { ...t, formation: FORMATIONS[t.formation] ? t.formation : '4-4-2', ratings: t.ratings || null };
+}
