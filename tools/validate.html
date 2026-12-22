@@ -89,8 +89,12 @@
     // "humano22":"0-4 213ev 37d89f11"}. Fase 3 (atributos, bola em corpo e trave, erro sob pressão):
     // {"ia11":"3-0 253ev 38ae850c","ia12":"3-1 264ev 2b45c88a","ia13":"1-2 293ev 215e889e","ia14":"1-2 281ev 1c5753e",
     // "ia15":"1-1 263ev 27123f39","ia16":"3-3 295ev 127f6666","humano21":"0-0 265ev 873605fa","humano22":"0-1 252ev 43634e81"}.
-    // Atual: Fase 3 pontos 5 e 6 (goleiro com leitura em keeper.js, tática de time em tactics.js) e bote por chance.
-    const DET_REF = {"ia11":"1-2 324ev 696a59f8","ia12":"0-0 323ev 7d276cf7","ia13":"1-3 300ev acf6fbac","ia14":"0-1 299ev 6b7da71e","ia15":"1-1 322ev 63e87c2c","ia16":"2-1 276ev dc3ca947","humano21":"0-2 331ev 6d424c59","humano22":"0-2 318ev 9b3b46c2"};
+    // Fase 3 pontos 5 e 6 (goleiro com leitura em keeper.js, tática de time em tactics.js) e bote por chance:
+    // {"ia11":"2-0 359ev fbc569e6","ia12":"1-2 398ev 18c10e37","ia13":"2-3 326ev 827c3de","ia14":"2-1 297ev 5a3d8d72",
+    // "ia15":"1-0 336ev 653f25be","ia16":"0-1 312ev be3afaaf","humano21":"0-2 317ev 5d2ca3ac","humano22":"0-2 303ev ac10ef8e"}.
+    // Atual: funções e comandos LB/RB (tactics.js, ai.js), bola com alcance de 0,7 m e posse que cai,
+    // IA gira antes de chutar de costas, níveis recalibrados (DIFFICULTY hu*, huOwnGk).
+    const DET_REF = {"ia11":"1-2 428ev dc0a28d7","ia12":"4-1 412ev e38d3070","ia13":"2-2 416ev 6b5868a0","ia14":"1-0 434ev f3353832","ia15":"1-2 412ev 7b49e264","ia16":"3-5 448ev 42b3b72d","humano21":"0-2 305ev 75a8ed02","humano22":"0-2 367ev 207f7393"};
     // ?only=tune: não roda nada; só deixa à mão (window.tune) um medidor de
     // partidas livres para calibrar no console: tune.run(sementes, n, {t, k}) troca
     // por um instante números de TACTICS (t) e KEEPER_AI (k) e devolve gols,
@@ -100,7 +104,7 @@
       const T0 = JSON.parse(JSON.stringify(C.TACTICS)), K0 = JSON.parse(JSON.stringify(C.KEEPER_AI));
       const one = (seed, extra) => {
         const m = new Match({ seed, demo: true, ...extra }), o = { goals: 0, ev: {}, how: {}, rel: {}, press: {} };
-        for (let i = 0; i < 60 * 440 && m.phase !== 'fulltime'; i++) {
+        for (let i = 0; i < 60 * 600 && m.phase !== 'fulltime'; i++) {
           m.step(1 / 60);
           for (const e of m.events) {
             o.ev[e.type] = (o.ev[e.type] || 0) + 1;
@@ -135,6 +139,218 @@
       document.getElementById('out').textContent = 'tune pronto';
       document.title = 'pronto';
       throw new Error('only=tune: só o medidor');
+    }
+    // ?only=ia: não roda nada; deixa à mão (window.ia) os medidores da IA:
+    //   ia.partidas(sementes, n) — partidas IA x IA: dribles da IA (por id, por
+    //     estrela, ganhou o marcador, perdeu a bola), fintas, goleiro (socos,
+    //     abafas, defesas com o corpo, chutes de longe), saída de bola e botes.
+    //   ia.bot(nível, sementes, duração) — jogador automático (time 0) contra a IA
+    //     no nível: placar, finalizações, botes dele e dos companheiros.
+    //   ia.bg(nome, ...args) roda em segundo plano; resultado em ia.out.
+    // ?only=carreira: elenco, formações, tática, um jogador só, trocas e relatório (partida.js).
+    if (q.get('only') === 'carreira') {
+      window.car = (await import('./partida.js')).car;
+      document.title = 'pronto';
+      throw new Error('only=carreira: só os medidores');
+    }
+    if (q.get('only') === 'ia') {
+      const { SKILLS } = await import('../src/sim/skills.js');
+      const shotFrom = (m, p) => Math.hypot(attackDir(p.team) * HL - p.x, p.z);
+      // Acompanha cada drible da IA do começo até 0,6 s depois do fim: ganhou o
+      // marcador (driblado, enganado, ou ficou para trás/longe com a bola ainda
+      // no time), perdeu a bola (adversário com ela) ou nada (jogou antes).
+      const dribbleWatch = () => {
+        const W = { porId: {}, porEstrela: {}, fintas: 0, enganados: 0, botesNoDrible: 0, dribladosNoBote: 0, campoDefesa: 0, total: 0 };
+        const open = [];
+        const row = (o, k) => (o[k] ||= { n: 0, ganhou: 0, perdeu: 0, erro: 0, enganou: 0 });
+        const close = (d, res) => {
+          d.done = true;
+          for (const r of [row(W.porId, d.id), row(W.porEstrela, d.stars)]) { r.n++; if (res) r[res]++; if (d.erro) r.erro++; if (d.fooled) r.enganou++; }
+        };
+        return {
+          W,
+          step(m, evs) {
+            for (const e of evs) {
+              if (e.type === 'skill' && !e.composto && !e.chain && (m.demo || e.team === 1)) {
+                const p = m.players[e.id], dir = attackDir(p.team);
+                let mk = null, md = 4.5;
+                for (const q of m.players) {
+                  if (q.team === p.team || q.role === 'GK' || q.sentOff) continue;
+                  const d = Math.hypot(q.x - p.x, q.z - p.z);
+                  if (d < md) { md = d; mk = q; }
+                }
+                W.total++; if (p.x * dir < -HL / 3) W.campoDefesa++;
+                open.push({ id: e.kind, stars: p.stars, p, mk, t: 0, erro: e.erro, beat: false, done: false, dir });
+              }
+              if (e.type === 'skill' && e.composto) { const d = open.find((x) => !x.done && x.p.id === e.id); if (d) d.id = e.kind; }
+              if (e.type === 'fooled') { W.enganados++; const d = open.find((x) => !x.done && x.p.id === e.by); if (d) { d.beat = true; d.fooled = true; } }
+              if (e.type === 'beaten' && e.skill) { W.dribladosNoBote++; const d = open.find((x) => !x.done && x.p.team === e.team && m.players[e.id] && x.mk === m.players[e.id]); if (d) d.beat = true; }
+            }
+            for (const d of open) {
+              if (d.done) continue;
+              d.t += 1 / 60;
+              const p = d.p, o = m.owner;
+              if (o && o.team !== p.team) { close(d, 'perdeu'); continue; }
+              if (o !== p && !(m.passTarget && m.passTarget.team === p.team) && !o && m.lastTouch && m.lastTouch.team !== p.team) { close(d, 'perdeu'); continue; }
+              const busy = p.action === 'skill';
+              if (!busy && (d.t > 0.25)) {
+                const behind = d.mk && (d.mk.x - p.x) * d.dir < -0.3;
+                const far = d.mk && Math.hypot(d.mk.x - p.x, d.mk.z - p.z) > 3;
+                if (o === p && (d.beat || behind || far)) { close(d, 'ganhou'); continue; }
+                if (o !== p) { close(d, null); continue; } // jogou (passe, chute) antes
+              }
+              if (d.t > 3) close(d, d.beat ? 'ganhou' : null);
+            }
+            for (let i = open.length - 1; i >= 0; i--) if (open[i].done) open.splice(i, 1);
+          },
+        };
+      };
+      const pp = (x, n) => +(x / Math.max(1, n)).toFixed(2);
+      window.ia = {
+        partidas(seeds = [2100], n = 4, extra = {}) {
+          const dw = dribbleWatch();
+          const gk = { socos: 0, abafas: 0, divididas: 0, dribladoNoAbafa: 0, corpo: 0, mergulhos: 0, defesas: {}, longe: { chutes: 0, mergulhou: 0, gols: 0, defesas: 0 } };
+          const tot = { gols: 0, finalizacoes: 0, passes: 0, recebidos: 0, botes: 0, botesCompanheiro: 0, saida: [], partidas: 0 };
+          for (const s0 of seeds) for (let s = s0; s < s0 + n; s++) {
+            const m = new Match({ seed: s, demo: true, ...extra });
+            let target = null, longShot = null, ko = -1;
+            for (let i = 0; i < 60 * 600 && m.phase !== 'fulltime'; i++) {
+              const pt0 = m.passTarget, ph0 = m.phase, a = [m.keeper(0).action, m.keeper(1).action];
+              m.step(1 / 60);
+              const evs = m.events.slice(); m.events.length = 0;
+              dw.step(m, evs);
+              if (ph0 === 'kickoff' && m.phase === 'play') ko = m.time;
+              if (ko >= 0 && m.passTarget && m.passTarget.team === m.lastTouch.team) { tot.saida.push(+(m.time - ko).toFixed(2)); ko = -1; }
+              if (ko >= 0 && m.time - ko > 12) { tot.saida.push(12); ko = -1; }
+              const isCross = evs.some((e) => e.type === 'cross' || e.type === 'throughball');
+              if (!pt0 && m.passTarget && !isCross) { tot.passes++; target = m.passTarget; }
+              if (target && m.owner) { if (m.owner === target) tot.recebidos++; target = null; }
+              for (const t of [0, 1]) if (a[t] !== 'dive' && m.keeper(t).action === 'dive') { gk.mergulhos++; if (longShot && longShot.team !== t) longShot.dive = true; }
+              for (const e of evs) {
+                if (e.type === 'goal') { tot.gols++; if (longShot && e.team === longShot.team) gk.longe.gols++; longShot = null; }
+                if (e.type === 'shot') {
+                  tot.finalizacoes++;
+                  const p = m.players[e.id];
+                  longShot = shotFrom(m, p) > 22 && !e.header ? { team: e.team, t: 0, dive: false } : null;
+                  if (longShot) gk.longe.chutes++;
+                }
+                if (e.type === 'save') {
+                  gk.defesas[e.how] = (gk.defesas[e.how] || 0) + 1;
+                  if (e.how === 'smother') gk.abafas++; if (e.how === 'block') gk.divididas++; if (e.how === 'body') gk.corpo++;
+                  if (longShot && e.team !== longShot.team) gk.longe.defesas++;
+                }
+                if (e.type === 'punch') gk.socos++;
+                if (e.type === 'beaten' && e.kind === 'smother') gk.dribladoNoAbafa++;
+                if (e.type === 'tackle' || e.type === 'tackleMiss') tot.botes++;
+              }
+              if (longShot && (longShot.t += 1 / 60) > 2) { if (longShot.dive) gk.longe.mergulhou++; longShot = null; }
+            }
+            tot.partidas++;
+          }
+          const N = tot.partidas;
+          const fin = (o) => { for (const k in o) { const r = o[k]; r.taxaGanhou = pp(r.ganhou, r.n); r.taxaPerdeu = pp(r.perdeu, r.n); } return o; };
+          return {
+            partidas: N, golsPorPartida: pp(tot.gols, N), finalizacoes: pp(tot.finalizacoes, N),
+            passesRecebidos: pp(tot.recebidos, tot.passes), botesPorPartida: pp(tot.botes, N),
+            saidaPrimeiroPasse_s: { media: pp(tot.saida.reduce((a, b) => a + b, 0), tot.saida.length), max: Math.max(0, ...tot.saida), n: tot.saida.length },
+            dribles: { porPartida: pp(dw.W.total, N), noCampoDeDefesa: dw.W.campoDefesa, enganados: dw.W.enganados, dribladosNoBote: dw.W.dribladosNoBote,
+              porId: fin(dw.W.porId), porEstrela: fin(dw.W.porEstrela) },
+            goleiro: gk,
+          };
+        },
+        // Jogador automático no time 0 (o humano), contra a IA no nível pedido.
+        // Corre na bola, dá o bote a menos de 1,3 m, com a bola avança, dribla de
+        // vez em quando, passa quando aperta ou depois de um tempo, chuta da área.
+        bot(level = 'normal', seeds = [3100], dur = 360, opts = {}) {
+          const r = { nivel: level, partidas: 0, gf: 0, ga: 0, v: 0, e: 0, d: 0, finBot: 0, finIA: 0, botesBot: 0, roubosBot: 0, botesCompanheiros: 0, roubosCompanheiros: 0, driblesBot: 0, placares: [], donoLonge: 0, maxLonge_s: 0 };
+          for (const seed of seeds) {
+            const m = new Match({ seed, difficulty: level, duration: dur });
+            let r0 = seed * 2654435761 >>> 0;
+            const rnd = () => { r0 = (Math.imul(r0, 1103515245) + 12345) >>> 0; return (r0 >>> 8) / 16777216; };
+            let charge = 0, hold = 0, tackleCd = 0, dribCd = 0, skillDir = null, aimZ = 0;
+            for (let i = 0; i < 60 * (dur + 120) && m.phase !== 'fulltime'; i++) {
+              const c = m.controlled, b = m.ball, inp = { ...IDLE_INPUT };
+              if (tackleCd > 0) tackleCd--; if (dribCd > 0) dribCd--;
+              if (c && m.phase === 'play') {
+                const dir = attackDir(0), gx = dir * HL;
+                if (m.owner === c) {
+                  hold++;
+                  let dx = gx - c.x, dz = -c.z * 0.5; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
+                  let near = null, nd = 9;
+                  for (const q of m.players) if (q.team === 1 && !q.sentOff && q.role !== 'GK') { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < nd && (q.x - c.x) * dx + (q.z - c.z) * dz > 0) { nd = d; near = q; } }
+                  const dGoal = Math.hypot(gx - c.x, c.z);
+                  inp.moveX = dx; inp.moveZ = dz; inp.sprint = nd > 4;
+                  if (charge > 0) {
+                    charge--; inp.shootHeld = charge > 0; inp.shootReleased = charge === 0; inp.moveZ = aimZ; inp.moveX = dir * 0.6;
+                  } else if (dGoal < 21 && Math.abs(c.z) < 15 && c.kick == null) {
+                    charge = 12 + Math.floor(rnd() * 10); aimZ = (c.z > 0 ? -0.8 : 0.8); inp.shootPressed = true; inp.shootHeld = true;
+                  } else if (near && nd < 2.6 && dribCd <= 0 && rnd() < (opts.drible ?? 0.05)) {
+                    // Drible: empurrão para o lado longe do marcador.
+                    const side = (dx * (near.z - c.z) - dz * (near.x - c.x)) > 0 ? -1 : 1;
+                    inp.flickX = -dz * side * 0.8 + dx * 0.6; inp.flickZ = dx * side * 0.8 + dz * 0.6;
+                    dribCd = 90; r.driblesBot++;
+                  } else if ((near && nd < 2.2 && rnd() < 0.04) || hold > 60 * (2.5 + rnd() * 2)) {
+                    // Passe para o companheiro mais à frente e livre.
+                    let best = null, bs = -Infinity;
+                    for (const q of m.players) {
+                      if (q.team !== 0 || q === c || q.role === 'GK' || q.sentOff) continue;
+                      const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 6 || d > 30) continue;
+                      let open = 9; for (const o of m.players) if (o.team === 1) open = Math.min(open, Math.hypot(o.x - q.x, o.z - q.z));
+                      const s = (q.x - c.x) * dir * 0.15 + open - d * 0.05; if (s > bs) { bs = s; best = q; }
+                    }
+                    if (best) { const ux = best.x - c.x, uz = best.z - c.z, l = Math.hypot(ux, uz); inp.moveX = ux / l; inp.moveZ = uz / l; inp.passPressed = true; hold = 0; }
+                  }
+                } else {
+                  hold = 0; charge = 0;
+                  // Goleiro com a bola na mão não se ataca (era bote ilegal e gol de rebote).
+                  const foe = m.owner && m.owner.team === 1 && m.owner.role !== 'GK' ? m.owner : null;
+                  if (foe || (!m.owner && !(m.passTarget && m.passTarget.team === 0))) {
+                    const t = foe ? { x: foe.x + foe.vx * 0.25, z: foe.z + foe.vz * 0.25 } : m.intercept(c);
+                    const dx = t.x - c.x, dz = t.z - c.z, l = Math.hypot(dx, dz);
+                    if (l > 0.3) { inp.moveX = dx / l; inp.moveZ = dz / l; inp.sprint = l > 2; }
+                    if (foe && Math.hypot(b.x - c.x, b.z - c.z) < 1.3 && tackleCd <= 0) { inp.passPressed = true; tackleCd = 40; }
+                    // Outro companheiro bem mais perto da bola: troca (LB).
+                    if (i % 30 === 0 && foe) {
+                      let cd = Math.hypot(b.x - c.x, b.z - c.z), better = false;
+                      for (const q of m.players) if (q.team === 0 && q !== c && q.role !== 'GK' && Math.hypot(b.x - q.x, b.z - q.z) < cd - 8) better = true;
+                      if (better) { inp.lobPressed = true; inp.switchPressed = true; }
+                    }
+                  }
+                }
+              }
+              m.step(1 / 60, inp);
+              // Dono a mais de 2,5 m da bola por mais de 0,5 s (posse presa): tem de ser 0.
+              const o = m.owner, far = o && m.phase === 'play' && !m.deadBall && Math.hypot(b.x - o.x, b.z - o.z) > 2.5;
+              m.__farT = far ? (m.__farT || 0) + 1 / 60 : 0;
+              if (far && m.__farT > 0.5 && m.__farT - 1 / 60 <= 0.5) r.donoLonge++;
+              r.maxLonge_s = Math.max(r.maxLonge_s, +m.__farT.toFixed(2));
+              for (const e of m.events) {
+                if (e.type === 'shot') { if (e.team === 0) r.finBot++; else r.finIA++; }
+                const tk = e.id != null ? m.players[e.id] : null; // quem deu o bote (no 'beaten', o driblado)
+                if ((e.type === 'tackle' || e.type === 'tackleMiss' || e.type === 'beaten') && tk && tk.team === 0 && tk.role !== 'GK' && e.kind !== 'loose' && e.kind !== 'shoulder') {
+                  const own = c && e.id === c.id;
+                  if (own) { r.botesBot++; if (e.type === 'tackle') r.roubosBot++; } else { r.botesCompanheiros++; if (e.type === 'tackle') r.roubosCompanheiros++; }
+                }
+              }
+              m.events.length = 0;
+            }
+            r.partidas++; r.gf += m.score[0]; r.ga += m.score[1]; r.placares.push(m.score.join('-'));
+            if (m.score[0] > m.score[1]) r.v++; else if (m.score[0] === m.score[1]) r.e++; else r.d++;
+          }
+          return r;
+        },
+        // Resumo de ia.partidas numa linha por item (para ler no console).
+        curto(a) {
+          const t = (o) => Object.fromEntries(Object.entries(o).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => [k, `${v.n} ganhou ${v.ganhou} perdeu ${v.perdeu} enganou ${v.enganou}`]));
+          return { gols: a.golsPorPartida, fin: a.finalizacoes, passes: a.passesRecebidos, botes: a.botesPorPartida, saida: a.saidaPrimeiroPasse_s.media,
+            dribles: a.dribles.porPartida, noCampoDeDefesa: a.dribles.noCampoDeDefesa, enganados: a.dribles.enganados, dribladosNoBote: a.dribles.dribladosNoBote,
+            porId: t(a.dribles.porId), porEstrela: t(a.dribles.porEstrela), goleiro: a.goleiro };
+        },
+        bg(name, ...a) { ia.out = null; setTimeout(() => { const t0 = performance.now(); ia.out = ia[name](...a); ia.out.ms = Math.round(performance.now() - t0); }, 10); return 'rodando'; },
+      };
+      document.getElementById('out').textContent = 'ia pronto';
+      document.title = 'pronto';
+      throw new Error('only=ia: só os medidores');
     }
     const det = (() => {
       const a = detRun(), b = detRun();
@@ -498,7 +714,8 @@
     if (!only || only === 'f3') {
       const place = (p, x, z, f = 0) => { p.resetState(); p.x = x; p.z = z; p.facing = f; p.vx = 0; p.vz = 0; p.savePrev(); };
       const park = (m) => m.players.forEach((p, i) => { if (p.role !== 'GK') place(p, -40 + (i % 11) * 7, p.team === 0 ? 32 : -32); });
-      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); park(m); place(m.keeper(1), HL - 1, 0, Math.PI); place(m.keeper(0), -HL + 1, 0, 0); m.phase = 'play'; return m; };
+      // Sem a bola parada da saída (spState prende quem cobra no lugar).
+      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); if (m.endSetPiece) m.endSetPiece(); m.deadBall = null; park(m); place(m.keeper(1), HL - 1, 0, Math.PI); place(m.keeper(0), -HL + 1, 0, 0); m.phase = 'play'; return m; };
       const stepN = (m, n, inp, fn) => { for (let i = 0; i < n; i++) { m.step(1 / 60, inp ? inp(m, i) : undefined); const evs = m.events.slice(); m.events.length = 0; if (fn && fn(m, evs, i)) return i; } return -1; };
       const cnt = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
@@ -661,7 +878,7 @@
         const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
         for (let s = 7400; s < 7408; s++) {
           const m = new Match({ seed: s, demo: true });
-          for (let i = 0; i < 60 * 440 && m.phase !== 'fulltime'; i++) {
+          for (let i = 0; i < 60 * 600 && m.phase !== 'fulltime'; i++) {
             m.step(1 / 60);
             for (const e of m.events) if (e.type === 'press') { press++; cnt(trig, e.trigger); }
             m.events.length = 0;
@@ -778,6 +995,15 @@
 
     const jumps = {};
     let bad = false;
+    // donoLonge: dono a mais de 2,5 m da bola por mais de 0,5 s em jogo corrido
+    // (posse "presa" a uma bola que ele não alcança: travava o jogo). Tem de ser 0.
+    const own = { donoLonge: 0, maxLonge_s: 0 };
+    const ownerFar = (mm) => {
+      const o = mm.owner, far = o && mm.phase === 'play' && !mm.deadBall && Math.hypot(mm.ball.x - o.x, mm.ball.z - o.z) > 2.5;
+      mm.__farT = far ? (mm.__farT || 0) + 1 / 60 : 0;
+      if (far && mm.__farT > 0.5 && mm.__farT - 1 / 60 <= 0.5) own.donoLonge++;
+      own.maxLonge_s = Math.max(own.maxLonge_s, +(mm.__farT || 0).toFixed(2));
+    };
     const scan = (mm, inp) => {
       const b = mm.ball;
       const x0 = b.x, y0 = b.y, z0 = b.z, v0 = Math.hypot(b.vx, b.vy, b.vz), ph0 = mm.phase, o0 = mm.owner;
@@ -790,11 +1016,12 @@
         if (extra > 0.15) {
           const o = mm.owner || o0;
           const k = !o ? 'solta' : o.role === 'GK' ? 'goleiro' : o.action === 'skill' ? 'drible'
-            : o.drag ? 'arrasto' : o0 !== mm.owner ? 'troca de posse' : 'conducao';
+            : o0 !== mm.owner ? 'troca de posse' : 'conducao';
           jumps[k] = jumps[k] || { n: 0, max: 0 };
           jumps[k].n++; jumps[k].max = Math.max(jumps[k].max, +extra.toFixed(2));
         }
       }
+      ownerFar(mm);
       if (!Number.isFinite(b.x + b.y + b.z) || mm.players.some((p) => !Number.isFinite(p.x + p.z + p.facing + p.stride))) bad = true;
     };
 
@@ -814,7 +1041,7 @@
       const mm = new Match({ seed: s, demo: true });
       mm.tackleLog = [];
       let target = null, cross = null, thr = null, curShot = null;
-      for (let i = 0; i < 60 * 440 && mm.phase !== 'fulltime'; i++) {
+      for (let i = 0; i < 60 * 600 && mm.phase !== 'fulltime'; i++) {
         const a = [mm.keeper(0).action, mm.keeper(1).action], pt0 = mm.passTarget, ow0 = mm.owner;
         scan(mm);
         // Cruzamento e passe em profundidade são medidos à parte (são lances de risco).
@@ -1225,6 +1452,7 @@
     const result = {
       partidas: matches, erroNumerico: bad, determinismo: det,
       saltos: jumps,
+      posse: own,
       golsPorPartida: +((goals[0] + goals[1]) / matches).toFixed(2), gols: goals, finalizacoesPorTime: shotsBy,
       finalizacoes: ev.shot || 0, defesas: ev.save || 0, mergulhos: dives,
       passes, passesRecebidosPeloAlvo: +(received / Math.max(1, passes)).toFixed(3),

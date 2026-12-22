@@ -9,6 +9,9 @@ const RIM_FRAG = /* glsl */`
     // como luz vinda de trás e do alto (refletor ou céu).
     float fres = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
     float rim = pow(fres, 2.6) * (0.55 + 0.45 * saturate(normal.y + 0.3));
+    #ifdef RIM_K // o material pode baixar o contorno em parte dele (o fio de cabelo, por exemplo)
+      rim *= RIM_K;
+    #endif
     outgoingLight += uRimColor * (uRimStrength * rim);
   }
   #include <opaque_fragment>`;

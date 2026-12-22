@@ -33,18 +33,34 @@ const KEYS = {
   chip: ['KeyP'], finesse: ['KeyO'],
   // Menus: Enter confirma (além de ser o Start); Backspace volta (Esc já volta pela pausa).
   ok: ['Enter', 'NumpadEnter'], back: ['Backspace'],
+  // Só dos menus: botões da esquerda e de cima, abas, página e chegar perto do boneco.
+  menuWest: ['KeyF'], menuNorth: ['KeyR'], tabPrev: ['KeyQ'], tabNext: ['KeyE', 'Tab'], pagePrev: ['PageUp'], pageNext: ['PageDown'],
+  menuZoom: ['KeyT'],
 };
+const SPIN_KEYS = [['KeyZ'], ['KeyX']]; // girar o boneco da vitrine no teclado
 const MOVE_KEYS = new Set([...KEYS.left, ...KEYS.right, ...KEYS.up, ...KEYS.down]);
+
+// Comando de companheiro no TOQUE (LB / P: corrida em profundidade; RB / O:
+// vem buscar). Vale quando o botão é apertado e solto em até CUE_TAP s sem
+// nenhum outro botão de jogo (passe, chute, lançamento, profundidade, drible)
+// nem empurrão do analógico direito no meio: segurado junto com outro botão,
+// LB e RB continuam sendo os modificadores de sempre (cavadinha, colocado,
+// passe forte, dribles) e LB continua trocando de jogador sem a bola.
+const CUE_TAP = 0.3;
+const CUE_SPOIL = ['pass', 'shoot', 'lob', 'through', 'skill'];
 
 // Ações lógicas. 'switch' existe só no controle (LB); no teclado L faz as duas coisas.
 // 'ok' e 'back' só servem aos menus: no controle são o botão de baixo e o da direita.
-const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'ok', 'back'];
+const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'ok', 'back',
+  'menuWest', 'menuNorth', 'tabPrev', 'tabNext', 'pagePrev', 'pageNext', 'menuZoom'];
 // Uma tecla pode servir a mais de uma ação (Enter é Start no jogo e confirma no menu).
 const KEY_ACTION = {};
 for (const a of ACTIONS) for (const c of KEYS[a] || []) (KEY_ACTION[c] = KEY_ACTION[c] || []).push(a);
 
 const NAV_DELAY = 0.38; // segurar a direção no menu: primeira repetição...
-const NAV_RATE = 0.11;  // ...e as seguintes (segundos)
+const NAV_RATE = 0.11;  // ...as seguintes (segundos)...
+const NAV_FAST = 0.05;  // ...e depois de NAV_WARM delas, para atravessar listas longas
+const NAV_WARM = 9;
 // Direção de menu dominante de um vetor (só um eixo, para não andar na diagonal).
 const navDir = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 0.5 ? 0
   : Math.abs(x) > Math.abs(z) ? (x > 0 ? 2 : -2) : (z > 0 ? 1 : -1));
@@ -64,27 +80,27 @@ const TRIG_OFF = 0.25; // ...e só solta abaixo disto (histerese evita "tremer")
 const PROFILES = {
   // Garantido pela especificação W3C.
   standard: {
-    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { b: 6 }, r2: { b: 7 },
+    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { b: 6 }, r2: { b: 7 }, r3: 11,
     select: 8, start: 9, dpadButtons: [12, 13, 14, 15], lx: 0, ly: 1, rx: 2, ry: 3,
   },
   // DualShock 4 / DualSense em HID cru (Windows/macOS sem remapeamento). Melhor esforço.
   psHid: {
-    south: 1, east: 2, west: 0, north: 3, l1: 4, r1: 5, l2: { a: 3, b: 6 }, r2: { a: 4, b: 7 },
+    south: 1, east: 2, west: 0, north: 3, l1: 4, r1: 5, l2: { a: 3, b: 6 }, r2: { a: 4, b: 7 }, r3: 11,
     select: 8, start: 9, hat: 9, lx: 0, ly: 1, rx: 2, ry: 5,
   },
   // DualShock 4 / DualSense no Linux (evdev, hid-playstation/hid-sony). Melhor esforço.
   psEvdev: {
-    south: 0, east: 1, north: 2, west: 3, l1: 4, r1: 5, l2: { a: 2, b: 6 }, r2: { a: 5, b: 7 },
+    south: 0, east: 1, north: 2, west: 3, l1: 4, r1: 5, l2: { a: 2, b: 6 }, r2: { a: 5, b: 7 }, r3: 12,
     select: 8, start: 9, dpadAxes: [6, 7], lx: 0, ly: 1, rx: 3, ry: 4,
   },
   // Xbox no Linux (xpad) sem remapeamento. Melhor esforço.
   xboxEvdev: {
-    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { a: 2 }, r2: { a: 5 },
+    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { a: 2 }, r2: { a: 5 }, r3: 10,
     select: 6, start: 7, dpadAxes: [6, 7], lx: 0, ly: 1, rx: 3, ry: 4,
   },
   // Fallback para o resto: ordem mais comum em DirectInput (inclui Switch Pro cru).
   generic: {
-    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { b: 6 }, r2: { b: 7 },
+    south: 0, east: 1, west: 2, north: 3, l1: 4, r1: 5, l2: { b: 6 }, r2: { b: 7 }, r3: 11,
     select: 8, start: 9, dpadButtons: [12, 13, 14, 15], hatAuto: true, lx: 0, ly: 1, rx: 2, ry: 3,
   },
 };
@@ -96,7 +112,12 @@ const BIND = {
   pass: 'south', shoot: 'east', lob: 'west', through: 'north',
   switch: 'l1', chip: 'l1', finesse: 'r1', start: 'start', pause: 'select',
   ok: 'south', back: 'east',
+  menuWest: 'west', menuNorth: 'north', tabPrev: 'l1', tabNext: 'r1', menuZoom: 'r3',
 };
+// Teclas que só o navegador ou o sistema usam: não contam como "qualquer botão".
+const NOT_ANY = /^(F\d+|Tab|Alt|Control|Meta|Shift|CapsLock|NumLock|PrintScreen|AudioVolume|Media)/;
+// Campo de texto do navegador em uso: as letras são dele, não do jogo.
+const typing = (e) => e.target && e.target.tagName === 'INPUT' && e.target.type === 'text' && !['Enter', 'NumpadEnter', 'Escape'].includes(e.code);
 
 const SONY_PADS = new Set(['05c4', '09cc', '0ba0', '0ce6', '0df2']); // DS4 v1/v2/dongle, DualSense, Edge
 const IS_LINUX = typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
@@ -169,15 +190,22 @@ export class Input {
     this.lastInfo = '';
     // Navegação de menu: toque travado até o sample() (some entre quadros lentos se
     // dependesse só da tecla segurada) e repetição ao segurar.
-    this.navTap = 0; this.navHeld = 0; this.navNext = 0;
+    this.navTap = 0; this.navHeld = 0; this.navNext = 0; this.navCount = 0;
+    this.anyEdge = false; // qualquer tecla ou botão desde o último sample()
+    // Toque de LB / RB em curso: { t0, spoiled } por ação (chip = LB, finesse = RB).
+    this.cueTap = { chip: null, finesse: null };
 
     target.addEventListener('keydown', (e) => {
-      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+      if (typing(e)) return;
+      // Tab também: com o foco do navegador num botão, Enter clicaria duas vezes.
+      if (e.code.startsWith('Arrow') || e.code.startsWith('Page') || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       if (e.repeat) return;
+      if (!NOT_ANY.test(e.code)) this.anyEdge = true;
       const acts = KEY_ACTION[e.code];
-      if (!acts && !MOVE_KEYS.has(e.code)) return; // teclas que o jogo não usa não mudam a legenda
+      if (!acts && !MOVE_KEYS.has(e.code) && e.code !== 'KeyZ') return; // teclas que o jogo não usa não mudam a legenda
       this.keys.add(e.code);
       if (acts) for (const a of acts) this.pressed[a] = true;
+      if (e.code === 'Tab' && e.shiftKey) { this.pressed.tabNext = false; this.pressed.tabPrev = true; }
       if (MOVE_KEYS.has(e.code)) {
         const k = e.code;
         this.navTap = KEYS.up.includes(k) ? -1 : KEYS.down.includes(k) ? 1 : KEYS.left.includes(k) ? -2 : 2;
@@ -257,6 +285,7 @@ export class Input {
     for (const a in BIND) st[a] = btn(P[BIND[a]]);
     st.close = trigger(P.l2, 'l2');
     st.sprint = trigger(P.r2, 'r2');
+    st.pagePrev = st.close; st.pageNext = st.sprint;
 
     let [mx, mz] = radial(X[P.lx] || 0, X[P.ly] || 0);
     if (!mx && !mz) {
@@ -353,7 +382,7 @@ export class Input {
 
     if (act && act.cur) {
       for (const a of ACTIONS) this.pad[a] = !!act.cur[a]; // ação sem botão no controle (ex.: drible) = false
-      for (const a of act.edges) this.pressed[a] = true;
+      for (const a of act.edges) { this.pressed[a] = true; this.anyEdge = true; }
       this.padMove = [act.cur.mx, act.cur.mz];
       this.padAim = [act.cur.sx, act.cur.sz];
       if (act.flick) this.flick = act.flick;
@@ -392,6 +421,16 @@ export class Input {
     if (sx || sz) { aimX = sx; aimZ = sz; }
 
     const p = this.pressed, h = this.held, r = this.released;
+    // Toque de LB / RB (CUE_TAP): sai na soltura, se nada estragou no meio.
+    const busy = CUE_SPOIL.some((a) => p[a] || h[a]) || !!this.flick || Math.hypot(aimX, aimZ) > 0.5;
+    const cue = { chip: false, finesse: false };
+    for (const a of ['chip', 'finesse']) {
+      if (p[a]) this.cueTap[a] = { t0: now, spoiled: false };
+      const s = this.cueTap[a];
+      if (!s) continue;
+      if (busy) s.spoiled = true;
+      if (!h[a]) { cue[a] = !s.spoiled && now - s.t0 <= CUE_TAP; this.cueTap[a] = null; }
+    }
     const out = {
       moveX, moveZ,
       sprint: h.sprint,
@@ -400,6 +439,10 @@ export class Input {
       // bola isso faz lançamento. switchPressed permite à simulação separar.
       lobPressed: p.lob || p.switch,
       throughPressed: p.through,
+      // Botões de passe segurados (campos novos): a força do passe, da
+      // profundidade e do lançamento vem do tempo segurado. Toque que começa e
+      // termina entre duas leituras chega como apertado e já solto (passe curto).
+      passHeld: h.pass, throughHeld: h.through, lobHeld: h.lob,
       shootHeld: h.shoot,
       shootPressed: p.shoot,
       shootReleased: r.shoot,
@@ -419,16 +462,28 @@ export class Input {
       // (RB/O), chipHeld (LB/P), shootHeld (chute carregando/K).
       aimX, aimZ,
       skillHeld: h.skill,
+      // Comandos de companheiro (campos novos), só no toque e só no tick da
+      // soltura: LB / P pede a corrida em profundidade, RB / O chama para vir
+      // buscar. A simulação só atende com a bola no pé e sem chute carregando.
+      cueRun: cue.chip, cueShort: cue.finesse,
       // Só para menus (campos novos; os de cima não mudam): direção com repetição
       // (-1/0/1 em cada eixo, um por vez), confirmar e voltar.
       navX: 0, navZ: 0,
       okPressed: p.ok,
       backPressed: p.back || p.pause,
+      // Botões da esquerda e de cima, abas (-1/1), página (-1/1), analógico direito
+      // (ou Z/X) para girar o boneco e rolar, e se algo foi apertado.
+      westPressed: p.menuWest, northPressed: p.menuNorth, zoomPressed: p.menuZoom,
+      tabDir: (p.tabNext ? 1 : 0) - (p.tabPrev ? 1 : 0),
+      pageDir: (p.pageNext ? 1 : 0) - (p.pagePrev ? 1 : 0),
+      spinX: sx || (has(SPIN_KEYS[1]) ? 0.7 : 0) - (has(SPIN_KEYS[0]) ? 0.7 : 0), spinZ: sz,
+      anyPressed: this.anyEdge,
     };
+    this.anyEdge = false;
     const held = navDir(moveX, moveZ);
     let nav = 0;
-    if (this.navTap) { nav = this.navTap; this.navNext = now + NAV_DELAY; }
-    else if (held && held === this.navHeld && now >= this.navNext) { nav = held; this.navNext = now + NAV_RATE; }
+    if (this.navTap) { nav = this.navTap; this.navNext = now + NAV_DELAY; this.navCount = 0; }
+    else if (held && held === this.navHeld && now >= this.navNext) { nav = held; this.navNext = now + (++this.navCount > NAV_WARM ? NAV_FAST : NAV_RATE); }
     else if (held !== this.navHeld) this.navNext = now + NAV_DELAY;
     this.navHeld = held;
     this.navTap = 0;

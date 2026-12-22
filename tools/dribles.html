@@ -202,7 +202,9 @@
           const a = bolaNoInstante(sk, t), b = bolaNoInstante(pre, t);
           if (Math.hypot(a.f - b.f, a.s - b.s, a.h - b.h) > 0.01) { f(`${sk.id}: difere de ${pre.id} em t=${r3(t)}`); break; }
         }
-        const ta = toquesDe(sk).filter((c) => c.t < sk.decisao - 1e-6), tb = toquesDe(pre).filter((c) => c.t < sk.decisao - 1e-6);
+        // (Quando a sola larga a bola, fim, depende do toque seguinte, que já é outro.)
+        const ate = (def) => toquesDe(def).filter((c) => c.t < sk.decisao - 1e-6).map((c) => ({ ...c, fim: 0 }));
+        const ta = ate(sk), tb = ate(pre);
         if (JSON.stringify(ta) !== JSON.stringify(tb)) f(`${sk.id}: toques antes da decisão diferem de ${pre.id}`);
         if (promover(pre.id, sk.decisao - 0.01, sk.comando.gesto) !== sk.id) f(`${sk.id}: promover não chega nele`);
         if (promover(pre.id, sk.decisao + 0.05, sk.comando.gesto) !== null) f(`${sk.id}: promoveu depois da decisão`);

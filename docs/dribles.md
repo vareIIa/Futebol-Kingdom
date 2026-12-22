@@ -407,14 +407,14 @@ da fase: velocidade, rumo do movimento e giro do tronco em relação à entrada.
 
 - **Serve para:** Em velocidade, tocar a bola por um lado do marcador e passar correndo pelo outro. **Contra:** Marcador de frente a 2–4,5 m, com espaço atrás dele; atacante embalado.
 - **Comando:** controle: LB + analógico direito na diagonal à frente · teclado: P + U + diagonal à frente
-- **Entrada:** 5,00–8,30 m/s (escrito para 6,50) · **saída:** 17° para a direita, ~7,50 m/s · **duração:** 0,90 s
+- **Entrada:** 5,00–8,30 m/s (escrito para 6,50) · **saída:** 40° para a direita, ~7,50 m/s · **duração:** 0,94 s
 - **Fases** (bola em metros, à frente; ao lado, + = direita; versão do pé direito):
-  1. **toque** (0,10 s) — bola (0,35; 0,00) → (0,60; 0,18). Toque: pé direito, fora em 0,03 s. Corpo no fim: 6,50 m/s, rumo -11°, tronco -6°. Toque com a parte de fora do pé direito na diagonal; o corpo já abre para o lado oposto; cabeça levanta para ver o espaço.
-  2. **contorna** (0,80 s, bola fora do pé) — bola (0,60; 0,18) → (1,40; 1,20) → (0,38; 0,12). Sem toque. Corpo no fim: 7,50 m/s, rumo 17°, tronco 17°. Pique pelo outro lado do marcador, ombro à frente para não ser travado, e curva de volta para a bola.
-- **Bote:** protegido nenhuma; vulnerável 0,00–0,10 s. A bola fica solta por um tempo (qualquer um pode chegar nela).
-- **Engana:** velocidade, pico em 0,10 s (janela 0,04–0,20 s), força 0,60.
+  1. **toque** (0,14 s) — bola (0,35; 0,00) → (0,36; 0,05) → (0,60; 0,18). Toque: pé direito, fora em 0,09 s. Corpo no fim: 6,50 m/s, rumo -17°, tronco -11°. Toque com a parte de fora do pé direito na diagonal; o corpo já abre para o lado oposto; cabeça levanta para ver o espaço.
+  2. **contorna** (0,80 s, bola fora do pé) — bola (0,60; 0,18) → (1,40; 1,20) → (0,32; 0,23). Sem toque. Corpo no fim: 7,50 m/s, rumo 40°, tronco 37°. Pique pelo outro lado do marcador, ombro à frente para não ser travado, e curva de volta para a bola.
+- **Bote:** protegido nenhuma; vulnerável 0,00–0,14 s. A bola fica solta por um tempo (qualquer um pode chegar nela).
+- **Engana:** velocidade, pico em 0,14 s (janela 0,08–0,24 s), força 0,60.
 - **Se errar:** O toque sai na direção do marcador ou forte demais: bola a 2 m, de ninguém.
-- **Emenda em:** Corte (0,80–1,00 s).
+- **Emenda em:** Corte (0,84–1,04 s).
 - **Reserva** (quem tem 2+ estrelas a menos): Finta de corpo.
 
 #### Rolinho com pedalada ★★★★☆ — `rolinho_pedalada`
@@ -456,9 +456,9 @@ da fase: velocidade, rumo do movimento e giro do tronco em relação à entrada.
 - **Entrada:** 0,00–6,00 m/s (escrito para 3,00) · **saída:** 52° para a direita, ~5,50 m/s · **duração:** 0,38 s
 - **Fases** (bola em metros, à frente; ao lado, + = direita; versão do pé direito):
   1. **prepara** (0,08 s) — bola (0,35; 0,00) → (0,33; -0,02). Sem toque. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. Bola à frente do pé direito, joelhos dobrados.
-  2. **dentro** (0,08 s) — bola (0,33; -0,02) → (0,35; -0,16). Toque: pé direito, dentro em 0,08 s. Corpo no fim: 1,80 m/s, rumo -11°, tronco -9°. A parte de dentro do pé direito leva a bola para a esquerda; ombros e bacia vendem a esquerda.
-  3. **fora** (0,08 s) — bola (0,35; -0,16) → (0,36; 0,14). Toque: pé direito, fora em 0,16 s. Corpo no fim: 2,50 m/s, rumo 34°, tronco 23°. O pé contorna a bola por cima e a parte de fora a traz para a direita; o pé esquerdo empurra o chão.
-  4. **saida** (0,14 s) — bola (0,36; 0,14) → (0,26; 0,33). Sem toque. Corpo no fim: 5,50 m/s, rumo 52°, tronco 52°. Arrancada para a direita, tronco baixo.
+  2. **dentro** (0,08 s) — bola (0,33; -0,02) → (0,35; -0,21). Toque: pé direito, dentro em 0,08 s. Corpo no fim: 1,80 m/s, rumo -11°, tronco -9°. A parte de dentro do pé direito leva a bola para a esquerda; ombros e bacia vendem a esquerda.
+  3. **fora** (0,08 s) — bola (0,35; -0,21) → (0,36; 0,17). Toque: pé direito, fora em 0,16 s. Corpo no fim: 2,50 m/s, rumo 34°, tronco 23°. O pé contorna a bola por cima e a parte de fora a traz para a direita; o pé esquerdo empurra o chão.
+  4. **saida** (0,14 s) — bola (0,36; 0,17) → (0,26; 0,33). Sem toque. Corpo no fim: 5,50 m/s, rumo 52°, tronco 52°. Arrancada para a direita, tronco baixo.
 - **Bote:** protegido 0,16–0,26 s; vulnerável 0,00–0,08 s, 0,28–0,38 s.
 - **Engana:** lado para a esquerda, pico em 0,14 s (janela 0,08–0,22 s), força 0,80.
 - **Se errar:** O toque de fora não pega: a bola fica do lado do primeiro toque.
@@ -471,9 +471,9 @@ da fase: velocidade, rumo do movimento e giro do tronco em relação à entrada.
 - **Comando:** controle: LB + analógico direito para trás · teclado: P + U + trás
 - **Entrada:** 0,00–3,50 m/s (escrito para 1,50) · **saída:** para trás, ~4,50 m/s · **duração:** 1,46 s
 - **Fases** (bola em metros, à frente; ao lado, + = direita; versão do pé direito):
-  1. **levanta** (0,16 s) — bola (0,35; 0,00) → (0,30; 0,05; 0,40 m de altura). Toque: pé direito, bico em 0,08 s. Corpo no fim: 1,00 m/s, rumo 0°, tronco 0°. O bico do pé direito entra por baixo da bola e a levanta enquanto o pé esquerdo dá um pulinho; braços abrem, costas contra o marcador.
-  2. **toca** (0,08 s) — bola (0,30; 0,05; 0,40 m de altura) → (0,15; 0,05; 0,85 m de altura). Toque: pé direito, peito em 0,16 s. Corpo no fim: 1,00 m/s, rumo 0°, tronco 17°. Sem deixar cair, o peito do pé direito sobe e joga a bola para trás por cima da cabeça; tronco inclina à frente para abrir o arco.
-  3. **voo** (1,10 s, bola fora do pé, no ar) — bola (0,15; 0,05; 0,85 m de altura) → (-0,45; 0,00). Sem toque. Corpo no fim: 4,50 m/s, rumo 180°, tronco 180°. Gira para a direita por fora do marcador e corre para onde a bola vai cair.
+  1. **levanta** (0,16 s) — bola (0,35; 0,00) → (0,34; 0,06) → (0,30; 0,20; 0,40 m de altura). Toque: pé direito, bico em 0,08 s. Corpo no fim: 1,00 m/s, rumo 0°, tronco 0°. O bico do pé direito entra por baixo da bola e a levanta enquanto o pé esquerdo dá um pulinho; braços abrem, costas contra o marcador.
+  2. **toca** (0,08 s) — bola (0,30; 0,20; 0,40 m de altura) → (0,20; 0,28; 0,85 m de altura). Toque: pé direito, peito em 0,16 s. Corpo no fim: 1,00 m/s, rumo 0°, tronco 17°. Sem deixar cair, o peito do pé direito sobe e joga a bola para trás por cima da cabeça; tronco inclina à frente para abrir o arco.
+  3. **voo** (1,10 s, bola fora do pé, no ar) — bola (0,20; 0,28; 0,85 m de altura) → (-0,45; 0,00). Sem toque. Corpo no fim: 4,50 m/s, rumo 180°, tronco 180°. Gira para a direita por fora do marcador e corre para onde a bola vai cair.
   4. **domina** (0,12 s) — bola (-0,45; 0,00) → (-0,40; 0,00). Toque: pé direito, peito em 1,34 s. Corpo no fim: 4,50 m/s, rumo 180°, tronco 180°. Amortece e segue.
 - **Bote:** protegido 0,24–0,90 s; vulnerável 0,00–0,16 s, 1,20–1,46 s. Ganha de quem já se jogou no bote. A bola fica solta por um tempo (qualquer um pode chegar nela).
 - **Engana:** altura, pico em 0,22 s (janela 0,14–0,32 s), força 0,80.
@@ -485,18 +485,18 @@ da fase: velocidade, rumo do movimento e giro do tronco em relação à entrada.
 
 - **Serve para:** Prender a bola entre os pés, rolá-la pela panturrilha e jogá-la com o calcanhar por cima da própria cabeça e do marcador. **Contra:** Marcador de frente a 1,5–3,5 m, vindo ou esperando; atacante em corrida moderada.
 - **Comando:** controle: LB + dois empurrões para a frente · teclado: P + U + frente, duas vezes · começa igual a `chapeu` e decide até 0,20 s
-- **Entrada:** 3,00–8,00 m/s (escrito para 5,00) · **saída:** reto à frente, ~6,00 m/s · **duração:** 1,79 s
+- **Entrada:** 3,00–8,00 m/s (escrito para 5,00) · **saída:** reto à frente, ~4,00 m/s · **duração:** 1,93 s
 - **Fases** (bola em metros, à frente; ao lado, + = direita; versão do pé direito):
   1. **puxa** (0,20 s) — bola (0,35; 0,00) → (0,22; 0,06). Toque: pé direito, sola (contato de 0,12 s) em 0,06 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. Igual ao chapéu: a sola direita puxa a bola para trás.
-  2. **prende** (0,16 s) — bola (0,22; 0,06) → (-0,02; -0,06). Toque: pé direito, sola (contato de 0,14 s) em 0,20 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. A sola continua e deixa a bola entre os pés, encostada no calcanhar do pé esquerdo, que está à frente; joelhos dobrados.
-  3. **sobe** (0,10 s) — bola (-0,02; -0,06) → (-0,10; -0,08; 0,35 m de altura). Toque: pé direito, peito em 0,36 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. O peito do pé direito rola a bola subindo pela parte de trás da perna esquerda; braços abertos.
-  4. **calcanhar** (0,06 s) — bola (-0,10; -0,08; 0,35 m de altura) → (0,00; -0,06; 0,75 m de altura). Toque: pé esquerdo, calcanhar em 0,46 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. O calcanhar esquerdo chuta para cima e para trás num pulinho, a bola sobe pelas costas; tronco inclina à frente.
-  5. **voo** (1,15 s, bola fora do pé, no ar) — bola (0,00; -0,06; 0,75 m de altura) → (0,55; 0,00). Sem toque. Corpo no fim: 6,00 m/s, rumo 0°, tronco 0°. Corre por um lado do marcador olhando a bola que passa por cima.
-  6. **domina** (0,12 s) — bola (0,55; 0,00) → (0,40; 0,00). Toque: pé direito, peito em 1,67 s. Corpo no fim: 6,00 m/s, rumo 0°, tronco 0°. Amortece e segue.
-- **Bote:** protegido 0,52–1,30 s; vulnerável 0,00–0,36 s, 1,55–1,79 s. Ganha de quem já se jogou no bote. A bola fica solta por um tempo (qualquer um pode chegar nela).
-- **Engana:** altura, pico em 0,52 s (janela 0,42–0,64 s), força 0,80.
+  2. **prende** (0,16 s) — bola (0,22; 0,06) → (-0,14; -0,06). Toque: pé direito, sola (contato de 0,14 s) em 0,20 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. A sola continua e deixa a bola entre os pés, encostada no calcanhar do pé esquerdo, que está à frente; joelhos dobrados.
+  3. **sobe** (0,12 s) — bola (-0,14; -0,06) → (-0,36; -0,08; 0,36 m de altura). Toque: pé direito, peito em 0,36 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. O peito do pé direito rola a bola subindo pela parte de trás da perna esquerda; braços abertos.
+  4. **calcanhar** (0,06 s) — bola (-0,36; -0,08; 0,36 m de altura) → (-0,29; -0,07; 0,72 m de altura). Toque: pé esquerdo, calcanhar em 0,48 s. Corpo no fim: 2,00 m/s, rumo 0°, tronco 0°. O calcanhar esquerdo chuta para cima e para trás num pulinho, a bola sobe pelas costas; tronco inclina à frente.
+  5. **voo** (1,27 s, bola fora do pé, no ar) — bola (-0,29; -0,07; 0,72 m de altura) → (0,50; 0,00). Sem toque. Corpo no fim: 4,00 m/s, rumo 0°, tronco 0°. Corre por um lado do marcador olhando a bola que passa por cima.
+  6. **domina** (0,12 s) — bola (0,50; 0,00) → (0,40; 0,00). Toque: pé direito, peito em 1,81 s. Corpo no fim: 4,00 m/s, rumo 0°, tronco 0°. Amortece e segue.
+- **Bote:** protegido 0,54–1,40 s; vulnerável 0,00–0,36 s, 1,69–1,93 s. Ganha de quem já se jogou no bote. A bola fica solta por um tempo (qualquer um pode chegar nela).
+- **Engana:** altura, pico em 0,54 s (janela 0,44–0,66 s), força 0,80.
 - **Se errar:** O calcanhar pega mal: a bola cai nas costas do próprio jogador.
-- **Emenda em:** Corte (1,69–1,89 s).
+- **Emenda em:** Corte (1,83–2,03 s).
 - **Reserva** (quem tem 2+ estrelas a menos): Chapéu.
 
 ### Movimentos de base

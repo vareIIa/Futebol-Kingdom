@@ -2,14 +2,16 @@
 
 ## Onde estamos
 
-Jogo de futebol original em three.js, 11 contra 11, sem etapa de build.
+Jogo de futebol original em three.js, 11 contra 11, sem etapa de build: menus próprios, criação de personagem, carreira de jogador e de técnico, partida rápida.
 
-- **Simulação** (`src/sim/`): 60 passos por segundo, independente do desenho. Condução por toques do pé, arrasto da bola nas viradas, três dribles, passe/lançamento/profundidade/chute com preparação, faltas, pênalti, impedimento, fôlego, goleiro com mergulho.
-- **Desenho** (`src/render/`): bonecos articulados animados por código, com pernas levadas até a bola.
-- **Entrada** (`src/core/input.js`): teclado e controles (Xbox, PlayStation, Switch, genéricos), dribles no analógico direito.
-- **Ferramentas** (`tools/`): `filmstrip.html` desenha qualquer lance quadro a quadro; `validate.html` roda partidas inteiras e acusa saltos da bola, excesso de gols, passe impreciso e perda de bola.
+- **Simulação** (`src/sim/`): 60 passos por segundo, independente do desenho. Condução por toques do pé, 25 dribles por estrelas, passe, lançamento, profundidade e chute com preparação, faltas, cartões, pênalti, impedimento, fôlego, lesão, banco e trocas, goleiro com mergulho, soco e abafa, IA por função.
+- **Desenho** (`src/render/`): corpo em malha contínua animado por código, com pés e mãos levados até a bola; rosto, cabelo e uniforme por jogador; vitrine 3D para os menus.
+- **Carreira** (`src/career/`, guia em `docs/carreira.md`): motor puro, sem tela, que anda de parada em parada e se salva sozinho.
+- **Telas** (`src/ui/`, formatos em `docs/contrato.md`): tudo com teclado, controle e mouse.
+- **Entrada e som** (`src/core/input.js`, `src/audio/`): teclado e controles (Xbox, PlayStation, Switch, genéricos); som e trilha sintetizados, sem arquivos.
+- **Ferramentas** (`tools/`): `filmstrip.html` e `conducao.html` desenham e medem lances quadro a quadro; `validate.html` roda partidas inteiras; `carreira.html` confere o motor da carreira; `carreira-telas.html` percorre as telas dela.
 
-Números de referência na última validação (12 partidas de IA contra IA): 3,75 gols por partida, 92% dos passes recebidos pelo alvo, nenhum salto de bola acima de 0,36 m, nenhuma perda de bola por movimento próprio.
+Os números da última conferência estão na entrada mais nova da Fase 5.
 
 ## O teto do que temos
 
@@ -192,9 +194,93 @@ Próximo da fila da auditoria: bola parada sai da marca antes da cobrança, pass
 
 Tudo acima está no jogo e na cópia `estavel/`. Validação com tudo junto (12 partidas de IA contra IA): 2,3 gols por partida, 12 finalizações, 88% dos passes recebidos pelo alvo, nenhuma perda de bola sozinho, sem erro numérico. Indo de frente para um marcador, o jogador passa em 27% das vezes sem drible, 65% com pedalada e 72% com corte. A diferença entre níveis é grande: um jogador automático que pressiona sem parar fez 9 a 0 em 11 minutos no fácil e 1 a 2 no difícil.
 
+## Fase 4 — corpo, uniforme e jogo completo
+
+### Entregue em 9 de dezembro
+
+- **Corpo e uniforme** (`src/render/anim/body/`): cada jogador é uma malha contínua presa ao esqueleto que já existia, com rosto, cabelo e tons de pele variados e tipo físico pela altura e força. Camisa com mangas, gola, número, escudo inventado e padrão por time (`pattern`, `p2`, `trim`, `num`, `crest` em `src/data/teams.js`), calção, meião, chuteira com travas, luvas no goleiro, tecido com balanço. Mais leve que antes: 358 para 72 chamadas de desenho.
+- **Passe e mira** (`kicks.js`, `match.js`, `input.js`): força pela duração do botão, mira livre (LT ou sem ninguém na direção), passe forte rasteiro (RB), cruzamento alto, rasteiro e no primeiro pau, cruzamento caindo a 0,3–0,4 m do alvo.
+- **Bola parada** (`restarts.js`): a bola não sai da marca, cobrador especialista, falta, pênalti e escanteio com mira e força, lateral com as mãos (tipo `throw`), acréscimos no relógio.
+- **IA** (`ai.js`): escolhe entre os 25 dribles pelas estrelas, situação e nível; defensor que lê bem espera a finta; companheiros do jogador dão bote na hora boa; não ataca mais goleiro com a bola na mão.
+- **Goleiro** (`keeper.js`): soca cruzamento disputado, abafa no um contra um, defende com o corpo (nos cenários de teste; em partida ainda são raros).
+- **Níveis** (`DIFFICULTY` em `config.js`, chaves `hu*`): a ajuda no bote do jogador cai com o nível, errar o bote custa mais e o goleiro adversário reage melhor. Jogador automático que pressiona sem parar, 16 partidas por nível: fácil 6,2 a 0,1; normal 2,3 a 0,6; difícil 1,8 a 0,9 (8 vitórias, 7 empates, 1 derrota).
+
+### Passada de animação sobre o corpo novo (9 de dezembro)
+
+- **Chute, passe, voleio, lateral** (`gestures/kick.js`, `volley.js`, `throwin.js`): contato pé–bola entre −0,2 e 0,9 cm, pé de apoio patinando 1 a 3 cm (era até 21), variantes de passe e cruzamento, perna armando com o botão segurado, gesto do arremesso lateral, espera das bolas paradas. Corrigido o erro numérico do chute que virava voleio.
+- **Dribles e defesa** (`gestures/skill.js`, `skillplans.js`, `defense.js`): entrada sem tranco, tronco e braços suaves, pedalada legível de frente, sola no rolinho, saída do cruyff e do drible da vaca sem salto grande, carrinho sem pernas cruzadas, gestos novos de defensor enganado e de queda com levantada.
+- **Goleiro, aéreo, corrida, comemoração** (`gestures/keeper.js`, `aerial.js`, `celebrate.js`, `offball.js`, `locomotion.js`, `reach.js`): espera viva, mãos indo à bola, soco, abafa, tiro de meta com a bola no chão; pé travado no apoio (deslize mediano 17 → 2 cm); cinco comemorações; jogador sem a bola pedindo, apontando e reagindo.
+- **Malha, tecido, rosto** (`body/`): colisão da camisa e do calção com a coxa, ombro em degraus, mãos com dedos, luvas cheias, rosto com olhos que seguem a bola, expressões, 13 penteados, barba, braçadeira, nome nas costas, sujeira de grama.
+- Partida inteira desenhada quadro a quadro (24 mil passos): sem erro e sem erro numérico, 1,1 ms por quadro.
+
+### Tempos da simulação, dribles e corrida (9 de dezembro, segunda rodada)
+
+- **Simulação** (`src/sim/celebration.js` novo, `kicks.js`, `keeper.js`, `skills.js`, `config.js`): lateral com preparo de 0,45 s; corrida de comemoração (quem marca corre para a lateral, companheiros vão até ele, quem sofreu anda cabisbaixo; fase do gol de 3,6 s); bola voando até as mãos do goleiro, levantada de 0,85 s, salto na bola alta; passe e chute com botão segurado com o pé a 0–2 cm da bola; voleio de lado; toques de base que caíam no instante 0 atrasados; bote em goleiro com a bola impossível. Validação: 3,25 e 2,58 gols por partida, 89–91% dos passes, determinismo igual à referência nova. Níveis (16 partidas): fácil 6,1 a 0; normal 1,8 a 0,7; difícil 1,6 a 0,7.
+- **Dribles** (`skill.js`, `skillplans.js`): 17 dos 25 leem bem por imagem; chuteira fora da bola e pernas sem cruzar em roleta, meia-volta, tesoura, corte para trás, cruyff, garrincha e rolinho com pedalada.
+- **Corrida** (`locomotion.js`): passada de costas própria, pé pivotando no giro, passo de reposicionamento; deslize por apoio de 6–20 cm para 1–2 cm em costas, giro, cerco e finta; salto do pé depois do corte corrigido.
+- **Rosto e cabelo** (`body/`): olho sem faixa branca, linha do cabelo irregular, polegar na malha leve, sombra de contato por pé.
+- Duas partidas inteiras com a animação atualizada a cada dois passos: sem erro e sem erro numérico.
+
+### Dribles que sobraram e pernas na corrida com a bola (9 de dezembro, terceira rodada)
+
+- **Corrida com a bola** (`contact.js` com `ballGuard` e `legsApart`, `locomotion.js`, `view.js`): nos sete movimentos de base a chuteira não entra mais na bola (de −9 a −13 cm para +0,3 a +0,8), toque a menos de 1 cm, pé deslizando no máximo 2 cm, pernas sem se encostar, joelho sem salto. A bola não é mexida.
+- **Dribles** (`skill.js`, `skillplans.js`): lambreta (pé escorregando 21,6 → 1,2 cm; calcanhar 4,8 → 0,4), chapéu de costas (7,7 → 0,9), chapéu (3 → 1), elástico invertido (6,3 → 0,7), rolinho com pedalada (2,9 → 0,8); elástico e cruyff com gesto maior.
+- Conferido: lote dos 32 movimentos sem erro numérico, partida de 42 mil passos sem erro, determinismo igual à referência, atualização dos 22 jogadores em 0,6 ms.
+
+### Saída dos dribles e toques (9 de dezembro, quarta rodada)
+
+- **Proteção da bola na saída e recepção dos 25 dribles** (`contact.js`, `ballGuard` com peso por perna): chuteira fora da bola em todos (o pior era drible da vaca −10,9; agora o pior é roleta e troca de pé −0,8).
+- **Toques** (`skill.js` `solveFace`, `skillplans.js`): todos a menos de 1 cm (letra −2,9 → 0,1; pedalada dupla −1,9 → 0,2; sola do chapéu 1,7 → 0; caneta −1,2 → 0).
+- **Corpo**: chapéu, chapéu de costas, drible da vaca e elástico invertido com tronco acompanhando o gesto.
+- Conferido: lote dos 32 movimentos (pé desliza no máximo 2 cm, exceto troca de pé 2,9), partida de 37 mil passos sem erro, determinismo igual à referência, 0,63 ms para os 22 jogadores.
+
+### Bola sem teletransporte, IA por função e condução (10 de dezembro)
+
+Pedido do usuário: condução dura, bola teletransportando em passes e interceptações, IA sem bola fraca, comandos LB (corrida) e RB (vem buscar).
+
+- **Bola** (`carry.js`, `kicks.js`, `defense.js`, `keeper.js`, `anim/ball.js`, `main.js`): posse, domínio, toque e bote só com a bola a até 0,7 m (`PLAYER.footReach`); fora disso a bola segue pela física, o bote vira desvio e a posse cai se o dono fica a mais de 2 m. A bola desenhada fica a no máximo 2 cm da simulada (antes era puxada até 2,4 m). Goleiro: bola na altura real das mãos no mergulho; chutão com a bola caindo. Contador `posse.donoLonge` no validate.
+- **Pé e mãos vão à bola** (`kick.js`, `contact.js`, `keeper.js`, `throwin.js`, `reach.js`): contato do chute no instante da simulação (o pé chutava o ar 45–100 cm atrás; agora ~1 cm); mãos do goleiro e do lateral travadas na bola.
+- **IA por função** (`squad.js` `functionsOf`, `tactics.js` reescrito, `ai.js`): GK, CB, FB, WB, DM, CM, AM, WM, W, ST com papel próprio com e sem a posse; busca de espaço livre; largura do ataque 40 → 49 m; viradas em conjunto 7 → 4 por minuto; a IA gira para o gol antes de chutar (chutava de costas).
+- **Comandos** (`input.js`, `ai.js`, `indicators.js`, `hud.js`): toque em LB/P = companheiro dispara em profundidade (seta laranja); toque em RB/O = companheiro vem buscar (anel verde). Segurados com o chute continuam cavadinha e colocado. Ferramenta `tools/posicao.html`.
+- **Condução e sem bola** (`locomotion.js`, `contact.js`, `view.js`, `dribble.js`, `offball.js`, `rig.js`): picos de um quadro em joelho, ombro e quadril pela metade; toque novo sem estalo; cabeça olha a bola no toque e levanta entre toques; sem bola: ombros virados para a bola, esperas novas, braço pedindo/apontando com `callShort`/`runCue`.
+- **Números**: IA×IA 2,58 e 3,50 gols por partida, passes 91%; níveis (12 partidas): fácil 5,25–0,33, normal 2,42–0,83, difícil 1,75–1,17; determinismo igual à referência nova; 75 mil passos de demo com 1 marcação de 6 cm num chute; 0,64 ms para os 22.
+
+## Fase 5 — menus, carreira e personagem
+
+### Menus, carreira, criação de personagem e animação (22 de dezembro)
+
+Pedido do usuário: acabamento de jogo grande, menus bem feitos, modo carreira, criação de personagem e as animações que sobraram.
+
+- **Menus** (`src/ui/**`, `index.html`, `src/main.js`): cara própria, tirada do futebol de bairro (cartaz de rua, carteirinha, súmula), com as cores do clube em foco. Partida rápida, os 20 clubes, prancheta de escalação, pausa, intervalo, fim de jogo, opções e controles. Som de interface e trilha sintetizados (`src/audio/ui.js`, `music.js`).
+- **Rosto, vitrine e escudos** (`anim/body/{face,hair,head}.js`, `showcase.js`, `data/looks.js`, `data/crests.js`): 12 tons de pele, 29 cabelos, 12 barbas, 8 formatos de rosto com 12 controles; estúdio 3D atrás dos menus e foto 3×4 do personagem.
+- **Criação de personagem** (`src/ui/screens/craque/`, `data/craques.js`): 12 rostos prontos ou do zero, corpo, uniforme, posição, estilo, comemoração, nome com assinatura; até oito guardados, usáveis na partida rápida e na carreira.
+- **Carreira** (`src/career/`, `src/ui/screens/carreira/`): **jogador** (peneira, contrato, treino, confiança do técnico, propostas, seleção, aposentadoria) e **técnico** (elenco, tática, mercado, base, finanças, demissão e convites). Duas divisões, copa, jornal, prêmios, acontecimentos com escolha; seis vagas para salvar.
+- **Partida na carreira** (`src/app/session.js`, `sim/{bench,ledger,moods,offball,solo}.js`): elenco real, entrada em campo, banco, trocas, lesão, nota ao vivo, objetivos; jogar só com o personagem ou com o time, acompanhar em texto ou simular o resto.
+- **Força do time** (`sim/attributes.js`, `defense.js`): as notas de quem a IA controla pesam mais no resultado. O jogador que o usuário controla ficou de fora, e a dificuldade foi recalibrada para ficar perto do que era.
+- **Condução, passe, chute e dribles** (`sim/touch.js` novo, `carry.js`, `contact.js`, `locomotion.js`, `skill.js`): simulação e desenho usam o mesmo plano do próximo toque (pé, parte do pé e passo), então o pé chega na hora; passada ajustada, sola para frear e virar, gesto legível no passe.
+- **Sem bola, goleiro e reações** (`gestures/{react,feet,hands,menu}.js`, `aerial.js`, `keeper.js`, `celebrate.js`): reações a lance perdido, falta e gol, doze comemorações, poses de menu, pé que fica onde pisou no cabeceio, na reposição e ao levantar.
+- **Números**: 2,75 e 3,00 gols por partida de IA contra IA (sementes 2100 e 4200), 90 a 91% dos passes no alvo, nenhuma perda de bola sozinho, determinismo igual à referência nova; saída de bola certa nos 380 confrontos dos 20 clubes; motor da carreira com 301 mil conferências sem falha. Pé longe da bola no toque: de 25% para até 2% dos toques em partida; chute sai 50 a 58 ms depois de soltar o botão, passe curto 100 ms depois do aperto. Os 22 bonecos custam 0,55 a 0,64 ms por quadro; o quadro inteiro, 3,5 ms em 1080p (pior 7,2) e 5,6 ms em 4K (pior 8,8), na placa deste PC. Medido pelo agente da partida: com 12 pontos ou mais de vantagem o melhor time vence 58% e perde 8% (60 partidas); jogador simulado, fácil 5,6 a 0,25, normal 2,5 a 1,0, difícil 1,9 a 1,4.
+
+### Fila da próxima etapa
+
+- **Torcida e estádio**: a torcida ainda é feita de caixas e é o ponto mais fraco da imagem, visível de perto na entrada em campo.
+- **Dribles**: em quadros isolados a chuteira entra na bola (chapéu de costas, pior caso); em cerca de 3% dos apoios o pé sai do chão rente à grama nos dois últimos quadros; elástico invertido com um estalo de joelho.
+- **Pisada sem a bola**: sobram deslizes de 10 a 16 cm, raros, quase todos na corrida.
+- **Chute sobre chute**: quando um passe ou chute começa com a perna ainda no ar do anterior, ela dá um tranco (6 em 1.713 chutes).
+- **Goleiro**: no cruzamento de teste na pequena área ele soca sempre, nunca agarra.
+- **IA**: companheiros ainda se aglomeram perto do portador; cruzamento rasteiro, no primeiro pau e passe forte só existem para o jogador.
+
+### Pendências conhecidas
+
+- **Só o usuário julga**: som, trilha e a sensação do controle físico (testado só por comandos simulados).
+- **Fluidez em sessão longa**: medido o custo por quadro com a janela escondida, não uma hora de jogo na tela.
+- **Fácil**: a IA quase não finaliza contra quem pressiona.
+- **Dribles da IA**: a taxa de perda por drible e a finta de lado não foram reavaliadas nesta rodada.
+- **Goleiro personagem**: a criação não oferece goleiro na carreira de jogador.
+
 ## Decisão que depende de você
 
-Para os jogadores deixarem de ser bonecos é preciso trocar a arte: modelos 3D com esqueleto e animações capturadas. Há três caminhos, todos fora do que os agentes fazem sozinhos porque envolvem baixar ou comprar arquivos:
+(Atualizado em 9 de dezembro: o corpo novo foi feito em código, sem baixar arquivos; o texto abaixo vale se um dia quisermos ir além disso.) Para os jogadores deixarem de ser bonecos é preciso trocar a arte: modelos 3D com esqueleto e animações capturadas. Há três caminhos, todos fora do que os agentes fazem sozinhos porque envolvem baixar ou comprar arquivos:
 
 - **Pacotes gratuitos de uso livre** (personagem e animações genéricas de corrida): rápido, mas sem animações de futebol.
 - **Pacote pago de animações de futebol capturadas**: o melhor resultado por custo.

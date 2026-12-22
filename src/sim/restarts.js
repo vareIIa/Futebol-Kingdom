@@ -1,6 +1,11 @@
 // Regras e bola parada: saída de bola, reinícios (lateral, escanteio, tiro de
 // meta, falta, pênalti), faltas, impedimento e bola fora/gol/trave. Métodos da partida.
-import { PITCH, BALL, MATCH } from '../config.js';
+//
+// Bola parada (spState): da saída de bola à cobrança, a bola fica na marca (no
+// lateral, nas mãos de quem cobra, sobre a cabeça) e quem cobra não sai do
+// lugar: o direcional só mira. A IA cobra sozinha se não decidir a tempo
+// (PLAYER.spAiWait). O tempo perdido em gols, faltas e bola fora vira acréscimo.
+import { PITCH, BALL, MATCH, PLAYER, BENCH, SOLO } from '../config.js';
 import { clamp, distPointSeg } from './util.js';
 import { attackDir } from './sides.js';
 
@@ -32,12 +37,16 @@ export const restartMethods = {
     for (const p of this.players) {
       const dir = attackDir(p.team);
       const kicking = p.team === team;
-      let rx = Math.min(p.homeX * HL * 0.9, kicking ? -1.5 : -10);
+      // Quem espera fica fora do círculo. Os adiantados se espremem entre 14 e 10 m
+      // sem perder a ordem: com um teto só, o centroavante e o meia atrás dele
+      // (4-3-3, 4-2-3-1, 4-5-1) começavam no mesmo ponto.
+      const hx = p.homeX * HL * 0.9;
+      let rx = kicking ? Math.min(hx, -1.5) : hx <= -14 ? hx : -10 - 4 * (HL * 0.2 - hx) / (HL * 0.2 + 14);
       let rz = p.homeZ * HW * 0.85;
       // Saída: o camisa 9 toca (sem ele, o 10); o outro fica ao lado.
-      const take = kicking && !p.sentOff && !taker && (p.slot === 9 || (p.slot === 10 && this.players[p.team * 11 + 9].sentOff));
+      const take = kicking && !this.absent(p) && !taker && (p.seat === 9 || (p.seat === 10 && !this.players.some((q) => q.team === team && q.seat === 9 && !this.absent(q))));
       if (take) { rx = -0.45; rz = 0; taker = p; }
-      else if (kicking && !p.sentOff && !helper && p.slot === 10) { rx = -1.2; rz = 5; helper = p; }
+      else if (kicking && !this.absent(p) && !helper && p.seat === 10) { rx = -1.2; rz = 5; helper = p; }
       p.resetState();
       p.x = rx * dir; p.z = rz * dir;
       p.facing = dir === 1 ? 0 : Math.PI;
@@ -45,12 +54,162 @@ export const restartMethods = {
     }
     if (!taker) { taker = this.nearestOutfield(team, 0, 0, null) || this.keeper(team); taker.x = -0.45 * attackDir(team); taker.z = 0; taker.savePrev(); }
     this.benchSentOff();
-    this.controlled = null;
+    this.controlled = this.soloPlayer(); // sem lock, null: setOwner escolhe
     this.setOwner(taker);
-    if (!this.demo && !this.controlled) this.controlled = this.nearestOutfield(0, this.ball.x, this.ball.z, null);
+    this.beginSetPiece(taker, 'kickoff');
+    if (!this.demo && !this.lock && !this.controlled) this.controlled = this.nearestOutfield(0, this.ball.x, this.ball.z, null);
     this.attachBall(1);
     this.ball.savePrev();
     this.phase = 'kickoff'; this.phaseT = 1.0;
+    this.benchDue = true;
+  },
+
+  // Bola parada começa: sem primeiro toque direcionado (a bola não sai da marca
+  // pelo direcional), quem cobra fica no lugar até a bola sair.
+  beginSetPiece(taker, kind) {
+    this.firstTouch = false; this.touchIn = null; this.forceTouch = false;
+    this.deadBall = kind;
+    const human = !this.demo && this.controlled === taker;
+    this.deadBallT = human ? PLAYER.spHumanWait : (PLAYER.spAiWait[kind] ?? 1.5) + 2.5;
+    this.spState = { kind, taker, px: taker.x, pz: taker.z, t: 0 };
+    for (const p of this.players) p.setPiece = '';
+    taker.setPiece = kind;
+  },
+
+  // Antes da cobrança a bola é de quem cobra. A falta é marcada no meio de um
+  // passo e o resto dele (desarme, domínio) podia dar a bola a outro: devolve.
+  repairSetPiece() {
+    const s = this.spState;
+    if (!s || s.taker.sentOff) return;
+    if (this.owner === s.taker && this.deadBall === s.kind) return;
+    for (const p of this.players) if (p.kick) p.kick = null;
+    this.owner = s.taker; this.lastTouch = s.taker; this.passTarget = null; this.crossAim = null;
+    this.firstTouch = false; this.forceTouch = false; this.touchIn = null;
+    this.deadBall = s.kind;
+    s.taker.setPiece = s.kind;
+    this.takeControl(s.taker);
+  },
+
+  endSetPiece() {
+    if (this.spState) this.spState.taker.setPiece = '';
+    this.spState = null;
+  },
+
+  // Bola parada travada: quem cobra está com ela, ainda sem cobrar (o goleiro
+  // no tiro de meta segura a bola do jeito dele, em keeper.js).
+  setPieceLock(p) {
+    const s = this.spState;
+    return !!s && s.taker === p && this.owner === p && !!this.deadBall && p.role !== 'GK';
+  },
+
+  // A cada passo de jogo: encerra se a bola mudou de dono e, para a IA, cobra
+  // sozinha passado o tempo de espera.
+  updateSetPiece(dt) {
+    const s = this.spState;
+    if (!s) return;
+    // A bola saiu de quem cobra (por um caminho que não passa por kick(), como a
+    // reposição do goleiro): a bola parada acabou para todos, não só para ele.
+    if (!this.deadBall || this.owner !== s.taker || s.taker.sentOff) { this.deadBall = null; this.deadBallT = 0; this.endSetPiece(); return; }
+    s.t += dt;
+    const human = !this.demo && this.controlled === s.taker;
+    if (s.taker.kick || s.taker.role === 'GK') return;
+    if (human && !(this.lock && s.t > SOLO.takeWait)) return; // só ele e largou o controle: cobra sozinho
+    if (s.t >= (PLAYER.spAiWait[s.kind] ?? 1.5)) this.autoSetPiece(s.taker, s.kind);
+  },
+
+  // Quem cobra não anda (o direcional e a IA só viram o corpo).
+  holdSetPieceTaker() {
+    const s = this.spState;
+    if (!s) return;
+    const p = s.taker;
+    // Tiro de meta: o goleiro também não sai do lugar (a bola vai com ele, attachBall).
+    if (!this.setPieceLock(p) && !(s.kind === 'goalkick' && this.owner === p && this.deadBall === 'goalkick')) return;
+    p.x = s.px; p.z = s.pz; p.vx = 0; p.vz = 0; p.tvx = 0; p.tvz = 0;
+  },
+
+  // Cobrança da IA quando ela não decidiu: lateral para o mais livre, escanteio
+  // na área, saída e falta para o companheiro mais bem colocado.
+  autoSetPiece(p, kind) {
+    const dir = attackDir(p.team);
+    if (kind === 'penalty') { this.shoot(p, 0.6 + this.rng() * 0.2, this.rng() < 0.5 ? -1 : 1); return; }
+    if (kind === 'corner') {
+      const t = this.boxTarget(p, 0, 0, this.rng());
+      if (t) this.crossTo(p, t);
+      else this.crossToPoint(p, dir * (HL - 9), (this.rng() - 0.5) * 6, 'high');
+      return;
+    }
+    if (kind === 'throwin') {
+      const m = this.throwTarget(p);
+      if (m) this.throwTo(p, m);
+      else this.throwToPoint(p, p.x + dir * 14, p.z - Math.sign(p.z) * 4);
+      return;
+    }
+    const m = this.openMate(p, kind === 'kickoff' ? 25 : 38);
+    if (m) this.passTo(p, m);
+    else this.pass(p, kind === 'kickoff' ? 0 : dir, kind === 'kickoff' ? 1 : 0);
+  },
+
+  // Companheiro livre por perto, em condição de jogo, de preferência à frente.
+  openMate(p, maxD) {
+    const dir = attackDir(p.team), line = this.offLine ? this.offLine[p.team] : 0;
+    let best = null, bs = -Infinity;
+    for (const m of this.players) {
+      if (m.team !== p.team || m === p || m.role === 'GK' || m.sentOff) continue;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < 5 || d > maxD || m.x * dir > line + 0.3) continue;
+      let open = 8, lane = Infinity;
+      for (const q of this.players) {
+        if (q.team === p.team || q.sentOff) continue;
+        open = Math.min(open, Math.hypot(q.x - m.x, q.z - m.z));
+        lane = Math.min(lane, distPointSeg(q.x, q.z, p.x, p.z, m.x, m.z));
+      }
+      const s = open * 0.5 + (m.x - p.x) * dir * 0.05 - d * 0.03 - (lane < 1.5 ? 3 : 0);
+      if (s > bs) { bs = s; best = m; }
+    }
+    return best;
+  },
+
+  // Alvo do lateral: no alcance do arremesso, livre, de preferência à frente.
+  throwTarget(p) {
+    const dir = attackDir(p.team), R = this.throwRange(p) * 0.9;
+    let best = null, bs = -Infinity;
+    for (const m of this.players) {
+      if (m.team !== p.team || m === p || m.role === 'GK' || m.sentOff) continue;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < PLAYER.spThrowMin || d > R) continue;
+      let open = 8;
+      for (const q of this.players) if (q.team !== p.team && !q.sentOff) open = Math.min(open, Math.hypot(q.x - m.x, q.z - m.z));
+      const s = open * 0.6 + (m.x - p.x) * dir * 0.04 - Math.abs(d - 12) * 0.05 + this.rng() * 0.6;
+      if (s > bs) { bs = s; best = m; }
+    }
+    return best;
+  },
+
+  // O melhor em campo para a cobrança: cruzamento no escanteio, chute e passe
+  // na falta perto do gol, chute e sangue frio no pênalti.
+  specialist(team, kind) {
+    let best = null, bs = -Infinity;
+    for (const q of this.players) {
+      if (q.team !== team || q.role === 'GK' || this.absent(q)) continue;
+      let s = kind === 'corner' ? this.attr(q, 'passing') + 0.4 * this.attr(q, 'vision')
+        : kind === 'penalty' ? this.attr(q, 'shooting') + 0.5 * this.attr(q, 'composure')
+          : this.attr(q, 'shooting') + 0.6 * this.attr(q, 'passing');
+      if (this.lock && q === this.controlled) s += SOLO.taker;
+      if (s > bs) { bs = s; best = q; }
+    }
+    return best;
+  },
+
+  // Tempo perdido (segundos do relógio do jogo), que vira acréscimo no fim do tempo.
+  addLost(sec) { this.lost = (this.lost || 0) + sec; },
+
+  // Fim do tempo chegando: anuncia o acréscimo em minutos inteiros.
+  announceAdded() {
+    const h = this.half - 1;
+    const base = (MATCH.spLostBase && MATCH.spLostBase[h]) || 0;
+    const min = clamp(Math.ceil(((this.lost || 0) + base) / 60), h === 1 ? 1 : 0, MATCH.spLostMax || 8);
+    this.added[h] = min; this.addedShown = true;
+    this.events.push({ type: 'stoppage', half: this.half, minutes: min });
   },
 
   // kind: 'throwin' | 'corner' | 'goalkick' | 'freekick' | 'penalty'
@@ -59,6 +218,12 @@ export const restartMethods = {
     const dir = attackDir(team);
     b.place(x, z);
     this.advantage = null;
+    this.addLost({ throwin: MATCH.spLostThrowin, corner: MATCH.spLostCorner, goalkick: MATCH.spLostGoalkick,
+      freekick: MATCH.spLostFoul, penalty: MATCH.spLostPenalty }[kind] || 0);
+    // Batedor: escanteio, pênalti e falta perto do gol são do especialista (não
+    // de quem estiver mais perto, que podia ser um zagueiro).
+    const dGoal = Math.hypot(dir * HL - x, z);
+    if (kind === 'corner' || kind === 'penalty' || (kind === 'freekick' && dGoal < 36 && x * dir > 0)) taker = this.specialist(team, kind) || taker;
     if (!taker || taker.sentOff) taker = this.nearestOutfield(team, x, z, null);
     const d = Math.hypot(x, z) || 1;
     taker.resetState();
@@ -96,10 +261,12 @@ export const restartMethods = {
     else if (kind === 'corner') this.setCorner(team, x, z, taker);
     this.benchSentOff();
     this.setOwner(taker);
+    // Sem toque direcionado: em bola parada o direcional mira (auditoria R1).
+    this.beginSetPiece(taker, kind);
     this.attachBall(1);
     this.buf = null;
-    this.deadBall = kind; this.deadBallT = kind === 'corner' || kind === 'freekick' ? 4 : 2.5;
     this.phase = 'restart'; this.phaseT = kind === 'penalty' ? 1.4 : 0.9;
+    this.benchDue = true;
   },
 
   // Falta. kind diz como foi ('behind' | 'block' | 'late' | 'slide' |
@@ -113,6 +280,7 @@ export const restartMethods = {
     const inBox = x * dir > HL - PITCH.boxDepth && Math.abs(z) < PITCH.boxHalfWidth;
     const card = this.cardFor(offender, victim, kind, inBox);
     this.events.push({ type: 'foul', team: offender.team, id: offender.id, victim: victim.id, kind, card: card || null });
+    if (this.real[team] && this.rng() < BENCH.hurtFoul) this.injure(victim);
     if (!inBox && this.owner === victim && x * dir > -12 && !this.advantage) {
       this.advantage = { team, x, z, t: MATCH.advantageTime, victim: victim.id };
       this.events.push({ type: 'advantage', team, id: victim.id });
@@ -125,7 +293,8 @@ export const restartMethods = {
 
   callFoul(team, x, z, victim = null) {
     const dir = attackDir(team);
-    const taker = victim && victim.role !== 'GK' && !victim.sentOff ? victim : null;
+    // Quem sofreu fica no chão um instante (moods.js); cobra o companheiro mais perto.
+    const taker = victim ? this.nearestOutfield(team, x, z, victim) : null;
     if (x * dir > HL - PITCH.boxDepth && Math.abs(z) < PITCH.boxHalfWidth) {
       this.restart(team, dir * (HL - PITCH.penaltySpot), 0, 'penalty', taker);
       this.events.push({ type: 'out', kind: 'penalty', team });
@@ -174,10 +343,14 @@ export const restartMethods = {
     let second = false;
     if (color === 'yellow' && ++p.yellow >= 2) { color = 'red'; second = true; }
     this.cards.push({ team: p.team, id: p.id, color, second, time: this.time });
+    this.addLost(MATCH.spLostCard || 0);
     this.events.push({ type: 'card', color, second, team: p.team, id: p.id });
     if (color === 'red') {
       p.sentOff = true;
-      if (this.controlled === p) this.controlled = this.nearestOutfield(p.team, p.x, p.z, p);
+      if (this.controlled === p) {
+        if (this.lock) this.leaveLock('red');
+        else this.controlled = this.nearestOutfield(p.team, p.x, p.z, p);
+      }
       if (this.owner === p) this.owner = null;
       this.benchSentOff();
     }
@@ -227,7 +400,7 @@ export const restartMethods = {
   setCorner(team, x, z, taker) {
     const dir = attackDir(team), s = Math.sign(z) || 1;
     const spots = [[HL - 4.5, s * 2.5], [HL - 6.5, -s * 2.8], [HL - 10.5, s * 0.5], [HL - 14, -s * 5]];
-    const pri = (q) => (q.role === 'FW' ? 0 : q.role === 'DF' && (q.slot === 2 || q.slot === 3) ? 1 : q.role === 'MF' ? 2 : 3);
+    const pri = (q) => (q.role === 'FW' ? 0 : q.role === 'DF' && (q.seat === 2 || q.seat === 3) ? 1 : q.role === 'MF' ? 2 : 3);
     const att = this.players.filter((q) => q.team === team && q !== taker && q.role !== 'GK' && !q.sentOff)
       .sort((a, c) => pri(a) - pri(c) || a.id - c.id).slice(0, spots.length);
     const used = new Set();
@@ -265,11 +438,18 @@ export const restartMethods = {
   nearestOutfield(team, x, z, except) {
     let best = null, bd = Infinity;
     for (const p of this.players) {
-      if (p.team !== team || p.role === 'GK' || p === except || p.sentOff) continue;
+      if (p.team !== team || p.role === 'GK' || p === except || this.absent(p)) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = p; }
     }
     return best;
+  },
+
+  // Autor do gol: o último a tocar. Se foi um defensor (ou o goleiro) no caminho
+  // de uma finalização, o gol é de quem finalizou; contra, só sem chute antes.
+  goalBy(team) {
+    const lt = this.lastTouch, s = this.ledger.shot;
+    return lt && lt.team !== team && s && s.team === team && this.time - s.t < 3 ? s.p : lt;
   },
 
   checkBounds() {
@@ -279,11 +459,14 @@ export const restartMethods = {
       if (Math.abs(b.z) < GHW && b.y < GH) {
         const team = attackDir(0) === side ? 0 : 1; // quem ataca este gol
         this.score[team]++;
+        this.addLost(MATCH.spLostGoal || 0);
+        this.endSetPiece();
         this.owner = null; this.passTarget = null;
-        this.phase = 'goal'; this.phaseT = 2.8;
+        this.phase = 'goal'; this.phaseT = MATCH.goalPhase || 2.8;
         this.kickoffTeam = 1 - team;
         // how: último contato antes do gol ('foot' | 'header' | 'volley' | 'other').
-        const lt = this.lastTouch;
+        const lt = this.goalBy(team);
+        this.startCelebration(team, lt);
         this.events.push({ type: 'goal', team, scorer: lt ? lt.id : -1, how: this.lastHow || 'other', style: this.lastShot || null, own: !!lt && lt.team !== team });
         return;
       }
@@ -299,7 +482,7 @@ export const restartMethods = {
           this.events.push({ type: 'out', kind: 'goalkick', team: defTeam });
         }
       }
-    } else if (Math.abs(b.z) > HW + BALL.radius) {
+    } else if (Math.abs(b.z) > HW + BALL.radius && !(this.deadBall === 'throwin' && this.owner)) { // (no lateral, ela vai atrás da cabeça de quem cobra)
       const team = this.lastTouch ? 1 - this.lastTouch.team : 0;
       this.restart(team, clamp(b.x, -HL + 1, HL - 1), Math.sign(b.z) * (HW - 0.3), 'throwin');
       this.events.push({ type: 'out', kind: 'throwin', team });

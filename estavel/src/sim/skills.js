@@ -19,8 +19,8 @@
 // - Todo drible começa com a bola no ponto de condução (0,35 m à frente) e
 //   termina com ela a ~0,4 m do corpo no rumo de saída: assim emenda na
 //   condução (carryBall) sem salto.
-// - A simulação nunca põe a bola nesses pontos: usa velocidadeDaBola() para
-//   dirigir a bola só por velocidade, como a guia de carry.js.
+// - A simulação nunca põe a bola nesses pontos: em cada toque ela a manda, só por
+//   velocidade, para onde o próximo toque vai ser (carry.js, skillBate).
 
 export const G = 9.81;
 export const BOLA_CHAO = 0.11;
@@ -487,8 +487,9 @@ export const SKILLS = {
     vRef: 3, entrada: [0, 5], saida: { rumo: -0.6, vel: 5 },
     fases: [
       { nome: 'rola', dur: 0.16,
-        bola: [[0, 0.35, 0, 0.11], [0.2, 0.32, 0.06, 0.11], [1, 0.30, -0.22, 0.11]],
-        toques: [{ u: 0.2, pe: 'R', parte: 'sola', dur: 0.12 }],
+        // A sola pousa na bola depois de 0,07 s (antes: 0,03 s, sem tempo de o pé chegar).
+        bola: [[0, 0.35, 0, 0.11], [0.45, 0.32, 0.02, 0.11], [1, 0.30, -0.22, 0.11]],
+        toques: [{ u: 0.45, pe: 'R', parte: 'sola', dur: 0.08 }],
         corpo: { v: 2, rumo: -0.2, giro: 0 },
         pose: 'A sola direita pousa na bola e a rola da direita para a esquerda à frente do corpo; peso no pé esquerdo, que dá um pulinho para sair do caminho; braços abertos, tronco ereto sobre a bola.' },
       { nome: 'leva', dur: 0.10,
@@ -677,21 +678,21 @@ export const SKILLS = {
     serve: 'Em velocidade, tocar a bola por um lado do marcador e passar correndo pelo outro.',
     contra: 'Marcador de frente a 2–4,5 m, com espaço atrás dele; atacante embalado.',
     comando: { gesto: 'toque', dir: 'diagFrente', mod: 'LB' },
-    vRef: 6.5, entrada: [5, 8.3], saida: { rumo: 0.3, vel: 7.5 },
+    vRef: 6.5, entrada: [5, 8.3], saida: { rumo: 0.7, vel: 7.5 },
     fases: [
-      { nome: 'toque', dur: 0.10,
-        bola: [[0, 0.35, 0, 0.11], [1, 0.60, 0.18, 0.11]],
-        toques: [{ u: 0.3, pe: 'R', parte: 'fora' }],
-        corpo: { v: 6.5, rumo: -0.2, giro: -0.1 },
+      { nome: 'toque', dur: 0.14,
+        bola: [[0, 0.35, 0, 0.11], [0.65, 0.36, 0.05, 0.11], [1, 0.60, 0.18, 0.11]],
+        toques: [{ u: 0.65, pe: 'R', parte: 'fora' }],
+        corpo: { v: 6.5, rumo: -0.3, giro: -0.2 },
         pose: 'Toque com a parte de fora do pé direito na diagonal; o corpo já abre para o lado oposto; cabeça levanta para ver o espaço.' },
       { nome: 'contorna', dur: 0.80, livre: true,
-        bola: [[0, 0.60, 0.18, 0.11], [0.4, 1.40, 1.20, 0.11], [1, 0.38, 0.12, 0.11]],
-        corpo: { v: 7.5, rumo: 0.3, giro: 0.3 },
+        bola: [[0, 0.60, 0.18, 0.11], [0.4, 1.40, 1.20, 0.11], [1, 0.32, 0.23, 0.11]],
+        corpo: { v: 7.5, rumo: 0.7, giro: 0.65 },
         pose: 'Pique pelo outro lado do marcador, ombro à frente para não ser travado, e curva de volta para a bola.' },
     ],
-    protegido: [], vulneravel: [[0, 0.10]],
-    fintas: [{ tipo: 'velocidade', lado: 0, t: 0.10, janela: [0.04, 0.20], forca: 0.6 }], contraBote: false, soltaBola: true,
-    emendas: [{ para: 'corte', janela: [0.80, 1.00] }],
+    protegido: [], vulneravel: [[0, 0.14]],
+    fintas: [{ tipo: 'velocidade', lado: 0, t: 0.14, janela: [0.08, 0.24], forca: 0.6 }], contraBote: false, soltaBola: true,
+    emendas: [{ para: 'corte', janela: [0.84, 1.04] }],
     reserva: 'finta_corpo',
     ia: { quando: ['frente'], dist: [2, 4.5], vel: [5, 9], peso: 0.4 },
     erro: { bola: [2.0, 0.4], txt: 'O toque sai na direção do marcador ou forte demais: bola a 2 m, de ninguém.' },
@@ -705,8 +706,8 @@ export const SKILLS = {
     vRef: 3, entrada: [0, 5], saida: { rumo: 0.5, vel: 5.5 },
     fases: [
       { nome: 'rola', dur: 0.16,
-        bola: [[0, 0.35, 0, 0.11], [0.2, 0.32, 0.06, 0.11], [1, 0.30, -0.22, 0.11]],
-        toques: [{ u: 0.2, pe: 'R', parte: 'sola', dur: 0.12 }],
+        bola: [[0, 0.35, 0, 0.11], [0.45, 0.32, 0.02, 0.11], [1, 0.30, -0.22, 0.11]],
+        toques: [{ u: 0.45, pe: 'R', parte: 'sola', dur: 0.08 }],
         corpo: { v: 2, rumo: -0.2, giro: 0 },
         pose: 'Igual ao rolinho: sola direita rola a bola para a esquerda.' },
       { nome: 'pedala', dur: 0.20,
@@ -770,17 +771,17 @@ export const SKILLS = {
         corpo: { v: 2, rumo: 0, giro: 0 },
         pose: 'Bola à frente do pé direito, joelhos dobrados.' },
       { nome: 'dentro', dur: 0.08,
-        bola: [[0, 0.33, -0.02, 0.11], [1, 0.35, -0.16, 0.11]],
+        bola: [[0, 0.33, -0.02, 0.11], [1, 0.35, -0.21, 0.11]],
         toques: [{ u: 0, pe: 'R', parte: 'dentro' }],
         corpo: { v: 1.8, rumo: -0.2, giro: -0.15 },
         pose: 'A parte de dentro do pé direito leva a bola para a esquerda; ombros e bacia vendem a esquerda.' },
       { nome: 'fora', dur: 0.08,
-        bola: [[0, 0.35, -0.16, 0.11], [1, 0.36, 0.14, 0.11]],
+        bola: [[0, 0.35, -0.21, 0.11], [1, 0.36, 0.17, 0.11]],
         toques: [{ u: 0, pe: 'R', parte: 'fora' }],
         corpo: { v: 2.5, rumo: 0.6, giro: 0.4 },
         pose: 'O pé contorna a bola por cima e a parte de fora a traz para a direita; o pé esquerdo empurra o chão.' },
       { nome: 'saida', dur: 0.14,
-        bola: [[0, 0.36, 0.14, 0.11], [1, 0.26, 0.33, 0.11]],
+        bola: [[0, 0.36, 0.17, 0.11], [1, 0.26, 0.33, 0.11]],
         corpo: { v: 5.5, rumo: 0.9, giro: 0.9 },
         pose: 'Arrancada para a direita, tronco baixo.' },
     ],
@@ -800,17 +801,17 @@ export const SKILLS = {
     vRef: 1.5, entrada: [0, 3.5], saida: { rumo: PI, vel: 4.5 },
     fases: [
       { nome: 'levanta', dur: 0.16,
-        bola: [[0, 0.35, 0, 0.11], [1, 0.30, 0.05, 0.40]],
+        bola: [[0, 0.35, 0, 0.11], [0.5, 0.34, 0.06, 0.11], [1, 0.30, 0.20, 0.40]], // (sobe ao lado do ombro: pelo meio, passava por dentro do peito)
         toques: [{ u: 0.5, pe: 'R', parte: 'bico' }],
         corpo: { v: 1, rumo: 0, giro: 0 },
         pose: 'O bico do pé direito entra por baixo da bola e a levanta enquanto o pé esquerdo dá um pulinho; braços abrem, costas contra o marcador.' },
       { nome: 'toca', dur: 0.08,
-        bola: [[0, 0.30, 0.05, 0.40], [1, 0.15, 0.05, 0.85]],
+        bola: [[0, 0.30, 0.20, 0.40], [1, 0.20, 0.28, 0.85]],
         toques: [{ u: 0, pe: 'R', parte: 'peito' }],
         corpo: { v: 1, rumo: 0, giro: 0.3 },
         pose: 'Sem deixar cair, o peito do pé direito sobe e joga a bola para trás por cima da cabeça; tronco inclina à frente para abrir o arco.' },
       { nome: 'voo', dur: 1.10, livre: true, arco: true,
-        bola: [[0, 0.15, 0.05, 0.85], [1, -0.45, 0, 0.11]],
+        bola: [[0, 0.20, 0.28, 0.85], [1, -0.45, 0, 0.11]],
         corpo: { v: 4.5, rumo: PI, giro: PI },
         pose: 'Gira para a direita por fora do marcador e corre para onde a bola vai cair.' },
       { nome: 'domina', dur: 0.12,
@@ -832,7 +833,7 @@ export const SKILLS = {
     serve: 'Prender a bola entre os pés, rolá-la pela panturrilha e jogá-la com o calcanhar por cima da própria cabeça e do marcador.',
     contra: 'Marcador de frente a 1,5–3,5 m, vindo ou esperando; atacante em corrida moderada.',
     comando: { gesto: 'duplo', dir: 'frente', mod: 'LB' }, prefixo: 'chapeu', decisao: 0.20,
-    vRef: 5, entrada: [3, 8], saida: { rumo: 0, vel: 6 },
+    vRef: 5, entrada: [3, 8], saida: { rumo: 0, vel: 4 },
     fases: [
       { nome: 'puxa', dur: 0.20,
         bola: [[0, 0.35, 0, 0.11], [1, 0.22, 0.06, 0.11]],
@@ -840,33 +841,35 @@ export const SKILLS = {
         corpo: { v: 2, rumo: 0, giro: 0 },
         pose: 'Igual ao chapéu: a sola direita puxa a bola para trás.' },
       { nome: 'prende', dur: 0.16,
-        bola: [[0, 0.22, 0.06, 0.11], [1, -0.02, -0.06, 0.11]],
+        bola: [[0, 0.22, 0.06, 0.11], [1, -0.14, -0.06, 0.11]],
         toques: [{ u: 0, pe: 'R', parte: 'sola', dur: 0.14 }],
         corpo: { v: 2, rumo: 0, giro: 0 },
         pose: 'A sola continua e deixa a bola entre os pés, encostada no calcanhar do pé esquerdo, que está à frente; joelhos dobrados.' },
-      { nome: 'sobe', dur: 0.10,
-        bola: [[0, -0.02, -0.06, 0.11], [1, -0.10, -0.08, 0.35]],
+      { nome: 'sobe', dur: 0.12,
+        bola: [[0, -0.14, -0.06, 0.11], [1, -0.36, -0.08, 0.36]],
         toques: [{ u: 0, pe: 'R', parte: 'peito' }],
         corpo: { v: 2, rumo: 0, giro: 0 },
         pose: 'O peito do pé direito rola a bola subindo pela parte de trás da perna esquerda; braços abertos.' },
       { nome: 'calcanhar', dur: 0.06,
-        bola: [[0, -0.10, -0.08, 0.35], [1, 0, -0.06, 0.75]],
+        bola: [[0, -0.36, -0.08, 0.36], [1, -0.29, -0.07, 0.72]],
         toques: [{ u: 0, pe: 'L', parte: 'calcanhar' }],
         corpo: { v: 2, rumo: 0, giro: 0 },
         pose: 'O calcanhar esquerdo chuta para cima e para trás num pulinho, a bola sobe pelas costas; tronco inclina à frente.' },
-      { nome: 'voo', dur: 1.15, livre: true, arco: true,
-        bola: [[0, 0, -0.06, 0.75], [1, 0.55, 0, 0.11]],
-        corpo: { v: 6, rumo: 0, giro: 0 },
+      // (O corpo segue devagar: a bola sobe por trás das costas e só passa à frente
+      // acima da cabeça; arrancando já, ela atravessava o quadril.)
+      { nome: 'voo', dur: 1.27, livre: true, arco: true,
+        bola: [[0, -0.29, -0.07, 0.72], [1, 0.50, 0, 0.11]],
+        corpo: { v: 4, rumo: 0, giro: 0 },
         pose: 'Corre por um lado do marcador olhando a bola que passa por cima.' },
       { nome: 'domina', dur: 0.12,
-        bola: [[0, 0.55, 0, 0.11], [1, 0.40, 0, 0.11]],
+        bola: [[0, 0.50, 0, 0.11], [1, 0.40, 0, 0.11]],
         toques: [{ u: 0, pe: 'R', parte: 'peito' }],
-        corpo: { v: 6, rumo: 0, giro: 0 },
+        corpo: { v: 4, rumo: 0, giro: 0 },
         pose: 'Amortece e segue.' },
     ],
-    protegido: [[0.52, 1.30]], vulneravel: [[0, 0.36], [1.55, 1.79]],
-    fintas: [{ tipo: 'altura', lado: 0, t: 0.52, janela: [0.42, 0.64], forca: 0.8 }], contraBote: true, soltaBola: true,
-    emendas: [{ para: 'corte', janela: [1.69, 1.89] }],
+    protegido: [[0.54, 1.40]], vulneravel: [[0, 0.36], [1.69, 1.93]],
+    fintas: [{ tipo: 'altura', lado: 0, t: 0.54, janela: [0.44, 0.66], forca: 0.8 }], contraBote: true, soltaBola: true,
+    emendas: [{ para: 'corte', janela: [1.83, 2.03] }],
     reserva: 'chapeu',
     ia: { quando: ['frente', 'vindo'], dist: [1.5, 3.5], vel: [3, 8], peso: 0.25 },
     erro: { bola: [-0.5, 0], txt: 'O calcanhar pega mal: a bola cai nas costas do próprio jogador.' },
@@ -896,9 +899,11 @@ export const BASE = {
     serve: 'Bola colada, passos curtos, para marcação em cima (LT segurado).',
     comando: { gesto: 'botao', botao: 'LT' },
     vRef: 3.9, entrada: [0, 4], saida: { rumo: 0, vel: 3.9 },
+    // O toque fica no meio do ciclo (antes em u 0, com o pé ainda longe da
+    // bola): o corpo alcança a bola, o pé a empurra e ela volta ao ponto.
     fases: [{ nome: 'ciclo', dur: 0.22,
-      bola: [[0, 0.33, 0, 0.11], [0.5, 0.38, 0, 0.11], [1, 0.33, 0, 0.11]],
-      toques: [{ u: 0, pe: 'R', parte: 'dentro' }],
+      bola: [[0, 0.33, 0, 0.11], [0.45, 0.30, 0, 0.11], [0.75, 0.37, 0, 0.11], [1, 0.33, 0, 0.11]],
+      toques: [{ u: 0.45, pe: 'R', parte: 'dentro' }],
       corpo: { v: 3.9, rumo: 0, giro: 0 },
       pose: 'Centro de gravidade baixo, braços abertos, toques com a parte de dentro e de fora alternando.' }],
     protegido: [], vulneravel: [[0.12, 0.20]], fintas: [], emendas: [], reserva: null,
@@ -909,12 +914,14 @@ export const BASE = {
     comando: { gesto: 'botao', botao: 'RT-duas-vezes' },
     vRef: 7, entrada: [3, 8.3], saida: { rumo: 0, vel: 8.3 },
     fases: [
-      { nome: 'toque', dur: 0.08,
-        bola: [[0, 0.35, 0, 0.11], [1, 0.60, 0, 0.11]],
-        toques: [{ u: 0, pe: 'R', parte: 'peito' }],
+      // O toque vem no meio da fase (antes em u 0, com o pé longe da bola); a
+      // duração total segue 0,98 s (a fase de corrida encolheu o que esta cresceu).
+      { nome: 'toque', dur: 0.14,
+        bola: [[0, 0.35, 0, 0.11], [0.55, 0.31, 0, 0.11], [1, 0.60, 0, 0.11]],
+        toques: [{ u: 0.55, pe: 'R', parte: 'peito' }],
         corpo: { v: 7.5, rumo: 0, giro: 0 },
         pose: 'Toque firme com o peito do pé no meio da passada, sem quebrar o ritmo.' },
-      { nome: 'corre', dur: 0.90, livre: true,
+      { nome: 'corre', dur: 0.84, livre: true,
         bola: [[0, 0.60, 0, 0.11], [0.5, 1.90, 0, 0.11], [1, 0.40, 0, 0.11]],
         corpo: { v: 8.3, rumo: 0, giro: 0 },
         pose: 'Pique: joelho alto, tronco projetado, braços a 90°.' },
@@ -977,8 +984,9 @@ export const BASE = {
     comando: { gesto: 'botao', botao: 'viradaFechada' },
     vRef: 4, entrada: [0, 7], saida: { rumo: 1.4, vel: 4 },
     fases: [{ nome: 'virada', dur: 0.30,
-      bola: [[0, 0.35, 0, 0.11], [0.5, 0.30, 0.20, 0.11], [1, 0.07, 0.41, 0.11]],
-      toques: [{ u: 0, pe: 'R', parte: 'dentro', dur: 0.28 }],
+      // O pé chega na bola em 0,06 s (antes em 0 s, longe dela) e a leva até o fim.
+      bola: [[0, 0.35, 0, 0.11], [0.2, 0.34, 0.04, 0.11], [0.55, 0.29, 0.22, 0.11], [1, 0.07, 0.41, 0.11]],
+      toques: [{ u: 0.2, pe: 'R', parte: 'dentro', dur: 0.22 }],
       corpo: { v: 4, rumo: 1.4, giro: 1.4 },
       pose: 'Corpo baixo e inclinado para dentro da curva, braço de dentro baixo, de fora alto.' }],
     protegido: [], vulneravel: [[0.10, 0.25]], fintas: [], emendas: [], reserva: null,
@@ -1049,7 +1057,7 @@ function pontoNaFase(fase, u, dur) {
 
 // Posição da bola pedida pelo drible no instante t, no referencial de entrada.
 // opts: { espelho (lado esquerdo), tempo (multiplica as durações), segura (s) }.
-// A simulação NÃO usa isto para pôr a bola no lugar: usa velocidadeDaBola.
+// A simulação NÃO usa isto para pôr a bola no lugar: só como mira dos toques.
 export function bolaNoInstante(sk, t, opts = {}) {
   const { i, u, dur } = faseEm(sk, t, opts);
   const f = sk.fases[i];
@@ -1058,9 +1066,7 @@ export function bolaNoInstante(sk, t, opts = {}) {
 }
 
 // Velocidade da bola em relação ao corpo (m/s) no referencial de entrada: a
-// derivada do caminho. A simulação soma a velocidade do corpo, gira para o
-// mundo e, para não acumular erro, corrige a diferença entre a bola real e a
-// pedida por um ganho (como a guia de carry.js), nunca movendo a bola.
+// derivada do caminho. Serve às conferências das fichas (tools/dribles.html).
 export function velocidadeDaBola(sk, t, opts = {}, dt = 1 / 240) {
   const T = duracao(sk, opts);
   const t1 = Math.min(T, t + dt), t0 = t1 - dt;
@@ -1081,13 +1087,18 @@ export function corpoNoInstante(sk, t, opts = {}) {
 export function toquesDe(sk, opts = {}) {
   const ds = duracoes(sk, opts.tempo, opts.segura);
   const out = [];
-  let t0 = 0;
+  let t0 = 0, ant = null;
   sk.fases.forEach((f, i) => {
     for (const c0 of f.toques || []) {
       // alt: o mesmo toque com o outro pé (para não cair no pé ruim).
       const c = (opts.alt && sk.alt && sk.alt.find((x) => x.fase === i && x.u === c0.u)) || c0;
       const pe = opts.espelho ? (c.pe === 'R' ? 'L' : 'R') : c.pe;
-      out.push({ t: t0 + c0.u * ds[i], fase: i, pe, parte: c.parte, dur: c0.dur || 0 });
+      const t = t0 + c0.u * ds[i], e = { t, fase: i, pe, parte: c.parte, dur: c0.dur || 0 };
+      // fim: quando o pé larga a bola (a sola fica nela até o toque de sola seguinte
+      // do mesmo pé e, na fase "segura", até ela acabar).
+      e.fim = c0.dur ? (f.segura ? t0 + ds[i] : t + c0.dur * (opts.tempo ?? 1)) : t;
+      if (ant && ant.parte === 'sola' && c.parte === 'sola' && ant.pe === pe && t - ant.fim < 0.07 * (opts.tempo ?? 1)) ant.fim = t;
+      out.push(e); ant = e;
     }
     t0 += ds[i];
   });
@@ -1119,8 +1130,11 @@ export function efeitoNoBote(sk, t, opts = {}) {
 // O que cada tipo de finta faz com o defensor da IA que cai nela.
 //  desloc: quanto ele é empurrado (por velocidade) para o lado/à frente (m)
 //  trava: quanto tempo fica sem poder dar o bote nem mudar de rumo (s)
+// O deslize de lado e o recuo do chute vão em sino (match.js, updateAction):
+// começam e terminam parados. O de lado era 0,9 m em 0,35 s de velocidade
+// constante, um tranco que a passada não acompanhava.
 export const EFEITO_FINTA = {
-  lado: { desloc: 0.9, trava: 0.35 },
+  lado: { desloc: 0.65, trava: 0.35 },
   freio: { desloc: 0, trava: 0.30, freia: 0.3 },
   chute: { desloc: 0.2, trava: 0.45 },
   altura: { desloc: 0, trava: 0.50 },

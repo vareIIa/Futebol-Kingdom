@@ -68,7 +68,12 @@ const GETUP_SLIDE = { lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.02, head: 0.
     abd: [[0, 0.5], [0.3, 0.45], [0.55, 0.2]],
     nod: [[0, -0.5], [0.2, -0.2], [0.55, 0]],
     twist: [[0, 0.2], [0.2, 0.1], [0.55, 0]],
-  } };
+    // Perna de baixo deitada de lado (como no carrinho) e voltando para baixo do corpo.
+    hxL: [[0, 0.38], [0.15, 0.36], [0.3, 0.28], [0.45, 0.14], [0.55, 0]],
+    hyL: [[0, -0.35], [0.15, -0.3], [0.3, -0.18], [0.45, -0.06], [0.55, 0]],
+    hxR: [[0, 0.06], [0.3, 0.03], [0.55, 0]],
+  },
+  add: { roll: [[0, -0.22], [0.15, -0.16], [0.3, -0.04], [0.55, 0]] } };
 
 // Bote em curso: escolhe a forma e a perna (a do lado da bola) no começo. O
 // contato da linha do tempo acompanha a distância até a bola (a simulação
@@ -103,18 +108,24 @@ function tackleRecover(v, t, ka, hasBall) {
   if (won) {
     t.lean -= 0.12 * b; t.drop = 0.05 * b; t.abd = 0.3 + 0.15 * b; t.nod -= 0.25 * b;
   } else {
-    // Perdeu: tronco à frente, um braço vai à frente para equilibrar, passada que trava.
-    const s = v.tk ? v.tk.dir : 1;
-    t.lean -= 0.3 * b; t.drop = 0.08 * b; t.abd = 0.3 + 0.35 * b;
-    t.roll += s * 0.12 * b; t.twist += s * 0.2 * b;
+    // Perdeu: tronco à frente, um braço vai à frente para equilibrar, passada que
+    // trava. A cutucada perde leve (só a perna foi, o corpo fica alto e volta
+    // rápido); o bloqueio perde pesado (o corpo inteiro foi, baixo, e os pés
+    // plantados demoram a soltar). A cabeça vira atrás de quem passou.
+    const s = v.tk ? v.tk.dir : 1, heavy = v.tk && v.tk.kind === 'block' ? 1 : 0, g = heavy ? 1.3 : 0.75;
+    t.lean -= 0.3 * g * b; t.drop = (0.04 + 0.08 * heavy) * b; t.abd = 0.3 + (0.25 + 0.2 * heavy) * b;
+    t.roll += s * 0.12 * g * b; t.twist += s * 0.2 * g * b;
     if (s > 0) { t.shL = lerp(t.shL, 0.9, b); t.shR = lerp(t.shR, -0.4, b); } else { t.shR = lerp(t.shR, 0.9, b); t.shL = lerp(t.shL, -0.4, b); }
     t.nod += 0.15 * b;
+    t.head += s * 0.35 * smooth(0.15, 0.5, ka) * (1 - smooth(0.8, 1, ka));
+    if (heavy) v.lockW = Math.max(v.lockW || 0, 0.8 * b);
   }
 }
 
 // ka: 0 → 1 ao longo da ação em curso.
 export function defensePose(v, t, ka, hasBall, ball) {
   const p = v.p;
+  if (p.mood === 'caiu') return; // no chão pela falta: react.js (fallPose)
   if (p.action === 'tackle') {
     tacklePose(v, t, hasBall, ball);
   } else if (p.action === 'slide') {
@@ -125,6 +136,36 @@ export function defensePose(v, t, ka, hasBall, ball) {
     t.thR = lerp(t.thR, 1.0, e); t.knR = lerp(t.knR, -0.05, e); t.thL = lerp(t.thL, 0.7, e); t.knL = lerp(t.knL, -1.55, e);
     t.lean = 1.15 * e; t.drop = 0.62 * e; t.shL = -0.9 * e; t.shR = -0.5 * e; t.elL = t.elR = 0.5; t.abd = 0.5 * e; t.twist = 0.2 * e;
     t.nod = -0.5 * e;
+    // A perna de baixo deita de lado (joelho para fora, coxa aberta) e o corpo
+    // apoia sobre ela: sem isso a canela dobrada passava por dentro da outra
+    // perna e os calções se cruzavam na vista de 3/4.
+    // (Giro da coxa para dentro: com o joelho dobrado é o que leva a canela para fora.)
+    t.hxL = lerp(t.hxL, 0.38, e); t.hyL = lerp(t.hyL, -0.35, e); t.hxR = lerp(t.hxR, 0.06, e);
+    t.roll -= 0.22 * e;
+  } else if (p.action === 'stun' && (v.actT0 || 0) >= 0.6) {
+    // Levou o carrinho: tropeça, vai ao chão num joelho e numa mão, e levanta
+    // empurrando o chão (a perna da frente sustenta, o tronco sobe por último).
+    const side = (p.id & 1) ? 1 : -1, K = side > 0 ? 'R' : 'L', O = side > 0 ? 'L' : 'R';
+    const d = smooth(0.05, 0.34, ka) * (1 - smooth(0.62, 0.97, ka));
+    const tr = Math.sin(Math.PI * clamp(ka / 0.36, 0, 1));
+    const up = smooth(0.55, 0.85, ka) * (1 - smooth(0.85, 1, ka));
+    t.lean = lerp(t.lean, -0.5, Math.max(0.7 * tr, d)) - 0.15 * up;
+    t.drop += 0.34 * d + 0.06 * tr;
+    t['th' + K] = lerp(t['th' + K], -0.1, d); t['kn' + K] = lerp(t['kn' + K], -1.9, d);
+    t['th' + O] = lerp(t['th' + O], 1.05, d); t['kn' + O] = lerp(t['kn' + O], -1.45, d);
+    // Pé do joelho no chão estendido na linha da canela (peito do pé no gramado).
+    t['am' + K] = lerp(t['am' + K], 1, d);
+    // Mão do lado do joelho no chão; o outro braço abre.
+    t['sh' + K] = lerp(t['sh' + K], 0.95, Math.max(tr, d)); t['el' + K] = lerp(t['el' + K], 0.15, d);
+    t['sh' + O] = lerp(t['sh' + O], 0.45, tr); t.abd += 0.3 * tr + 0.15 * d;
+    t.roll += side * (0.14 * tr + 0.08 * d); t.twist += side * 0.15 * d;
+    t.nod = lerp(t.nod, 0.25, d);
+    v.lockW = Math.max(v.lockW || 0, d);
+    // Pés no chão enquanto está caído: os apoios da locomoção ficam onde o corpo
+    // parou (sem isso ela dava passos de reequilíbrio com o joelho no chão).
+    const S = v.stunPin && v.stunPin.id === v.actStart ? v.stunPin : (v.stunPin = { id: v.actStart, P: null });
+    if (!S.P && d > 0.2 && v.standing && v.plant) S.P = v.plant.map((q) => ({ x: q.x, z: q.z }));
+    if (S.P) for (let i = 0; i < 2; i++) { v.plant[i].x = S.P[i].x; v.plant[i].z = S.P[i].z; }
   } else if (p.action === 'stun') {
     // Levou o desarme: tropeça — o corpo vai para a frente, uma perna cede, os
     // braços se abrem para não cair, e ele se recompõe.
@@ -139,12 +180,66 @@ export function defensePose(v, t, ka, hasBall, ball) {
       applyGesture(t, GETUP_SLIDE, 0.55 * ka, 1, 1, v.style.lag);
     } else if (v.actFrom === 'tackle') {
       tackleRecover(v, t, ka, hasBall);
+    } else if (p.foolT > 0 || (v.fool && v.fool.id === v.actStart)) {
+      foolPose(v, t, ka);
     } else {
-      // Outra recuperação (caiu na finta, falta): o corpo se reequilibra e volta.
+      // Outra recuperação (falta): o corpo se reequilibra e volta.
       const b = Math.sin(Math.PI * Math.min(1, ka * 1.4));
       t.lean -= 0.22 * b; t.drop = 0.06 * b; t.abd = 0.25 + 0.25 * b;
     }
   }
+}
+
+// Caiu na finta (recover com p.foolT; a simulação o leva com p.foolVX/VZ): o
+// peso vai para o lado errado, o pé de fora finca para frear, o tronco passa do
+// pé (a inércia), o braço do outro lado abre para equilibrar e a cabeça já volta
+// para a bola; depois o corpo se recompõe e empurra de volta. Sem velocidade
+// (finta de altura) ele trava no lugar, sobe na ponta dos pés e olha para cima.
+function foolPose(v, t, ka) {
+  const p = v.p;
+  if (!v.fool || v.fool.id !== v.actStart) {
+    // Rumo do deslize no referencial do corpo no instante em que caiu.
+    const c = Math.cos(p.facing), s = Math.sin(p.facing), vx = p.foolVX || 0, vz = p.foolVZ || 0;
+    const sp = Math.hypot(vx, vz);
+    v.fool = { id: v.actStart, sp, f: sp > 0.2 ? (c * vx + s * vz) / sp : 0, s: sp > 0.2 ? (c * vz - s * vx) / sp : 0 };
+  }
+  const F = v.fool, k = clamp(F.sp / 2.6, 0.45, 1.1);
+  // a: peso comprometido (entra rápido, solta na segunda metade); o: o tronco
+  // que passa do pé, atrasado em relação ao quadril; r: o empurrão de volta.
+  const a = smooth(0, 0.22, ka) * (1 - smooth(0.5, 1, ka));
+  const o = Math.sin(Math.PI * clamp((ka - 0.08) / 0.62, 0, 1));
+  const r = Math.sin(Math.PI * clamp((ka - 0.55) / 0.45, 0, 1));
+  if (F.sp > 0.2) {
+    const sg = F.s >= 0 ? 1 : -1, lat = Math.abs(F.s);
+    // Quadril e tronco para o lado (e para a frente ou para trás) do deslize.
+    t.shift += sg * 0.1 * a * k * lat - sg * 0.03 * r * lat;
+    t.roll += sg * (0.08 * a + 0.14 * o) * k * lat;
+    t.sway += sg * 0.12 * o * k * lat;
+    t.lean -= F.f * (0.1 * a + 0.16 * o) * k;
+    t.twist += sg * 0.16 * a * lat;
+    t.drop += (0.07 * a + 0.03 * o) * k;
+    // Pé de fora finca: a perna abre e o joelho cede freando; a de dentro estica.
+    const OUT = sg > 0 ? 'R' : 'L', IN = sg > 0 ? 'L' : 'R';
+    t['hx' + OUT] += 0.14 * a * lat; t['kn' + OUT] -= 0.3 * a * k;
+    t['kn' + IN] = lerp(t['kn' + IN], -0.1, 0.5 * a * lat);
+    // Braço do lado contrário abre alto; o do lado do deslize desce colado.
+    t.abA += sg * 0.55 * o * lat; t.abd += 0.22 * o;
+    const AO = sg > 0 ? 'L' : 'R';
+    t['sh' + AO] = lerp(t['sh' + AO], 0.5, 0.6 * o); t['el' + AO] = lerp(t['el' + AO], 0.35, 0.6 * o);
+    // A cabeça volta para a bola antes do corpo.
+    t.head -= sg * 0.4 * smooth(0.15, 0.5, ka) * (1 - smooth(0.8, 1, ka)) * lat;
+    t.nod -= 0.15 * o;
+    // Empurrão de volta: tronco à frente na arrancada.
+    t.lean -= 0.12 * r;
+  } else {
+    // Finta de altura (ou freio total): trava, sobe na ponta dos pés, olha para cima.
+    t.drop -= 0.04 * o; t.lean += 0.08 * o; t.nod += 0.35 * o;
+    t.abd += 0.3 * o; t.shL = lerp(t.shL, 0.6, 0.6 * o); t.shR = lerp(t.shR, 0.6, 0.6 * o);
+    t.anL += 0.25 * o; t.anR += 0.25 * o;
+    t.lean -= 0.1 * r;
+  }
+  // (Sem travar os pés: a simulação leva o corpo ~0,9 m de lado em 0,35 s e a
+  // passada lateral da locomoção acompanha; travados, o pé de fora arrastava mais.)
 }
 
 // Adversário mais perto (registro dos jogadores desenhados), para o lado da
@@ -204,11 +299,15 @@ export function guardPose(v, t, dt, hasBall) {
     // tronco um pouco para trás contra ele, o braço do lado dele aberto para
     // trás segurando a distância, o outro aberto, olhar na bola.
     const w = v.shieldW, o = nearestOpp(p);
-    const s = o ? (o.side >= 0 ? 1 : -1) : 1;
+    // Lado do adversário com folga (ele bem atrás, no meio, trocava de lado a
+    // cada quadro e os braços pulavam de um para o outro), e a troca é suavizada.
+    if (o && (Math.abs(o.side) > 0.25 || !v.shSide || w < 0.05)) v.shSide = o.side >= 0 ? 1 : -1;
+    const sd = v.shSide || 1;
+    v.shS = w < 0.05 || v.shS === undefined ? sd : v.shS + (sd - v.shS) * k(6);
+    const s = v.shS, nR = (1 + s) / 2;
     t.lean += 0.06 * w; t.drop += 0.03 * w; t.roll -= s * 0.06 * w;
-    const NEAR = s > 0 ? 'R' : 'L', FAR = s > 0 ? 'L' : 'R';
-    t['sh' + NEAR] = lerp(t['sh' + NEAR], -0.45, w); t['el' + NEAR] = lerp(t['el' + NEAR], 0.3, w);
-    t['sh' + FAR] = lerp(t['sh' + FAR], 0.35, w); t['el' + FAR] = lerp(t['el' + FAR], 0.8, w);
+    t.shR = lerp(t.shR, lerp(0.35, -0.45, nR), w); t.elR = lerp(t.elR, lerp(0.8, 0.3, nR), w);
+    t.shL = lerp(t.shL, lerp(-0.45, 0.35, nR), w); t.elL = lerp(t.elL, lerp(0.3, 0.8, nR), w);
     t.abd = lerp(t.abd, 0.75, w); t.nod = lerp(t.nod, -0.45, w);
     t.twist += s * 0.15 * w; t.head = lerp(t.head, -s * 0.3, w * 0.5);
     lock = Math.max(lock, 0.7 * w);

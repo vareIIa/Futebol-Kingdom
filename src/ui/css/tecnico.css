@@ -1,0 +1,410 @@
+/* Consultas da carreira (os dois modos) e carreira de técnico. Só com as variáveis de
+   tokens.css, em rem. As peças comuns às duas frentes estão em carreira.css. */
+
+/* ---------- peças ---------- */
+.letra-linha + .letra-linha { margin-top: .5rem; }
+.cartaz-nota { font-size: 1.4rem; font-weight: 640; font-stretch: 88%; line-height: 1.32; }
+.clube-figuras { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.nada { padding: .8rem 0; color: var(--tinta-2); font-size: 1.3rem; }
+
+/* Resultado por forma: vitória cheia, empate vazado, derrota riscada. */
+.res { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; box-sizing: border-box; border: .14rem solid currentColor; font-style: normal; font-size: 1.05rem; font-weight: 800; font-stretch: 84%; line-height: 1; flex: none; }
+.res-V { background: var(--tinta); color: var(--papel); border-color: var(--tinta); }
+.res-D { border-color: transparent; background: linear-gradient(to top right, transparent calc(50% - .07rem), currentColor calc(50% - .07rem) calc(50% + .07rem), transparent calc(50% + .07rem)); }
+.res-nada { border: 0; border-bottom: .14rem solid var(--fio); height: 1rem; width: 1.7rem; }
+.foco .res-V { background: var(--papel); color: var(--tinta); border-color: var(--papel); }
+.cinco { display: inline-flex; align-items: center; gap: .3rem; vertical-align: middle; }
+.zona { width: 1.15rem; height: 1.15rem; fill: currentColor; flex: none; vertical-align: -.15em; }
+.zona-vazada { fill: none; stroke: currentColor; stroke-width: 2; }
+
+/* Medida com certeza e dúvida: cheio até o que se garante, hachura até onde pode ir. */
+.faixa { display: grid; grid-template-columns: minmax(6rem, 1fr) 1.15fr 4.6rem auto; align-items: center; gap: 1rem; min-height: 2.1rem; font-size: 1.2rem; }
+.faixa > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faixa em { position: relative; height: .85rem; background: var(--papel-2); box-shadow: inset 0 0 0 .08rem var(--fio-forte); }
+.faixa em i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--tinta-2); }
+.faixa em u { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(115deg, var(--tinta) 0 .14rem, transparent .14rem .42rem); box-shadow: inset 0 0 0 .08rem var(--tinta); }
+.faixa b { font-size: 1.35rem; font-weight: 800; font-stretch: 80%; text-align: right; white-space: nowrap; }
+.faixa-forte { font-weight: 640; }
+.faixa-forte em i { background: var(--clube); box-shadow: inset 0 0 0 .1rem var(--tinta); }
+.faixa-vaga b, .faixa-cega b { font-weight: 640; }
+.faixa-cega em { background: none; border-bottom: .1rem dotted var(--fio-forte); box-shadow: none; }
+
+.dados { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.4rem; }
+.dados div { display: flex; flex-direction: column; padding: .5rem 0 .42rem; border-bottom: 1px solid var(--fio); min-width: 0; }
+.dados dt { font-size: 1.1rem; color: var(--tinta-2); line-height: 1.15; }
+.dados dd { font-size: 1.4rem; font-weight: 700; font-stretch: 88%; line-height: 1.25; }
+.fatos { display: flex; flex-wrap: wrap; gap: 1rem 3rem; padding: 1.1rem 0 .6rem; }
+
+/* ---------- tabela ---------- */
+.tela-liga .folha, .tela-artilheiros .folha, .tela-clube .folha { width: 100%; }
+.liga { --linha-h: 4.55rem; }
+.liga .linha { font-size: 1.45rem; }
+.liga .linha b { font-size: 1.75rem; font-weight: 760; font-stretch: 80%; }
+.liga .linha .liga-pos { display: inline-block; min-width: 1.9rem; font-size: 2.3rem; font-weight: 880; font-stretch: 62%; text-align: right; margin-right: .7rem; vertical-align: middle; }
+.liga .liga-pts { font-size: 2.3rem; font-weight: 880; font-stretch: 66%; }
+/* Quem sobe e quem cai fica separado pelo picote. */
+.liga .linha.corte-baixo::after, .liga .linha.corte-alto::before { content: ""; position: absolute; left: 0; right: 0; bottom: -.16rem; height: 0; width: auto; border-bottom: .24rem dashed var(--tinta); background: none; z-index: 2; }
+.liga .linha.corte-alto::before { top: -.16rem; bottom: auto; }
+.zonas { display: flex; flex-wrap: wrap; gap: .3rem 2.2rem; padding-top: 1rem; font-size: 1.15rem; font-weight: 600; }
+.zonas .zona { margin-right: .35rem; }
+
+.filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; margin-bottom: .6rem; }
+.filtros .valor { min-height: 3.8rem; border-bottom: 0; }
+.artilheiro-foto { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: 1.4rem; }
+.artilheiro-foto .foto { grid-row: 1 / 3; transform: rotate(-2deg); }
+.artilheiro-foto b { align-self: end; font-size: 7.5rem; font-weight: 900; font-stretch: 62%; line-height: .8; }
+.artilheiro-foto span:last-child { font-size: 1.4rem; font-weight: 700; line-height: 1.15; padding-top: .7rem; }
+.tela-artilheiros .lambe { justify-content: flex-end; padding-bottom: 3rem; }
+.tela-artilheiros .liga { --linha-h: 4.2rem; }
+
+/* ---------- copa em chave ---------- */
+.tela-chave { padding-block: 0; }
+.tela-chave .folha { height: calc(100% - 4.8rem); padding-bottom: 1.8rem; }
+.chave { --vao: 2.6rem; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--vao); }
+.chave > svg { position: absolute; left: 0; top: 3.6rem; bottom: 0; width: calc(100% + var(--vao)); height: calc(100% - 3.6rem); fill: none; stroke: var(--fio-forte); stroke-width: 2; }
+.chave > svg path { vector-effect: non-scaling-stroke; }
+.chave > svg .meu { stroke: var(--tinta); stroke-width: 5; }
+.chave-fase { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.chave-fase h3 { height: 3rem; box-sizing: border-box; display: flex; justify-content: space-between; align-items: baseline; border-bottom: .18rem solid var(--tinta); font-size: 1.1rem; color: var(--tinta-2); margin: 0 0 .6rem; }
+.chave-fase h3 b { font-size: 1.6rem; font-weight: 820; font-stretch: 72%; color: var(--tinta); word-spacing: .1em; }
+.chave-jogos { position: relative; flex: 1; }
+.chave-jogo { position: absolute; left: 0; right: 0; transform: translateY(-50%); padding: .3rem .6rem; background: var(--papel); box-shadow: inset 0 0 0 .1rem var(--fio-forte); }
+.chave-jogo.meu { box-shadow: inset 0 0 0 .22rem var(--tinta); }
+.chave-jogo.aberto { background: var(--papel-2); }
+.chave-jogo.vago { box-shadow: none; border: .12rem dotted var(--fio-forte); height: 4.6rem; box-sizing: border-box; background: none; }
+.chave-lado { display: flex; align-items: center; gap: .55rem; height: 2.15rem; font-size: 1.2rem; font-weight: 700; font-stretch: 78%; }
+.chave-lado > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chave-lado b { font-size: 1.45rem; font-weight: 850; }
+.chave-lado small { font-size: .95rem; font-weight: 600; margin-left: .2rem; }
+.chave-lado.fora { font-weight: 460; }
+.chave-lado.fora > span { text-decoration: line-through; text-decoration-thickness: .08em; }
+.chave-lado.fora b { font-weight: 500; }
+.chave-lado.meu > span { font-weight: 850; }
+.chave-jogo.foco { background: var(--tinta); color: var(--papel); box-shadow: 0 0 0 .3rem var(--tinta); z-index: 2; }
+.chave-campeao { position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; }
+.chave-campeao b { display: block; font-size: 2rem; font-weight: 860; font-stretch: 66%; line-height: 1; margin-top: .6rem; }
+.chave-campeao span { font-size: 1.2rem; }
+
+.sumula-linha { padding-top: .6rem; font-size: 1.25rem; }
+.sumula-linha b { font-weight: 800; }
+
+/* ---------- calendário ---------- */
+.tela-calendario .folha { width: 100%; }
+.tela-calendario .lambe { justify-content: center; }
+.folhinha { position: relative; padding: 0 0 1.1rem; text-align: center; box-shadow: 0 .35rem 0 -.08rem var(--papel-2), 0 .7rem 0 -.16rem #cdd3d2, 0 1.6rem 2.4rem rgba(21, 24, 28, .25); }
+.folhinha header { display: flex; justify-content: space-between; align-items: baseline; padding: .8rem 1.3rem .6rem; background: var(--tinta); color: var(--papel); font-size: 1.5rem; }
+.folhinha header b { font-size: 2.5rem; font-weight: 860; font-stretch: 66%; line-height: 1; text-transform: uppercase; }
+.folhinha strong { display: block; font-size: 16rem; font-weight: 900; font-stretch: 62%; line-height: .82; padding-top: 1.7rem; letter-spacing: -.02em; }
+.folhinha-dia { font-size: 1.7rem; font-weight: 640; padding: .9rem 0 .9rem; }
+.folhinha-jogos { margin: 0 1.3rem; border-top: .16rem solid var(--tinta); }
+.folhinha-jogos > div { display: flex; align-items: center; gap: .9rem; padding: .8rem 0; text-align: left; border-bottom: 1px solid var(--fio); }
+.folhinha-jogos p { flex: 1; min-width: 0; }
+.folhinha-jogos p b { display: block; font-size: 1.55rem; font-weight: 800; font-stretch: 76%; line-height: 1.05; }
+.folhinha-jogos p span { font-size: 1.15rem; color: var(--tinta-2); line-height: 1.2; display: block; margin-top: .15rem; }
+.folhinha-jogos em { font-style: normal; font-size: 2rem; font-weight: 860; font-stretch: 70%; white-space: nowrap; }
+.folhinha-folga { padding: 1.4rem 0 .6rem; font-size: 1.35rem; }
+.folhinha footer { padding: .8rem 1.3rem 0; font-size: 1.15rem; font-weight: 640; }
+.calendario-clube { padding-top: 1rem; }
+.tela-calendario .secao { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: .7rem; }
+.cal-janela { font-size: 1.15rem; font-weight: 560; font-stretch: 100%; }
+.cal-janela::before { content: ""; display: inline-block; width: 1.7rem; height: 1rem; margin-right: .5rem; vertical-align: -.1rem; box-shadow: inset 0 0 0 .08rem var(--fio-forte); background: repeating-linear-gradient(135deg, var(--fio) 0 .1rem, transparent .1rem .55rem); }
+.meses { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); border-top: .18rem solid var(--tinta); }
+.mes + .mes { border-left: 1px solid var(--fio-forte); }
+.mes h4 { margin: 0; padding: .45rem .7rem; font-size: 1.3rem; font-weight: 800; font-stretch: 76%; border-bottom: 1px solid var(--fio-forte); }
+.cal-semana { position: relative; display: flex; flex-direction: column; justify-content: center; gap: .3rem; width: 100%; height: 9.4rem; box-sizing: border-box; padding: 1.5rem .6rem .5rem; border-bottom: 1px solid var(--fio); text-align: left; }
+.cal-semana.janela { background: repeating-linear-gradient(135deg, var(--fio) 0 .08rem, transparent .08rem .55rem); }
+.cal-dia { position: absolute; left: .6rem; top: .35rem; font-size: 1.25rem; font-weight: 800; }
+.cal-jogo { display: flex; align-items: center; gap: .5rem; }
+.cal-jogo > span { min-width: 0; font-size: 1.1rem; line-height: 1.15; }
+.cal-jogo b { font-weight: 760; font-stretch: 84%; margin-right: .3rem; }
+.cal-jogo i:not(.res) { display: block; font-style: normal; font-size: 1.02rem; color: var(--tinta-2); }
+.cal-jogo .res { width: 1.35rem; height: 1.35rem; font-size: .9rem; vertical-align: middle; }
+.cal-nada { font-size: 1.1rem; color: var(--tinta-2); }
+.cal-semana.passou .cal-dia { font-weight: 500; }
+.cal-semana.agora { box-shadow: inset 0 0 0 .26rem var(--clube); }
+.cal-semana.agora .cal-dia::after { content: " esta semana"; font-weight: 640; font-size: 1rem; }
+.cal-semana.foco { background: var(--tinta); color: var(--papel); z-index: 1; }
+.cal-semana.foco :is(i:not(.res), .cal-nada) { color: inherit; opacity: .85; }
+
+/* ---------- clube ---------- */
+.clube-frase { font-size: 1.7rem; font-weight: 600; font-stretch: 92%; line-height: 1.3; padding-bottom: 1rem; border-bottom: .18rem solid var(--tinta); }
+.clube-baixo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2.6rem; padding-top: 1.4rem; }
+.clube-baixo .secao { padding-bottom: .5rem; border-bottom: 1px solid var(--fio-forte); }
+.tacas li { display: flex; align-items: baseline; gap: .8rem; padding: .35rem 0; font-size: 1.3rem; }
+.tacas b { font-size: 2.2rem; font-weight: 880; font-stretch: 62%; line-height: 1; min-width: 1.6rem; }
+.jogo-curto { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .8rem; width: 100%; box-sizing: border-box; padding: .42rem .6rem; border-bottom: 1px solid var(--fio); font-size: 1.2rem; }
+.jogo-curto > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jogo-curto > span:nth-of-type(1) { text-align: right; }
+.jogo-curto > b { font-size: 1.4rem; font-weight: 820; }
+.jogo-curto.foco { background: var(--tinta); color: var(--papel); }
+.folha-acoes { display: flex; flex-wrap: wrap; gap: .9rem; padding-top: 1.2rem; }
+.elenco-clube { --linha-h: 3.2rem; }
+
+/* ---------- ficha do jogador ---------- */
+.tela-ficha { display: grid; grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); gap: 0 2.4rem; padding-block: 0; }
+.tela-ficha > .folha { width: 100%; }
+.ficha-lado { position: relative; }
+.ficha-acoes { position: absolute; left: 0; bottom: 2.4rem; width: 17rem; display: flex; flex-direction: column; gap: .5rem; }
+.ficha-acoes .botao { width: 100%; background: var(--papel); color: var(--tinta); border-color: var(--tinta); }
+.ficha-acoes .botao small { font-size: 1.05rem; }
+.ficha-topo { display: flex; align-items: center; gap: 2rem; margin: -.4rem 0 1.2rem; }
+.ficha-topo .carteirinha { transform: rotate(-.8deg); flex: none; }
+.ficha-geral { min-width: 0; }
+.ficha-geral > b { display: block; font-size: 8.4rem; font-weight: 900; font-stretch: 62%; line-height: .78; }
+.ficha-geral > b.incerta { font-size: 5.6rem; line-height: .9; }
+.ficha-geral > span { display: block; font-size: 1.25rem; font-weight: 640; line-height: 1.25; padding: .8rem 0 .6rem; }
+.ficha-geral p { font-size: 1.4rem; letter-spacing: .06em; line-height: 1.35; }
+.ficha-geral small { font-size: 1.1rem; letter-spacing: 0; margin-left: .6rem; color: var(--tinta-2); }
+.ficha-geral em { display: inline-block; font-style: normal; font-size: 1.15rem; font-weight: 700; margin-top: .5rem; padding: .1rem .55rem; border: .14rem dashed var(--tinta); }
+.tela-ficha .folha > .abas { margin: 0 0 1rem; }
+.ficha-campo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2.2rem; }
+.ficha-campo .secao { margin: 0 0 .5rem; }
+.ficha-campo .faixa + .secao { margin-top: 1.1rem; }
+.ficha-radar .radar { margin: 0 auto; max-width: 100%; }
+.ficha-nota { font-size: 1.15rem; color: var(--tinta-2); padding-top: .5rem; }
+.ficha-tracos { padding-top: 1rem; }
+.ficha-tracos li { font-size: 1.2rem; line-height: 1.3; padding: .4rem 0; border-top: 1px solid var(--fio); }
+.ficha-tracos b { font-weight: 800; }
+.ficha-alerta { margin-top: .8rem; padding: .7rem 1rem; border: .2rem solid var(--cai); font-size: 1.3rem; }
+.ficha-alerta b { margin-right: .5rem; }
+.numeros { width: 100%; border-collapse: collapse; margin-bottom: 1.6rem; }
+.numeros :is(th, td) { padding: .55rem .4rem; border-bottom: 1px solid var(--fio); font-size: 1.35rem; text-align: right; font-weight: 640; }
+.numeros th { text-align: left; font-weight: 800; }
+.numeros thead td { font-size: 1.1rem; color: var(--tinta-2); font-weight: 560; }
+.numeros thead tr > * { border-bottom: .18rem solid var(--tinta); }
+
+/* ---------- jornal ---------- */
+.tela-gazeta { display: flex; justify-content: center; padding-block: 1.8rem 1.4rem; }
+.gazeta { width: min(100%, 104rem); height: 100%; box-sizing: border-box; padding: 1.2rem 2.4rem 1.6rem; display: flex; flex-direction: column; box-shadow: .5rem .5rem 0 -.1rem var(--papel-2), 0 1.6rem 3rem rgba(21, 24, 28, .3); }
+.gazeta > header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 2rem; font-size: 1.15rem; font-weight: 600; }
+.gazeta > header span:last-child { text-align: right; }
+.gazeta h1 { margin: 0; font-size: 5.6rem; font-weight: 900; font-stretch: 66%; line-height: .95; letter-spacing: -.01em; }
+.gazeta-lema { text-align: center; font-size: 1.15rem; padding: .35rem 0; margin-top: .6rem; border-block: .2rem solid var(--tinta); box-shadow: 0 .3rem 0 var(--papel), 0 .38rem 0 var(--tinta); }
+.gazeta-pagina { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); gap: 2.2rem; padding-top: 1.6rem; }
+.gazeta-capa { display: flex; flex-direction: column; min-height: 0; padding-right: 2.2rem; border-right: 1px solid var(--fio-forte); }
+.gazeta-capa h2 { margin: 0; }
+.gazeta-corpo { display: flex; gap: 2rem; padding: 1.4rem 0; flex: 1; min-height: 0; }
+.gazeta-foto { flex: none; }
+.gazeta-foto .foto { border: 0; box-shadow: none; filter: contrast(1.05) saturate(.75); }
+.gazeta-foto figcaption { font-size: 1.1rem; line-height: 1.2; padding-top: .5rem; color: var(--tinta-2); }
+.gazeta-escudos { width: 25rem; height: 23rem; display: flex; align-items: center; justify-content: center; gap: 1rem; background: radial-gradient(circle, rgba(21, 24, 28, .22) 22%, transparent 24%) 0 0 / .7rem .7rem, var(--papel-2); }
+.gazeta-chapeu { font-size: 1.25rem; font-weight: 760; padding-bottom: .6rem; border-bottom: .3rem solid var(--clube); display: inline-block; }
+.gazeta-texto { font-size: 1.85rem; font-weight: 500; line-height: 1.38; padding-top: 1rem; }
+.gazeta-classificados { display: grid; grid-template-columns: auto 1fr 1fr 1fr; gap: 1.4rem; align-items: center; padding-top: .8rem; border-top: .2rem solid var(--tinta); font-size: 1.1rem; line-height: 1.25; }
+.gazeta-classificados b { font-size: 1.5rem; font-weight: 860; font-stretch: 66%; }
+.gazeta-classificados p { padding-left: 1.4rem; border-left: 1px solid var(--fio-forte); }
+.gazeta-notas { overflow-y: auto; min-height: 0; margin: -.4rem -.8rem 0 0; padding-right: .8rem; }
+.gazeta-nota { display: block; width: 100%; box-sizing: border-box; padding: .7rem .8rem .8rem; border-bottom: 1px solid var(--fio-forte); }
+.gazeta-nota small { display: block; font-size: 1.05rem; color: var(--tinta-2); line-height: 1.2; }
+.gazeta-nota b { display: block; font-size: 1.6rem; font-weight: 820; font-stretch: 78%; line-height: 1.1; padding: .15rem 0 .2rem; }
+.gazeta-nota span { display: block; font-size: 1.2rem; line-height: 1.3; }
+.gazeta-nota.na-capa { box-shadow: inset .4rem 0 var(--clube); }
+.gazeta-nota.foco { background: var(--tinta); color: var(--papel); }
+.gazeta-nota.foco small { color: inherit; opacity: .8; }
+.gazeta-capa.foco { outline: .3rem solid var(--tinta); outline-offset: .5rem; }
+
+/* ---------- livro de atas ---------- */
+.ata-anos { overflow: hidden auto; min-height: 0; flex: 1; margin-left: -.8rem; }
+.ata-ano { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: .9rem; width: calc(100% - .5rem); box-sizing: border-box; padding: .55rem .8rem; font-size: 1.25rem; font-weight: 640; line-height: 1.1; transition: transform var(--t-foco); }
+.ata-ano b { font-size: 3rem; font-weight: 880; font-stretch: 62%; line-height: 1; }
+.ata-ano.foco { background: var(--foco); color: var(--foco-letra); transform: translateX(.45rem); }
+.tela-ata .folha { width: 100%; }
+.ata-vazia { font-size: 1.4rem; padding: .6rem 0 1.4rem; }
+.ata-campeoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.6rem; padding-bottom: 1.4rem; border-bottom: .2rem solid var(--tinta); }
+.ata-campeoes > div { display: flex; align-items: center; gap: 1.1rem; min-width: 0; }
+.ata-campeoes :is(span, i) { display: block; font-style: normal; font-size: 1.15rem; line-height: 1.2; color: var(--tinta-2); }
+.ata-campeoes b { display: block; font-size: 2rem; font-weight: 860; font-stretch: 66%; line-height: 1; padding: .25rem 0; }
+.ata-voce { padding: .9rem 0; border-bottom: 1px solid var(--fio-forte); font-size: 1.35rem; }
+.ata-voce b { font-weight: 860; margin-right: .8rem; }
+.ata-colunas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.2rem; padding-top: 1.2rem; }
+.ata-tabela { margin: .5rem 0 0; padding: 0; }
+.ata-tabela li { display: grid; grid-template-columns: 1.8rem auto minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .28rem .3rem; border-bottom: 1px solid var(--fio); font-size: 1.2rem; list-style: none; }
+.ata-tabela span { font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ata-tabela i { font-style: normal; font-weight: 760; }
+.ata-tabela .meu { background: var(--papel-2); font-weight: 760; box-shadow: inset .3rem 0 var(--clube); }
+.ata-premios { margin: .3rem 0 1.4rem; }
+.ata-premios li { display: grid; grid-template-columns: 1fr auto; padding: .45rem 0; border-bottom: 1px solid var(--fio); } .ata-premios b { grid-area: 2 / 1 / 3 / 3; }
+.ata-premios :is(span, i) { font-style: normal; font-size: 1.1rem; color: var(--tinta-2); }
+.ata-premios b { font-size: 1.4rem; font-weight: 780; font-stretch: 84%; line-height: 1.15; }
+
+/* ==================== carreira de técnico ==================== */
+
+/* A central: faixa de cima (carreira.css), letra ou figura à esquerda, papel à direita. */
+.tecnico { display: grid; grid-template-columns: minmax(0, 38fr) minmax(0, 62fr); grid-template-rows: auto minmax(0, 1fr); gap: 0 3rem; padding-block: 0; }
+.tecnico > .car-topo { grid-column: 1 / -1; }
+.tecnico > .folha { width: 100%; margin: 1.6rem 0 2rem; max-height: calc(100% - 3.6rem); }
+.tecnico > .folha > .titulo { font-size: 3.6rem; margin: 0 0 1rem; }
+.sinal { display: inline-flex; align-items: center; justify-content: center; width: 2.4rem; height: 2.4rem; box-sizing: border-box; border: .14rem solid currentColor; border-radius: 50%; font-style: normal; font-weight: 900; font-size: 1.6rem; line-height: 1; flex: none; }
+.sinal-forte { background: var(--tinta); color: var(--papel); border-color: var(--tinta); }
+.foco .sinal-forte { background: var(--papel); color: var(--tinta); border-color: var(--papel); }
+.tec-frase { font-size: 1.9rem; font-weight: 640; font-stretch: 88%; line-height: 1.25; padding-bottom: 1rem; }
+.tec-frase span { display: block; font-size: 1.2rem; font-weight: 500; font-stretch: 100%; color: var(--tinta-2); padding-top: .3rem; }
+.tec-rodape { font-size: 1.2rem; color: var(--tinta-2); padding: .6rem 0; }
+
+/* ---------- semana ---------- */
+.tecnico-semana { grid-template-columns: minmax(0, 54fr) minmax(0, 46fr); }
+.tec-parede { position: relative; }
+/* O cartaz do adversário colado na parede, meio torto e com fita nos cantos. */
+.proximo { position: absolute; right: 0; top: 2.6rem; bottom: 3rem; width: 62%; box-sizing: border-box; padding: 1.4rem 1.6rem 1.3rem; display: flex; flex-direction: column; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); transform: rotate(1.1deg); box-shadow: 0 0 0 .5rem var(--papel), .7rem 1.4rem 2.6rem rgba(21, 24, 28, .45); transition: transform var(--t-foco); }
+.proximo::before, .proximo::after { content: ""; position: absolute; top: -1.5rem; width: 6.5rem; height: 2rem; background: rgba(243, 245, 244, .78); box-shadow: 0 .1rem .3rem rgba(21, 24, 28, .25); }
+.proximo::before { left: -2.2rem; transform: rotate(-32deg); } .proximo::after { right: -2.2rem; transform: rotate(29deg); }
+.proximo.foco { transform: rotate(0) scale(1.012); box-shadow: 0 0 0 .8rem var(--tinta), .7rem 1.4rem 2.6rem rgba(21, 24, 28, .45); }
+.proximo > span { display: block; }
+.proximo .proximo-topo { display: flex; justify-content: space-between; gap: 1rem; font-size: 1.35rem; padding-bottom: 1.2rem; }
+.proximo-topo b { font-weight: 720; }
+.proximo-letra { flex: 1; min-height: 0; }
+.proximo .proximo-figura { display: flex; align-items: flex-end; justify-content: space-between; padding: 1rem .4rem 1.2rem; }
+.proximo-pe { font-size: 1.25rem; font-weight: 560; line-height: 1.25; padding-top: .8rem; border-top: .18rem solid currentColor; }
+.proximo-pe b { display: block; font-size: 1.9rem; font-weight: 860; font-stretch: 72%; line-height: 1.05; }
+.tec-papel .item { min-height: 3.9rem; }
+.tec-pe { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; padding: 1.3rem 0 1.4rem; }
+.tec-pe .secao { font-size: 1.5rem; margin-bottom: .3rem; }
+.tec-tabela .trecho li { grid-template-columns: 1.6rem auto minmax(0, 1fr) auto; }
+.tec-tabela { display: block; width: 100%; padding: .3rem .5rem; margin: -.3rem -.5rem; }
+.tec-tabela.foco { background: var(--tinta); color: var(--papel); }
+.tec-meta { font-size: 1.15rem; color: var(--tinta-2); padding: .1rem 0 1rem; }
+.tec-ultimo { display: flex; align-items: center; gap: .6rem; font-size: 1.15rem; line-height: 1.15; } .tec-ultimo b { font-size: 1.5rem; font-weight: 820; white-space: nowrap; }
+
+/* ---------- time ---------- */
+.tecnico-time { grid-template-columns: minmax(0, 52fr) minmax(0, 48fr); }
+.tec-campo { position: relative; min-height: 0; margin: 1rem 0 1.4rem; } .tec-campo > .prancha, .vivo-campo > .prancha { position: absolute; inset: 0; }
+.tec-quem { font-size: 1.25rem; color: var(--tinta-2); padding-top: .3rem; }
+.tec-acoes { display: flex; flex-wrap: wrap; gap: .9rem; padding: 1rem 0 1.2rem; }
+.tec-alerta { display: flex; align-items: center; gap: .9rem; padding: .45rem 0; font-size: 1.25rem; line-height: 1.2; } .tec-alerta .sinal { width: 1.9rem; height: 1.9rem; font-size: 1.25rem; }
+.tecnico-time .descricao { margin: .5rem 0 1rem; }
+
+/* ---------- elenco e mercado ---------- */
+.tecnico-elenco { grid-template-columns: minmax(0, 30fr) minmax(0, 70fr); }
+.tec-lado { justify-content: flex-end; padding-bottom: 2.4rem; }
+.tec-etiqueta { align-self: flex-start; max-width: 22rem; padding: .8rem 1.2rem .9rem; font-size: 1.2rem; line-height: 1.3; transform: rotate(-1deg); box-shadow: .3rem .6rem 1.4rem rgba(21, 24, 28, .3); } .tec-etiqueta b { display: block; font-size: 1.5rem; font-weight: 800; font-stretch: 82%; }
+.tecnico-elenco .folha, .tecnico-mercado .folha { height: calc(100% - 3.6rem); }
+.tec-elenco { --linha-h: 3.25rem; } .tec-elenco .folego { display: block; margin: 0; width: 100%; } .linha.foco .folego { border-color: var(--papel); background: transparent; } .linha.foco .folego:not(.folego-baixo) i { background: var(--papel); }
+.tec-marcado { box-shadow: inset .4rem 0 var(--tinta); } .tec-marcado.foco { box-shadow: inset .4rem 0 var(--papel); }
+.tec-fora:not(.foco) { color: var(--tinta-2); }
+.tec-troca b { font-weight: 660; } .foco .tec-troca b { font-weight: 800; }
+.foco .tec-troca b::before { content: "‹ "; } .foco .tec-troca b::after { content: " ›"; }
+.tela-comparar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); gap: 2.4rem; align-items: center; }
+.tela-comparar .folha { width: 100%; margin: 0; align-self: center; max-height: 100%; }
+.comparar-lado { display: flex; flex-direction: column; align-items: center; gap: 1.6rem; } .comparar-lado .carteirinha { transform: rotate(-1deg); } .comparar-lado:last-child .carteirinha { transform: rotate(1deg); }
+.comparar-topo { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; border-bottom: .2rem solid var(--tinta); padding-bottom: .8rem; } .comparar-topo b { font-size: 6rem; font-weight: 900; font-stretch: 62%; line-height: .78; } .comparar-topo b:last-child { text-align: right; } .comparar-topo span { font-size: 1.2rem; }
+.comparar-radar { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: .6rem 0; } .comparar-radar p { font-size: 1.1rem; color: var(--tinta-2); }
+
+.tecnico-mercado { grid-template-columns: minmax(0, 31fr) minmax(0, 69fr); }
+.tecnico-mercado .secao { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: .7rem; } .tecnico-mercado .secao span { font-size: 1.15rem; font-weight: 500; font-stretch: 100%; }
+.tec-mercado { --linha-h: 3.4rem; }
+.tec-bilhete { padding-top: 1.8rem; gap: 2.2rem; }
+.bilhete { padding: 1.8rem 1.8rem 2rem; transform: rotate(-1.2deg); box-shadow: .5rem 1rem 2rem rgba(21, 24, 28, .3); background-image: repeating-linear-gradient(180deg, transparent 0 3.35rem, var(--fio) 3.35rem 3.45rem); }
+.bilhete-texto { font-size: 1.75rem; font-weight: 560; line-height: 3.45rem; }
+.lacuna { display: inline; font-weight: 820; font-stretch: 84%; padding: .15rem .45rem; border-bottom: .2rem solid var(--tinta); line-height: 1.2; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.lacuna.foco { background: var(--tinta); color: var(--papel); } .lacuna.foco::before { content: "‹ "; } .lacuna.foco::after { content: " ›"; }
+.bilhete-nome { font-size: 1.2rem; font-weight: 700; padding-top: .6rem; }
+.observadores .secao { font-size: 1.6rem; display: block; } .observadores ul { border-top: .18rem solid currentColor; } .observadores li { display: flex; flex-direction: column; padding: .5rem 0; border-bottom: .1rem solid currentColor; } .observadores b { font-size: 1.35rem; font-weight: 800; font-stretch: 84%; line-height: 1.1; } .observadores span { font-size: 1.15rem; line-height: 1.2; } .observadores p { font-size: 1.15rem; font-weight: 600; padding-top: .8rem; }
+.olho { display: inline-flex; gap: .22rem; vertical-align: middle; } .olho i { width: .62rem; height: .95rem; box-sizing: border-box; border: .12rem solid currentColor; } .olho i.on { background: currentColor; }
+
+/* ---------- clube e campeonato ---------- */
+.tecnico-clube, .tecnico-campeonato { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); }
+.tec-portas { justify-content: center; }
+.tec-portas-nota { display: none; }
+.tec-metas li { display: flex; align-items: center; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--fio); } .tec-metas p { flex: 1; line-height: 1.2; } .tec-metas b { display: block; font-size: 1.4rem; font-weight: 740; font-stretch: 88%; } .tec-metas span { font-size: 1.15rem; color: var(--tinta-2); } .tec-metas em { font-style: normal; font-size: 1.1rem; font-weight: 700; border: .12rem solid currentColor; padding: .05rem .5rem; }
+.caixinha { width: 1.8rem; height: 1.8rem; box-sizing: border-box; border: .16rem solid var(--tinta); font-style: normal; font-weight: 900; font-size: 1.4rem; line-height: 1.5rem; text-align: center; flex: none; }
+.tec-sec .secao { padding: 1.2rem 0 .4rem; }
+.extrato > div { display: grid; grid-template-columns: 15rem 1fr 10rem; align-items: center; gap: 1.2rem; padding: .42rem 0; border-bottom: 1px solid var(--fio); font-size: 1.25rem; } .extrato b { text-align: right; font-weight: 740; white-space: nowrap; } .extrato i { height: .95rem; width: calc(var(--k) * 100%); }
+.extrato .entra i { background: var(--tinta); } .extrato .sai i { box-shadow: inset 0 0 0 .1rem var(--tinta); background: repeating-linear-gradient(115deg, var(--tinta) 0 .12rem, transparent .12rem .5rem); }
+.extrato .extrato-total { border-bottom: 0; border-top: .2rem solid var(--tinta); font-size: 1.45rem; font-weight: 800; }
+.garoto { min-height: 6.8rem; } .garoto .item-texto small { white-space: normal; line-height: 1.25; } .garoto-nota { display: block; text-align: right; } .garoto-nota b { display: block; font-size: 2.6rem; font-weight: 880; font-stretch: 62%; line-height: .95; } .garoto-nota small { font-size: 1.1rem; font-weight: 500; }
+.tec-gols { margin: 0; padding: 0; list-style: none; } .tec-gols li { display: grid; grid-template-columns: 2rem auto minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--fio); } .tec-gols b { font-size: 1.9rem; font-weight: 860; font-stretch: 66%; } .tec-gols p { font-size: 1.5rem; font-weight: 760; font-stretch: 84%; line-height: 1.1; } .tec-gols span { display: block; font-size: 1.15rem; font-weight: 500; font-stretch: 100%; color: var(--tinta-2); } .tec-gols i { font-style: normal; font-size: 2.6rem; font-weight: 880; font-stretch: 62%; line-height: 1; }
+.tec-ano { display: flex; align-items: center; gap: 1.2rem; padding: .6rem 0; border-bottom: 1px solid var(--fio); font-size: 1.5rem; font-weight: 700; } .tec-ano b { font-size: 2.6rem; font-weight: 880; font-stretch: 62%; line-height: 1; }
+
+/* ---------- mesa de negociação ---------- */
+.tela-mesa { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 0 2.4rem; padding-block: 0; }
+.tela-mesa .folha { width: 100%; align-self: end; margin-bottom: 0; padding-bottom: 2rem; }
+.mesa-lado { display: flex; align-items: flex-end; padding-bottom: 2.6rem; }
+.mesa-lado .fala { max-width: 100%; padding: 1.3rem 1.8rem 1.4rem; background: var(--papel) var(--grao, none); color: var(--tinta); border: 0; font-size: 2.1rem; font-weight: 700; font-stretch: 84%; line-height: 1.2; transform: rotate(-1deg); box-shadow: .4rem .8rem 1.8rem rgba(21, 24, 28, .35); }
+.fala-duro { border-left: .8rem solid var(--tinta) !important; } .fala-ruim { background: var(--tinta) !important; color: var(--papel) !important; } .fala-bom { border-left: .8rem solid var(--sobe) !important; }
+.mesa-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-bottom: 1rem; border-bottom: .2rem solid var(--tinta); } .mesa-topo .titulo { font-size: 3.4rem; margin: 0; }
+.cafes { display: flex; align-items: flex-end; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; flex: none; } .cafes small { width: 100%; text-align: right; font-size: 1.1rem; line-height: 1; }
+.cafes svg { width: 3.1rem; display: block; fill: none; stroke: var(--tinta); stroke-width: 2.6; } .cafes .cheia .xicara { fill: var(--tinta); } .cafes .vazia .vapor { display: none; } .cafes .vazia { opacity: .5; transform: rotate(-14deg); }
+.mesa-quem { display: flex; align-items: center; gap: 1.2rem; padding: .9rem 0; border-bottom: 1px solid var(--fio-forte); } .mesa-quem p { flex: 1; } .mesa-quem b { display: block; font-size: 2rem; font-weight: 840; font-stretch: 76%; line-height: 1.05; } .mesa-quem span { font-size: 1.2rem; color: var(--tinta-2); }
+.tela-mesa .dados { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); } .mesa-porque { font-size: 1.3rem; font-weight: 640; padding-top: .8rem; }
+.regua-preco { position: relative; flex: none; height: 1rem; margin: 4.5rem 0 4rem; background: var(--papel-2); box-shadow: inset 0 0 0 .1rem var(--fio-forte); } .regua-preco em { position: absolute; left: 0; top: 0; bottom: 0; background: var(--clube); box-shadow: inset 0 0 0 .1rem var(--tinta); transition: width .12s; }
+.regua-preco i { position: absolute; z-index: 1; width: 12rem; margin-left: -6rem; text-align: center; font-style: normal; font-size: 1.1rem; line-height: 1.05; } .regua-preco i b { display: block; font-size: 1.45rem; font-weight: 820; font-stretch: 80%; } .regua-preco .minha { bottom: 1.6rem; } .regua-preco .deles { top: 1.7rem; }
+.regua-preco i::after { content: ""; position: absolute; left: 50%; width: .3rem; margin-left: -.15rem; height: 1.9rem; background: var(--tinta); } .regua-preco .minha::after { top: 100%; margin-top: .1rem; } .regua-preco .deles::after { bottom: 100%; margin-bottom: .1rem; }
+.mesa-acoes { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: 1.4rem; } .mesa-assinado { padding-top: 1.6rem; } .mesa-numero { font-size: 1.7rem; font-weight: 680; padding-top: 1.4rem; } .mesa-fim { padding: 2rem 0 1rem; font-size: 1.5rem; }
+.tela-mesa .descricao { margin-top: .7rem; } .tela-mesa .valor { min-height: 4.7rem; }
+
+/* ---------- propostas, demissão, convites ---------- */
+.tela-oferta { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); gap: 0 2.4rem; align-items: center; padding-block: 1.6rem; }
+.carta { box-sizing: border-box; max-height: 100%; overflow-y: auto; padding: 1.8rem 2.6rem 1.8rem; transform: rotate(.5deg); box-shadow: .5rem 1rem 2.4rem rgba(21, 24, 28, .35); }
+.carta header { display: flex; align-items: center; gap: 1.2rem; padding-bottom: 1rem; border-bottom: .3rem double var(--tinta); } .carta header b { display: block; font-size: 2.4rem; font-weight: 860; font-stretch: 66%; line-height: 1; } .carta header span { font-size: 1.15rem; color: var(--tinta-2); }
+.carta-texto { font-size: 1.6rem; line-height: 1.35; padding: 1.2rem 0 .4rem; } .carta-valor { font-size: 6.4rem; font-weight: 900; font-stretch: 62%; line-height: .95; } .carta-juizo { font-size: 1.35rem; font-weight: 700; padding: .4rem 0 1rem; }
+.carta-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; padding-top: 1.4rem; } .carta-acoes > :first-child, .carta-mais { grid-column: 1 / -1; } .carta .descricao { margin-top: .6rem; font-size: 1.25rem; min-height: 1.35em; max-width: none; }
+.tela-demitido { display: block; } .demitido-cartaz { position: absolute; left: -4%; right: -4%; top: 36%; padding: 2.2rem 7%; box-sizing: border-box; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); transform: rotate(-3deg); clip-path: polygon(0 2%, 22% 0, 47% 3%, 73% 1%, 100% 4%, 100% 97%, 81% 100%, 55% 96%, 28% 99%, 0 96%); }
+.tela-demitido .folha { position: absolute; right: var(--margem); bottom: 1.6rem; width: 38rem; margin: 0; } .tela-demitido .botao { margin-top: 1.4rem; } .tela-demitido header { display: flex; align-items: center; justify-content: flex-start; gap: 1rem; font-size: 1.7rem; font-stretch: 80%; } .tela-demitido .carimbo { position: absolute; right: 1.4rem; top: -4rem; }
+.tela-convites { display: grid; grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); gap: 2.6rem; align-items: center; } .tela-convites .folha { width: 100%; align-self: center; }
+.convites { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 22rem)); gap: 1.8rem; justify-content: center; }
+.convite { display: flex; flex-direction: column; gap: 1.6rem; box-sizing: border-box; min-height: 38rem; padding: 1.6rem 1.4rem; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); box-shadow: 0 0 0 .45rem var(--papel), .5rem 1rem 2rem rgba(21, 24, 28, .35); transition: transform var(--t-foco); } .convite small { margin-top: auto; font-size: 1.2rem; font-weight: 620; line-height: 1.25; } .convite.foco { transform: translateY(-1rem); box-shadow: 0 0 0 .8rem var(--tinta), .5rem 1rem 2rem rgba(21, 24, 28, .35); }
+
+/* ---------- escolher o clube ---------- */
+.tela-clubes { padding-block: 0; }
+.clubes-lado { position: absolute; left: var(--margem); bottom: 14.6rem; width: 27rem; } .clubes-onde { font-size: 1.3rem; font-weight: 700; } .clubes-frase { font-size: 1.75rem; font-weight: 640; font-stretch: 86%; line-height: 1.25; padding: .3rem 0 1.2rem; }
+.clubes-papel { position: absolute; right: var(--margem); top: 2.4rem; width: 36rem; box-sizing: border-box; padding: 1.6rem 2rem 1.4rem; transform: rotate(.7deg); box-shadow: .5rem 1rem 2.4rem rgba(21, 24, 28, .35); }
+.clubes-papel header { padding-bottom: .8rem; border-bottom: .2rem solid var(--tinta); } .clubes-papel header b { display: block; font-size: 2.6rem; font-weight: 880; font-stretch: 64%; line-height: 1; } .clubes-papel header span { font-size: 1.2rem; color: var(--tinta-2); }
+.proposta div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: baseline; gap: .8rem; padding: .62rem 0; border-bottom: 1px solid var(--fio); } .proposta dt { font-size: 1.15rem; color: var(--tinta-2); } .proposta dd { font-size: 1.35rem; font-weight: 560; line-height: 1.2; } .proposta dd b { font-weight: 820; }
+.proposta .forte { display: block; } .proposta .forte dd { font-size: 2.3rem; font-weight: 860; font-stretch: 70%; line-height: 1.05; padding-top: .1rem; }
+.contas { display: inline-flex; gap: .3rem; margin-right: .7rem; } .contas i { width: 1.05rem; height: 1.05rem; border-radius: 50%; box-sizing: border-box; border: .16rem solid currentColor; } .contas i.on { background: currentColor; }
+.clubes-assina { position: relative; padding-top: 4.2rem; } .linha-assina { position: relative; display: block; width: 62%; border-top: .1rem solid var(--tinta); } .linha-assina .assinatura { position: absolute; left: .6rem; bottom: .3rem; } .linha-assina i { font-style: normal; font-size: 1.1rem; color: var(--tinta-2); } .clubes-assina .carimbo { position: absolute; right: -.6rem; bottom: -.4rem; }
+.clubes-parede { position: absolute; left: 0; right: 0; bottom: 0; padding: 1rem var(--margem) 1.1rem; background: var(--papel) var(--grao, none); color: var(--tinta); }
+.clubes-fila { display: grid; grid-template-columns: 7rem repeat(10, minmax(0, 1fr)); align-items: center; justify-items: center; } .clubes-fila > span { justify-self: start; font-size: 1.3rem; font-weight: 760; font-stretch: 84%; }
+.clubes-escudo { padding: .5rem 1.3rem; transition: transform var(--t-foco); } .clubes-escudo.foco { background: var(--tinta); transform: scale(1.14); }
+
+/* ---------- simulação ao vivo ---------- */
+.tela-aovivo { padding-block: 0; display: flex; flex-direction: column; }
+.vivo-placar { display: flex; align-items: center; justify-content: center; gap: 2.4rem; height: 28%; flex: none; }
+.vivo-meio { text-align: center; padding: .9rem 2.4rem 1rem; min-width: 19rem; box-shadow: .4rem .8rem 2rem rgba(21, 24, 28, .4); } .vivo-meio span { display: block; font-size: 1.2rem; font-weight: 640; } .vivo-gols { display: block; font-size: 8rem; font-weight: 900; font-stretch: 62%; line-height: .92; white-space: nowrap; } .vivo-meio .vivo-relogio { font-size: 2.2rem; font-weight: 860; font-stretch: 70%; line-height: 1; }
+.vivo-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 38fr) minmax(0, 34fr) minmax(0, 28fr); gap: 1.6rem; padding-bottom: 1.6rem; }
+.vivo-sumula { display: flex; flex-direction: column; min-height: 0; padding: 1.4rem 1.6rem 0; } .vivo-lances { flex: 1; min-height: 0; overflow: hidden; margin: .8rem 0 0; padding: 0; list-style: none; border-top: .18rem solid var(--tinta); }
+.lance { display: grid; grid-template-columns: 3rem 1.2rem minmax(0, 1fr) auto; gap: .7rem; padding: .55rem 0; border-bottom: 1px solid var(--fio); font-size: 1.25rem; line-height: 1.28; } .lance b { font-weight: 800; text-align: right; } .lance em { font-style: normal; font-size: 1.6rem; font-weight: 860; }
+.lance i { width: 1rem; height: 1rem; margin-top: .25rem; box-sizing: border-box; } .lance-gol i { border-radius: 50%; background: currentColor; } .lance-amarelo i { width: .8rem; background: #f4c81f; box-shadow: 0 0 0 .1rem var(--tinta); } .lance-vermelho i { width: .8rem; background: #c8281e; box-shadow: 0 0 0 .1rem var(--tinta); }
+.lance-gol { background: var(--tinta); color: var(--papel); font-size: 1.45rem; font-weight: 640; padding: .8rem .8rem .8rem 0; } .lance-forte p { font-weight: 700; }
+.vivo-campo { position: relative; min-height: 0; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); box-shadow: 0 0 0 .45rem var(--papel), .5rem 1rem 2rem rgba(21, 24, 28, .35); overflow: hidden; } .vivo-campo .prancha-letra { display: none; } .vivo-banco { align-self: start; padding: 1.2rem 1.4rem 1rem; } .vivo-banco .valor { padding: .3rem .2rem; } .vivo-banco .valor-atual { min-width: 9.5rem; } .vivo-banco .botao { width: 100%; margin: .4rem 0; box-sizing: border-box; } .vivo-legenda { font-size: 1.1rem; color: var(--tinta-2); padding-top: .8rem; }
+.tela-gol { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding-bottom: 3rem; } .gol-placar { display: flex; align-items: center; gap: 1.6rem; padding: .8rem 1.8rem; } .gol-placar b { font-size: 5.4rem; font-weight: 900; font-stretch: 62%; line-height: .95; }
+.tela-gol .gol-quem { background: var(--tinta); color: var(--papel); padding: 1rem 1.8rem 1.1rem; } .tela-gol .gol-quem b { display: block; font-size: 4.6rem; font-weight: 880; font-stretch: 62%; line-height: .95; text-transform: uppercase; } .tela-gol .gol-quem span { font-size: 1.5rem; }
+.clube-cel { font-stretch: 88%; }
+.comparar-nome .foto { margin-inline: auto; } .comparar-nome { padding: 1.4rem 1.2rem 1.2rem; text-align: center; box-sizing: border-box; width: 100%; } .comparar-nome b { display: block; font-size: 2.2rem; font-weight: 860; font-stretch: 66%; line-height: 1; padding: .8rem 0 .3rem; } .comparar-nome span:last-child { font-size: 1.15rem; line-height: 1.2; display: block; }
+
+/* O botão que fecha o negócio fica embaixo dos campos: descer chega nele, não no cancelar. */
+.venda ~ .dialogo-botoes > .botao:first-child { flex: 1; }
+
+/* "Lateral-esquerdo" inteiro na carteirinha: a coluna da posição é a mais larga. */
+:is(.ficha-topo, .comparar-lado, .mesa-assinado) .cart-dados dl { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); } :is(.ficha-topo, .comparar-lado) .cart-dados dd { font-stretch: 76%; }
+
+/* ==================== telas menores ==================== */
+/* Abaixo de 800 px de altura a letra para de encolher (tokens.css) e a folha fica mais
+   curta em rem: apertam as alturas, não o texto. */
+@media (max-height: 800px) {
+  .liga { --linha-h: 3.6rem; } .tela-artilheiros .liga { --linha-h: 3.4rem; } .liga .linha .liga-clube b { font-size: 1.5rem; font-stretch: 66%; } .liga .liga-clube .escudo { width: 2.1rem !important; height: 2.1rem !important; margin-right: .4rem; } .clube-cel { font-stretch: 68%; }
+  .cal-semana { height: 8.2rem; padding-top: 1.4rem; } .folhinha strong { font-size: 13rem; }
+  .gazeta-foto .foto { width: 13.5rem; height: 18rem; } .gazeta-escudos { width: 18rem; height: 16rem; } .gazeta-corpo { padding: 1rem 0; }
+  .ata-tabela span { font-stretch: 70%; } .ata-tabela li { padding-block: .2rem; } .ata-premios { margin-bottom: .9rem; } .ata-premios li { padding: .3rem 0; } .ata-colunas { gap: 1.6rem; }
+  .comparar-radar { padding: 0; } .comparar-radar .radar { width: 14.5rem !important; } .comparar-topo b { font-size: 5rem; } .tela-comparar .folha { padding-block: 1.2rem; }
+  .tec-tabela .trecho li { font-size: 1.15rem; font-stretch: 72%; gap: .45rem; padding: 0 .3rem; } :is(.tec-elenco, .tec-mercado, .elenco-clube) .linha b { font-stretch: 80%; } .tec-pe { grid-template-columns: 1.15fr 1fr; gap: 1.4rem; }
+  .tela-mesa .folha { padding: 1.2rem 1.8rem 1.1rem; } .tela-mesa .valor { min-height: 3.7rem; } .mesa-topo { padding-bottom: .6rem; } .mesa-topo .titulo { font-size: 2.9rem; } .cafes svg { width: 2.5rem; }
+  .mesa-quem { padding: .5rem 0; } .mesa-quem .foto { width: 3.6rem; height: 4.8rem; } .regua-preco { margin: 3.7rem 0 3.3rem; } .regua-preco .minha { bottom: 1.4rem; } .regua-preco .deles { top: 1.5rem; } .mesa-acoes { padding-top: .8rem; } .tela-mesa .descricao { margin-top: .4rem; }
+  .tec-elenco, .tec-mercado { --linha-h: 2.95rem; } .tec-mercado .linha b { font-stretch: 72%; }
+}
+/* 4:3: menos largura para o papel. */
+@media (max-aspect-ratio: 3/2) {
+  .tela-mesa { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); gap: 0 1.6rem; } .filtros { grid-template-columns: 1fr; } .filtros .valor { min-height: 3.2rem; }
+  .liga .linha .liga-clube b { font-size: 1.36rem; font-stretch: 62%; } .liga .liga-clube .escudo { width: 1.9rem !important; height: 1.9rem !important; margin-right: .3rem; }
+  .ata-tabela li { padding-block: .08rem; } .ata-campeoes { padding-bottom: .9rem; gap: 1rem; } .ata-campeoes .escudo { width: 3.6rem !important; height: 3.6rem !important; } .ata-campeoes b { font-size: 1.6rem; } .ata-voce { padding: .6rem 0; font-size: 1.2rem; }
+  .ata-colunas { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1.6rem; } .ata-colunas > div:last-child { grid-column: 1 / 3; display: grid; grid-auto-flow: column; grid-template: auto auto / repeat(2, minmax(0, 1fr)); column-gap: 1.6rem; }
+  .tec-troca { font-stretch: 74%; } .tec-pe { grid-template-columns: 1fr; gap: 1rem; } .clubes-papel { width: 31rem; padding-inline: 1.5rem; } .proposta div { grid-template-columns: 8.4rem minmax(0, 1fr); }
+  .vivo-placar { gap: 1rem; } .vivo-placar > .escudo { width: 5.2rem !important; height: 5.2rem !important; } .vivo-campo .peca { transform: translate(-50%, -2.1rem) scale(.78); transform-origin: 50% 2.1rem; }
+  .vivo-banco .valor { flex-wrap: wrap; } .vivo-banco .valor-nome { width: 100%; } .vivo-banco .valor-caixa { width: 100%; justify-content: space-between; }
+  .chave { --vao: 1.5rem; } .chave-lado > .escudo { display: none; } .chave-lado { font-stretch: 62%; font-size: 1.12rem; } .chave-fase h3 b { font-size: 1.35rem; }
+  .jogo-curto { font-stretch: 66%; gap: .5rem; } .clube-baixo { grid-template-columns: 10.5rem minmax(0, 1fr); gap: 1.6rem; }
+  .ficha-topo { gap: 1.2rem; } .ficha-topo .cart-dados dl { column-gap: .7rem; } .ficha-topo .cart-dados dd { font-size: 1.22rem; font-stretch: 66%; } .ficha-geral small { display: block; margin: 0; } .ficha-geral > b { font-size: 6.4rem; } .ficha-geral > b.incerta { font-size: 4.2rem; } .ficha-campo { gap: 1.4rem; }
+  .faixa { grid-template-columns: 7.4rem minmax(0, 1fr) 4rem auto; gap: .6rem; }
+  .tecnico { column-gap: 1.8rem; } .tela-comparar { gap: 1.4rem; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1fr); }
+}
+.ata-branco div { padding: 1.1rem 0 .5rem; } .ata-branco dt { font-size: 1.3rem; font-weight: 720; } .ata-branco dd { margin-top: 2rem; padding-top: .45rem; border-top: .14rem solid var(--tinta); font-size: 1.2rem; color: var(--tinta-2); }

@@ -17,12 +17,12 @@ const PART = {
   anL: 'legs', anR: 'legs', amL: 'legs', amR: 'legs',
   roll: 'hips', yawP: 'hips', shift: 'hips', drop: 'hips', fwdS: 'hips',
   lean: 'torso', twist: 'torso', sway: 'torso',
-  shL: 'arms', shR: 'arms', elL: 'arms', elR: 'arms', abd: 'arms', abA: 'arms',
+  shL: 'arms', shR: 'arms', elL: 'arms', elR: 'arms', abd: 'arms', abA: 'arms', twL: 'arms', twR: 'arms',
   head: 'head', nod: 'head',
 };
 // Espelho: troca esquerda e direita e inverte o que é lateral.
 const SWAP = { thL: 'thR', thR: 'thL', knL: 'knR', knR: 'knL', hxL: 'hxR', hxR: 'hxL', hyL: 'hyR', hyR: 'hyL',
-  anL: 'anR', anR: 'anL', amL: 'amR', amR: 'amL', shL: 'shR', shR: 'shL', elL: 'elR', elR: 'elL' };
+  anL: 'anR', anR: 'anL', amL: 'amR', amR: 'amL', shL: 'shR', shR: 'shL', elL: 'elR', elR: 'elL', twL: 'twR', twR: 'twL' };
 const NEG = { roll: 1, twist: 1, yawP: 1, sway: 1, head: 1, shift: 1, abA: 1 };
 
 // Curva suave pelos pontos (Catmull-Rom): velocidade contínua, sem parar em

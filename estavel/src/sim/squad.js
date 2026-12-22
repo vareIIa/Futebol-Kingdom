@@ -38,6 +38,28 @@ export const FORMATIONS = {
 
 export const formationOf = (name) => FORMATIONS[String(name || '').trim()] || FORMATION_442;
 
+// Função de cada vaga em campo, que a IA sem a bola usa (tactics.js):
+//   GK goleiro · CB zagueiro · FB lateral (linha de quatro, ou ala da linha de cinco)
+//   WB ala da linha de três · DM volante · CM meia central · AM meia ofensivo
+//   WM meia aberto · W ponta · ST centroavante.
+// O volante é o meia central mais recuado (com dois ou mais no meio); entre
+// os da mesma altura, o de vaga menor.
+export function functionsOf(slots) {
+  const nDF = slots.filter((s) => s.role === 'DF').length;
+  const central = slots.map((s, i) => ({ s, i })).filter(({ s }) => s.role === 'MF' && Math.abs(s.z) < 0.55)
+    .sort((a, b) => a.s.x - b.s.x || a.i - b.i);
+  const dm = central.length >= 2 || (central[0] && central[0].s.x <= -0.3) ? central[0].i : -1;
+  return slots.map((s, i) => {
+    const az = Math.abs(s.z);
+    if (s.role === 'GK') return 'GK';
+    if (s.role === 'DF') return nDF >= 4 && az >= 0.45 ? 'FB' : 'CB';
+    if (s.role === 'FW') return az >= 0.45 ? 'W' : 'ST';
+    if (az >= 0.55) return nDF === 3 ? 'WB' : s.x > -0.12 ? 'W' : 'WM';
+    if (i === dm) return 'DM';
+    return s.x >= -0.15 ? 'AM' : 'CM';
+  });
+}
+
 // Nota de time (0 a 100) para a escala do jogo: 70 é a média (0,5).
 const R = (v) => Math.max(0.05, Math.min(0.95, 0.5 + ((v == null ? 70 : v) - 70) / 100));
 

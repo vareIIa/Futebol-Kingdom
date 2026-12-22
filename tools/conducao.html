@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Condução — medidas</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #dfe6f0; font: 12px ui-monospace, Consolas, monospace; }
+    canvas { display: block; } pre { margin: 8px; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="out" width="1" height="1"></canvas>
+  <pre id="txt"></pre>
+  <!--
+    Ferramenta de desenvolvimento: conduz a bola por roteiros do direcional com um
+    jogador só em campo e mede a animação desenhada a 120 quadros por segundo.
+    Sem ?tira não usa WebGL (leve).
+
+    ?raiz=/estavel/src   mede outra cópia do jogo (antes e depois)
+    ?cenas=trote,vira180 só essas (padrão: todas)      ?id=9  jogador (estilo)
+    ?chutes=1            passes e chutes em vez da condução (6 momentos da passada cada um)
+    ?dribles=1           os dribles do catálogo saindo da condução (12 vezes cada: dois
+                         lados, quatro velocidades, momentos diferentes da passada)
+    ?tira=vira180        desenha a cena: &view=side|front|q34|q34b|back|jogo &de=passo
+                         &cada=N &n=N &cols=N &tw=px &dist=m
+    Resultado em window.res[cena] e no texto; o título vira "pronto".
+    No console: jogo(semente, seg, de) mede uma partida IA contra IA com os 22
+    desenhados; segue(semente, jogador, de, ate) conta passo a passo um jogador dela;
+    falhas(cena), trancos([cenas]) e serie(cena, perna, de, ate) dizem onde a cena erra.
+
+    Medidas:
+      toque    distância (cm) da chuteira à bola em cada mudança de velocidade dela
+               (todas, também a guia que a segura): mediana / p90 / máximo; fora =
+               % acima de 3 cm
+      bola     distância bola–corpo na simulação (m): mediana / p90 / máximo
+      dentro   % dos quadros com a chuteira mais de 1 cm dentro da bola, e o pior (cm)
+      desliza  quanto o pé anda enquanto está no chão (cm): p90 / máximo
+      tranco   variação da velocidade angular de um passo (1/60 s) para o outro (graus),
+               p99 / máximo, por grupo: pernas, tronco (corpo e coluna), braços, cabeça
+      estalos  por segundo: trancos acima de 12° nas pernas ou 6° do quadril para cima
+      fase     correlação entre o giro do quadril e o dos ombros a cada passo
+               (-1 = em oposição, como numa corrida de verdade; +1 = bloco duro)
+      giro     amplitude (desvio, graus) do giro do quadril / dos ombros / balanço do braço
+      apoio    tempo médio com cada pé no chão (ms, E/D) e % do tempo no ar
+      lado     quanto o quadril vai de um pé para o outro / sobe e desce (desvio, cm)
+
+    Passes e chutes (média; o que importa pelo pior caso vem depois da barra):
+      sai      ms do comando até a bola sair do pé
+      contato  distância (cm) da chuteira à bola quando ela sai; dentro = o pior antes disso
+      recuo    quanto o pé fica atrás da bola no alto do balanço (cm) / caminho do pé até ela (cm)
+      sobe     altura do pé na continuação (cm)
+      v        velocidade no comando, a menor depois e a de 40 passos depois (m/s)
+      desliza  pé que anda no chão (cm, pior) · tranco como na condução (graus, pior)
+  -->
+  <script type="module">
+    import * as THREE from 'three';
+    const q = new URLSearchParams(location.search);
+    const raiz = q.get('raiz') || '/src';
+    const { Match, IDLE_INPUT } = await import(raiz + '/sim/match.js');
+    const { PlayerView, BallView } = await import(raiz + '/render/actors.js');
+    const { BALL } = await import(raiz + '/config.js');
+    const { SKILLS } = await import(raiz + '/sim/skills.js');
+    const { makeRng } = await import(raiz + '/sim/util.js');
+
+    const DT = 1 / 60, SUB = 2;
+    const cis = (a, o = {}) => ({ moveX: Math.cos(a), moveZ: Math.sin(a), ...o });
+    // Direcional ao acaso, com semente: rumo, força e pique novos a cada 8 a 55 passos.
+    const acaso = (semente) => {
+      let r, ate = 0, e = {};
+      return (i, p) => {
+        if (i === 0) { ate = 0; r = makeRng(semente); }
+        if (i >= ate) {
+          ate = i + 8 + Math.floor(r() * 47);
+          const u = r(), casa = Math.atan2(-p.z, -p.x), longe = Math.hypot(p.x / 34, p.z / 22) > 1;
+          const a = longe ? casa + (r() - 0.5) : r() * Math.PI * 2;
+          const f = u < 0.1 ? 0 : u < 0.25 ? 0.35 + 0.4 * r() : 1;
+          e = { moveX: Math.cos(a) * f, moveZ: Math.sin(a) * f, sprint: f === 1 && r() < 0.4, closeHeld: r() < 0.12 };
+        }
+        return e;
+      };
+    };
+    // Cada cena: quantos passos e a entrada do passo i.
+    const CENAS = {
+      trote: { n: 300, em: () => cis(0) },
+      pique: { n: 300, em: () => cis(0, { sprint: true }) },
+      curta: { n: 300, em: () => cis(0, { closeHeld: true }) },
+      devagar: { n: 300, em: () => ({ moveX: 0.42 }) },
+      girando: { n: 300, em: (i) => cis(i * 2 * Math.PI / 100) },
+      zigue: { n: 320, em: (i) => cis((Math.floor(i / 32) % 2 ? 1 : -1) * 0.85) },
+      vira90: { n: 360, em: (i) => cis([0, 1, 0, -1][Math.floor(i / 45) % 4] * Math.PI / 2) },
+      vira180: { n: 360, em: (i) => cis(Math.floor(i / 60) % 2 ? Math.PI : 0) },
+      vira180pique: { n: 360, em: (i) => cis(Math.floor(i / 60) % 2 ? Math.PI : 0, { sprint: true }) },
+      paraanda: { n: 400, em: (i) => (i % 100 < 45 ? {} : cis(0, { sprint: i % 200 > 100 })) },
+      acaso: { n: 1500, em: acaso(11) },
+      acaso2: { n: 1500, em: acaso(77) },
+    };
+    // Passes e chutes: o comando sai no passo K + fase (a fase muda o momento da passada).
+    const K = 12;
+    let fase = 0;
+    const chute = (corre, btn, { x0 = -20, mais = {}, segura = 0, foge = 0 } = {}) => {
+      const S = { n: 90, x0, chute: true, solta: btn === 'shoot' ? 0 : segura }; // solta: em que passo o botão sobe
+      S.em = (i) => {
+        const j = i - K - fase, e = { ...corre, ...(j >= 0 && foge ? cis(foge) : 0), ...mais }, tiro = btn === 'shoot';
+        if (tiro) { e.shootHeld = j < 0 && j >= -segura; e.shootPressed = j === -segura; e.shootReleased = j === 0; }
+        else if (j >= 0) { e[btn + 'Pressed'] = j === 0; e[btn + 'Held'] = j < segura; }
+        return e;
+      };
+      return S;
+    };
+    const trote = cis(0), pique = cis(0, { sprint: true });
+    const CHUTES = {
+      passe_parado: chute({}, 'pass', { segura: 3 }),
+      passe_trote: chute(trote, 'pass', { segura: 3 }),
+      passe_pique: chute(pique, 'pass', { segura: 3 }),
+      passe_dentro: chute(trote, 'pass', { foge: -0.8 }), // cruzando o corpo do destro
+      passe_fora: chute(trote, 'pass', { foge: 0.9 }),    // para o lado do pé bom: parte de fora
+      passe_segurado: chute(trote, 'pass', { segura: 22 }),
+      forte_parado: chute({}, 'pass', { segura: 22 }),
+      passe_forte: chute(trote, 'pass', { segura: 10, mais: { finesseHeld: true } }),
+      enfiada: chute(trote, 'through'),
+      lancamento: chute(trote, 'lob', { segura: 14 }),
+      rapido_parado: chute({}, 'shoot', { x0: 28, segura: 3 }),
+      rapido_trote: chute(trote, 'shoot', { x0: 25, segura: 3 }),
+      rapido_pique: chute(pique, 'shoot', { x0: 22, segura: 3 }),
+      chute_parado: chute({}, 'shoot', { x0: 28, segura: 18 }),
+      chute_trote: chute(trote, 'shoot', { x0: 25, segura: 18 }),
+      chute_pique: chute(pique, 'shoot', { x0: 22, segura: 26 }),
+      colocado: chute(trote, 'shoot', { x0: 25, segura: 16, mais: { finesseHeld: true } }),
+      cavadinha: chute(trote, 'shoot', { x0: 25, segura: 14, mais: { chipHeld: true } }),
+    };
+    Object.assign(CENAS, CHUTES);
+    // Dribles saindo da condução: a cada CICLO passos começa um, sem erro sorteado.
+    const CICLO = 110, VEZES = 12;
+    const DRIBLES = {};
+    for (const id of Object.keys(SKILLS || {})) {
+      if (SKILLS[id].base) continue;
+      let ida = 0;
+      DRIBLES['d_' + id] = { n: CICLO * VEZES, em: (i, p, m) => {
+        const c = Math.floor(i / CICLO), j = i % CICLO, jeito = Math.floor(c / 2) % 4;
+        if (j === 0) ida = p.x > 0 ? Math.PI : 0;
+        if (j === 44 + (c * 5) % 12 && m.owner === p) {
+          p.stars = 5; p.skillCd = 0; p.skillChain = 0; m.rng = () => 0.999;
+          m.startSkill(p, id, (c >> 2) % 2 ? 1 : -1);
+        }
+        const sai = j > 56 ? p.facing : ida;
+        return jeito === 0 ? cis(sai) : jeito === 1 ? cis(sai, { sprint: true }) : jeito === 2 ? cis(sai, { closeHeld: true }) : { moveX: 0.5 * Math.cos(sai), moveZ: 0.5 * Math.sin(sai) };
+      } };
+    }
+    Object.assign(CENAS, DRIBLES);
+
+    const v3 = new THREE.Vector3(), _inv = new THREE.Matrix4(), _l = new THREE.Vector3();
+    const BOOT = [[0.2, -0.045, 0.055], [0.2, -0.045, -0.055], [-0.06, -0.045, 0.055], [-0.06, -0.045, -0.055]];
+    const bootBall = (lg, x, y, z) => {
+      _inv.copy(lg.ankle.matrixWorld).invert();
+      _l.set(x, y, z).applyMatrix4(_inv);
+      const cx = Math.max(-0.06, Math.min(0.2, _l.x)), cy = Math.max(-0.045, Math.min(0.045, _l.y)), cz = Math.max(-0.055, Math.min(0.055, _l.z));
+      const d = Math.hypot(_l.x - cx, _l.y - cy, _l.z - cz);
+      return (d > 0 ? d : -Math.min(0.2 - _l.x, _l.x + 0.06, 0.045 - Math.abs(_l.y), 0.055 - Math.abs(_l.z))) - BALL.radius;
+    };
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const quant = (a, f) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
+    const r1 = (x) => (x == null || !Number.isFinite(x) ? null : +x.toFixed(1)), r2 = (x) => (x == null ? null : +x.toFixed(2));
+    const media = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    const dp = (a) => { const m = media(a); return Math.sqrt(media(a.map((y) => (y - m) ** 2))); };
+    const corr = (a, b) => { const ma = media(a), mb = media(b); let s = 0, sa = 0, sb = 0; for (let i = 0; i < a.length; i++) { s += (a[i] - ma) * (b[i] - mb); sa += (a[i] - ma) ** 2; sb += (b[i] - mb) ** 2; } return s / Math.sqrt(sa * sb || 1); };
+    // Tira a tendência (média móvel de ±w passos): sobra o balanço da passada.
+    const semTend = (a, w) => a.map((x, i) => x - media(a.slice(Math.max(0, i - w), i + w + 1)));
+
+    function monta(scene, x0 = -20, seed = 7) {
+      const m = new Match({ seed });
+      m.duration = 1e6;
+      const p = m.players[+(q.get('id') || 9)];
+      const longe = () => { for (const o of m.players) if (o !== p) { o.x = -48 + o.slot * 0.5; o.z = o.team ? 33 : -33; o.vx = o.vz = 0; } };
+      for (let i = 0; i < 70; i++) m.step(DT, IDLE_INPUT);
+      m.phase = 'play'; m.phaseT = 0; m.deadBall = null; m.deadBallT = 0; if (m.endSetPiece) m.endSetPiece();
+      for (const o of m.players) o.kick = null;
+      p.resetState(); p.x = x0; p.z = 0; p.facing = 0; p.savePrev();
+      m.ball.place(x0 + 0.35, 0); m.setOwner(p); m.controlled = p; m.buf = null; m.charge = 0;
+      longe();
+      return { m, p, longe, pv: new PlayerView(scene, p), bv: new BallView(scene, m.ball) };
+    }
+
+    // Roda uma cena; quadro(i, s, ctx) é chamado a cada subquadro desenhado.
+    function roda(nome, quadro) {
+      const S = CENAS[nome], ctx = monta(new THREE.Scene(), S.x0);
+      const { m, p, pv, bv } = ctx, b = m.ball;
+      PlayerView.match = m; // (o domínio lê a partida)
+      for (let i = 0; i < 40; i++) { m.step(DT, { ...IDLE_INPUT, ...(S.chute ? S.em(-99) : cis(0)) }); m.events.length = 0; ctx.longe(); for (let s = 1; s <= SUB; s++) pv.update(s / SUB, DT / SUB, false, m.owner === p, b); }
+      for (let i = 0; i < S.n; i++) {
+        ctx.v0 = [b.vx, b.vy, b.vz]; ctx.own0 = m.owner === p;
+        p.stamina = 1;
+        if (S.chute) m.controlled = p; // (depois do passe o controle iria para quem recebe)
+        m.step(DT, { ...IDLE_INPUT, ...S.em(i, p, m) }); m.events.length = 0; ctx.longe();
+        ctx.own = m.owner === p;
+        for (let s = 1; s <= SUB; s++) {
+          pv.update(s / SUB, DT / SUB, false, ctx.own, b);
+          bv.update(s / SUB, DT / SUB);
+          pv.root.updateMatrixWorld(true);
+          if (quadro) quadro(i, s, ctx);
+        }
+      }
+      return ctx;
+    }
+
+    function mede(nome) {
+      const D = [], bolaD = [], pen = [], slide = [], toques = [];
+      const tr = { pernas: [], tronco: [], bracos: [], cabeca: [] }, trW = { pernas: [0, ''], tronco: [0, ''], bracos: [0, ''], cabeca: [0, ''] };
+      const hipY = [], shY = [], arm = [], hipL = [], hipV = [];
+      const gAt = [null, null], gPrev = [null, null], st = [[], []];
+      let xJ = null, xD = null, nan = 0, ar = 0, nq = 0, estalos = 0, fund = 0, semDono = 0;
+      roda(nome, (i, s, c) => {
+        const { m, p, pv } = c, b = m.ball, a = s / SUB;
+        const bx = b.px + (b.x - b.px) * a, by = b.py + (b.y - b.py) * a, bz = b.pz + (b.z - b.pz) * a;
+        const legs = [pv.legL, pv.legR], d2 = legs.map((l) => bootBall(l, bx, by, bz));
+        nq++;
+        D.push(d2);
+        if (c.own) { pen.push(Math.min(...d2)); if (Math.min(...d2) < -0.01) fund++; } else semDono++;
+        if (s === 1) {
+          bolaD.push(Math.hypot(b.x - p.x, b.z - p.z));
+          // Mudança de velocidade que não é a da grama: alguém tocou na bola neste passo,
+          // com ela onde estava no fim do passo anterior.
+          const v = Math.hypot(...c.v0), k = v > 0 ? Math.max(0, v - (BALL.dribbleDecel + BALL.airDrag * v * v) * DT) / v : 0;
+          const dv = Math.hypot(b.vx - c.v0[0] * k, b.vz - c.v0[2] * k);
+          if (c.own0 && dv > 0.6) toques.push({ i, dv, q: D.length - 2, kind: p.action === 'skill' ? p.skill + p.skillT.toFixed(2) : p.touchKind || '', v: p.speed, y: b.py });
+        }
+        // Pé no chão: sola na grama, pousou devagar; quanto anda até sair.
+        let apoio = false;
+        legs.forEach((l, k2) => {
+          l.ankle.getWorldPosition(v3); const x = v3.x, y = v3.y, z = v3.z;
+          let lo = 9; for (const bc of BOOT) lo = Math.min(lo, v3.set(bc[0], bc[1], bc[2]).applyMatrix4(l.ankle.matrixWorld).y);
+          const pr = gPrev[k2], sp = pr ? Math.hypot(x - pr[0], z - pr[1]) / (DT / SUB) : 9; gPrev[k2] = [x, z];
+          if (y < 0.07 && lo < 0.03 && (gAt[k2] || sp < 0.4)) {
+            if (!gAt[k2]) gAt[k2] = { x, z, m: 0, n: 0 };
+            const g = gAt[k2]; g.m = Math.max(g.m, Math.hypot(x - g.x, z - g.z)); g.n++;
+          } else if (gAt[k2]) { slide.push(gAt[k2].m); if (gAt[k2].n > 2) st[k2].push(gAt[k2].n / SUB * DT); gAt[k2] = null; }
+          if (lo < 0.035) apoio = true; // (também na ponta do pé)
+        });
+        if (!apoio) ar++;
+        if (s !== SUB) return;
+        // Articulações, por passo.
+        const J = [pv.body, pv.spine, pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow].map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]);
+        const NJ = ['corpo', 'coluna', 'cabeça', 'coxaE', 'coxaD', 'joelhoE', 'joelhoD', 'ombroE', 'ombroD', 'cotovE', 'cotovD'];
+        const GR = ['tronco', 'tronco', 'cabeca', 'pernas', 'pernas', 'pernas', 'pernas', 'bracos', 'bracos', 'bracos', 'bracos'];
+        J[0][1] += pv.root.rotation.y; // o giro do corpo inteiro conta com o do quadril: é o que se vê
+        for (const r of J) for (const x of r) if (!Number.isFinite(x)) nan++;
+        const DJ = J.map((r, j) => r.map((x, k) => (xJ ? wrap(x - xJ[j][k]) : 0)));
+        if (xD) {
+          const w = { pernas: 0, tronco: 0, bracos: 0, cabeca: 0 };
+          for (let j = 0; j < J.length; j++) for (let k = 0; k < 3; k++) {
+            const t = Math.abs(DJ[j][k] - xD[j][k]) * 180 / Math.PI, g = GR[j];
+            w[g] = Math.max(w[g], t);
+            if (t > trW[g][0]) trW[g] = [t, NJ[j] + 'xyz'[k] + '@' + i];
+          }
+          for (const g in w) tr[g].push(w[g]);
+          if (w.pernas > 12) estalos++;
+          if (Math.max(w.tronco, w.bracos, w.cabeca) > 6) estalos++;
+        }
+        xD = DJ; xJ = J;
+        hipY.push(pv.body.rotation.y); shY.push(pv.body.rotation.y + pv.spine.rotation.y);
+        arm.push(pv.armL.shoulder.rotation.z); hipL.push(pv.body.position.z); hipV.push(pv.body.position.y);
+      });
+      // Toque: a chuteira mais perto da bola no instante do contato (fim do passo
+      // anterior), com tolerância de um subquadro para cada lado.
+      const td = toques.map((t) => { let d = 9; for (let k = t.q - 1; k <= t.q + 1; k++) if (D[k]) d = Math.min(d, Math.max(0, Math.min(...D[k]))); return d * 100; });
+      const T = nq / SUB * DT, H = semTend(hipY, 20), O = semTend(shY, 20);
+      return {
+        toques: td.length, porSeg: r2(td.length / T), toque: [r1(quant(td, 0.5)), r1(quant(td, 0.9)), r1(quant(td, 1))], fora: r1(100 * td.filter((x) => x > 3).length / Math.max(1, td.length)),
+        bola: [r2(quant(bolaD, 0.5)), r2(quant(bolaD, 0.9)), r2(quant(bolaD, 1))], semDono,
+        dentro: r1(100 * fund / Math.max(1, pen.length)), dentroMin: r1(Math.min(...pen) * 100),
+        desliza: [r1(quant(slide, 0.9) * 100), r1(quant(slide, 1) * 100)],
+        tranco: Object.fromEntries(Object.keys(tr).map((g) => [g, [r1(quant(tr[g], 0.99)), r1(trW[g][0]), trW[g][1]]])),
+        estalos: r2(estalos / T), fase: r2(corr(H, O)), giro: [H, O, arm].map((a) => r1(dp(a) * 180 / Math.PI)),
+        apoio: [...st.map((a) => (a.length ? Math.round(1000 * media(a)) : null)), r1(100 * ar / nq)], lado: [r1(dp(semTend(hipL, 20)) * 100), r1(dp(semTend(hipV, 20)) * 100)], nan,
+        lista: toques.map((t, k) => ({ i: t.i, cm: r1(td[k]), dv: r1(t.dv), kind: t.kind, v: r1(t.v), y: r2(t.y) })),
+      };
+    }
+    // Um passe ou chute em 6 momentos da passada.
+    const CIMA = (v) => [['t', v.body], ['t', v.spine], ['c', v.head], ['b', v.armL.shoulder], ['b', v.armR.shoulder], ['b', v.armL.elbow], ['b', v.armR.elbow], ['p', v.legL.hip], ['p', v.legR.hip], ['p', v.legL.knee], ['p', v.legR.knee]];
+    window.medeChute = (nome, fases = 6) => {
+      const R = [];
+      for (let f = 0; f < fases; f++) {
+        fase = f * 5;
+        const i0 = K + fase, r = { pen: 9, tr: { p: 0, t: 0, b: 0, c: 0 }, des: 0, vMin: 99, sobe: 0, nan: 0 }, P = [], g = [null, null], pr = [null, null], ult = [9, 9];
+        let A = null, B = null, V = null;
+        roda(nome, (i, s, c) => {
+          const { p, pv } = c, b = c.m.ball, a = s / SUB, legs = [pv.legL, pv.legR];
+          if (r.i1 === undefined && i >= i0 && c.own0 && !c.own) {
+            r.i1 = i; r.gesto = p.kickKind + (pv.kk && pv.kk.name && pv.kk.name !== p.kickKind ? ':' + pv.kk.name : ''); r.pe = p.kickFoot;
+            const k = Math.hypot(b.vx, b.vz) || 1; r.dir = [b.vx / k, b.vz / k]; r.bola = [b.px, b.pz];
+            r.cm = ult[p.kickFoot] * 100;
+          }
+          if (i >= i0 - 1) legs.forEach((l, k) => {
+            const e = l.ankle.matrixWorld.elements, x = e[12], z = e[14];
+            const d = bootBall(l, b.px + (b.x - b.px) * a, b.py + (b.y - b.py) * a, b.pz + (b.z - b.pz) * a); ult[k] = Math.abs(d);
+            if (i >= i0 && i <= (r.i1 ?? 999) + 6 && d < r.pen) { r.pen = d; r.penW = 'ED'[k] + (r.i1 === undefined ? 'antes@' + (i - i0) : 'depois@' + (i - r.i1)); }
+            let lo = 9; for (const bc of BOOT) lo = Math.min(lo, v3.set(bc[0], bc[1], bc[2]).applyMatrix4(l.ankle.matrixWorld).y);
+            const sp = pr[k] ? Math.hypot(x - pr[k][0], z - pr[k][1]) * SUB / DT : 9; pr[k] = [x, z];
+            if (e[13] < 0.07 && lo < 0.03 && (g[k] || sp < 0.4)) { g[k] = g[k] || [x, z]; if (i >= i0 && i < i0 + 50 && Math.hypot(x - g[k][0], z - g[k][1]) > r.des) { r.des = Math.hypot(x - g[k][0], z - g[k][1]); r.desW = (k === p.kickFoot ? 'chute' : 'apoio') + '@' + (i - (r.i1 ?? 999)); } } else g[k] = null;
+            if (i >= i0) P.push([k, i, x, e[13], z, p.x, p.z]);
+          });
+          if (s !== SUB) return;
+          const J = CIMA(pv).map(([, o]) => [o.rotation.x, o.rotation.y, o.rotation.z]); J[0][1] += pv.root.rotation.y;
+          for (const q3 of J) for (const x of q3) if (!Number.isFinite(x)) r.nan++;
+          const D = A && J.map((q3, j) => q3.map((x, k) => wrap(x - A[j][k])));
+          if (B && i >= i0 && i < i0 + 50) D.forEach((q3, j) => q3.forEach((x, k) => { const t = Math.abs(x - B[j][k]) * 180 / Math.PI, gr = CIMA(pv)[j][0]; if (t > r.tr[gr]) { r.tr[gr] = t; r['w' + gr] = j + 'xyz'[k] + '@' + (i - (r.i1 ?? i0)); } }));
+          A = J; B = D;
+          if (i === i0 - 1) r.v0 = p.speed;
+          if (i >= i0 && i < i0 + 45) r.vMin = Math.min(r.vMin, p.speed);
+          if (i === i0 + 40) r.v40 = p.speed;
+        });
+        if (r.i1 === undefined) { R.push({ ...r, falhou: true }); continue; }
+        r.ms = (r.i1 - i0) * DT * 1000; r.solto = r.i1 - i0 - CENAS[nome].solta;
+        const pe = P.filter((q3) => q3[0] === r.pe), an = pe.filter((q3) => q3[1] < r.i1);
+        r.recuo = Math.max(0, ...an.map((q3) => -((q3[2] - q3[5] + pe[an.length - 1][5] - r.bola[0]) * r.dir[0] + (q3[4] - q3[6] + pe[an.length - 1][6] - r.bola[1]) * r.dir[1]))) * 100;
+        r.arco = 0; for (let k = 1; k < an.length; k++) r.arco += Math.hypot(an[k][2] - an[k][5] - an[k - 1][2] + an[k - 1][5], an[k][3] - an[k - 1][3], an[k][4] - an[k][6] - an[k - 1][4] + an[k - 1][6]) * 100;
+        r.sobe = Math.max(0, ...pe.filter((q3) => q3[1] >= r.i1 && q3[1] < r.i1 + 16).map((q3) => q3[3])) * 100;
+        R.push(r);
+      }
+      fase = 0;
+      const ok = R.filter((r) => !r.falhou), m = (f) => r1(media(ok.map(f))), mx = (f) => r1(Math.max(...ok.map(f)));
+      const pior = (gr) => { const w = ok.reduce((a, r) => (r.tr[gr] > a.tr[gr] ? r : a), ok[0]); return `${r1(w.tr[gr])} ${w['w' + gr]}`; };
+      const S = { n: ok.length, falhou: R.length - ok.length, ms: [m((r) => r.ms), mx((r) => r.ms)], cm: [m((r) => Math.abs(r.cm)), mx((r) => Math.abs(r.cm))], pen: -mx((r) => -r.pen * 100), recuo: m((r) => r.recuo), arco: m((r) => r.arco), sobe: m((r) => r.sobe), v: [m((r) => r.v0), m((r) => r.vMin), m((r) => r.v40)], des: mx((r) => r.des * 100), R };
+      S.linha = `${nome.padEnd(15)} sai ${S.ms.join('/')} (soltou ${m((r) => r.solto)}/${mx((r) => r.solto)} passos) · contato ${S.cm.join('/')} dentro ${S.pen} · recuo ${S.recuo}/${S.arco} sobe ${S.sobe} · v ${S.v.join('>')} · desliza ${S.des} · tranco p ${pior('p')} | t ${pior('t')} | b ${pior('b')} | c ${pior('c')} · ${[...new Set(ok.map((r) => r.gesto + 'ED'[r.pe]))].join(' ')}${S.falhou ? ' SEM BOLA ' + S.falhou : ''}${ok.some((r) => r.nan) ? ' NaN' : ''}`;
+      return S;
+    };
+    const linha = (n, R) => `${n.padEnd(20)} toque ${R.toque.join('/')} fora ${R.fora}% (${R.toques}, ${R.porSeg}/s) · bola ${R.bola.join('/')}${R.semDono ? ' SEM DONO ' + R.semDono : ''} · dentro ${R.dentro}% ${R.dentroMin} · desliza ${R.desliza.join('/')} · tranco p ${R.tranco.pernas.join(' ')} | t ${R.tranco.tronco.join(' ')} | b ${R.tranco.bracos.join(' ')} | c ${R.tranco.cabeca.join(' ')} · estalos ${R.estalos}/s · fase ${R.fase} giro ${R.giro.join('/')} · apoio ${R.apoio.join('/')}% · lado ${R.lado.join('/')}${R.nan ? ' NaN ' + R.nan : ''}`;
+    window.CENAS = CENAS; window.CHUTES = CHUTES; window.mede = mede; window.roda = roda; window.res = {};
+    // Média das medidas em N partidas de direcional ao acaso (sementes 1 a N): serve
+    // para comparar duas versões sem o acaso de um passo a mais ou a menos.
+    window.resumo = (N = 8, passos = 1500) => {
+      const R = [];
+      for (let k = 1; k <= N; k++) { CENAS['r' + k] = { n: passos, em: acaso(k * 101) }; R.push(mede('r' + k)); }
+      const m = (f) => +media(R.map(f)).toFixed(2), mx = (f) => +Math.max(...R.map(f)).toFixed(1);
+      return `fora ${m((r) => r.fora)}% p90 ${m((r) => r.toque[1])} máx ${mx((r) => r.toque[2])} · toques ${m((r) => r.porSeg)}/s · bola máx ${mx((r) => r.bola[2])} · sem dono ${m((r) => r.semDono)} · dentro ${m((r) => r.dentro)}% ${-mx((r) => -r.dentroMin)} · desliza ${m((r) => r.desliza[0])}/${m((r) => r.desliza[1])} · tranco p ${m((r) => r.tranco.pernas[0])}/${m((r) => r.tranco.pernas[1])} t ${m((r) => r.tranco.tronco[0])} b ${m((r) => r.tranco.bracos[0])}/${m((r) => r.tranco.bracos[1])} c ${m((r) => r.tranco.cabeca[0])} · estalos ${m((r) => r.estalos)}/s · nan ${m((r) => r.nan)}`;
+    };
+    // Série de uma perna (0 esquerda, 1 direita) por passo, para achar de onde vem um tranco.
+    window.serie = (nome, perna, de, ate) => {
+      const L = [], g = (x) => Math.round(x * 180 / Math.PI);
+      roda(nome, (i, s, { pv: v, p, m }) => {
+        if (s !== SUB || i < de || i > ate) return;
+        const l = perna ? v.legR : v.legL, G = v.gaitTmp[perna], e = l.ankle.matrixWorld.elements, c = Math.cos(p.facing), q = Math.sin(p.facing), x = e[12] - p.x, z = e[14] - p.z;
+        L.push(`${i} coxa ${g(l.hip.rotation.z)} abre ${g(l.hip.rotation.x)} joelho ${g(l.knee.rotation.z)} pé f${(x * c + z * q).toFixed(2)} s${(c * z - q * x).toFixed(2)} y${e[13].toFixed(2)} · passada f${v.feet[perna].f.toFixed(2)} s${v.feet[perna].s.toFixed(2)} y${v.feet[perna].y.toFixed(2)} ${G.st ? 'chão' : 'ar'} ${G.a.toFixed(2)} · bola ${v.reachW[perna].toFixed(2)} · quadril ${v.body.position.y.toFixed(3)} · v${p.speed.toFixed(1)} · plano ${p.tp ? 'ED'[p.tp.foot] + p.tp.kind + p.tp.n : '-'} · bola–chuteira ${(100 * bootBall(l, m.ball.x, m.ball.y, m.ball.z)).toFixed(0)}`);
+      });
+      return L.join('\n');
+    };
+    // Trancos das pernas em várias cenas, somados pelo que a perna fazia: trancos(['d_corte'], 45, 30).
+    window.trancos = (cenas, lim = 45, max = 40) => {
+      const wr = (a) => Math.atan2(Math.sin(a), Math.cos(a)), L = [], cat = {};
+      for (const nome of cenas) {
+        const A = [null, null], D = [null, null], P = ['', ''];
+        roda(nome, (i, s, { p, pv: v }) => {
+          if (s !== 2) return;
+          const sk = v.sk && v.sk.on ? v.sk : null;
+          [v.legL, v.legR].forEach((l, k) => {
+            const J = [l.hip.rotation.x, l.hip.rotation.y, l.hip.rotation.z, l.knee.rotation.z];
+            const d = A[k] && J.map((x, j) => wr(x - A[k][j])), fo = sk && sk.foot[k];
+            const agora = fo ? (fo.touch ? 'toque ' + fo.touch.parte : fo.planted ? 'apoio' : 'ar') : 'corrida';
+            if (d && D[k]) {
+              const q = d.map((x, j) => Math.abs(x - D[k][j]) * 57.3), w = Math.max(...q);
+              if (w > lim) {
+                const c = `${p.action === 'skill' ? 'drible' : p.kickT > 0 ? 'chute' : 'corrida'}: ${P[k]} > ${agora} (${['abre', 'gira', 'coxa', 'joelho'][q.indexOf(w)]})`;
+                (cat[c] = cat[c] || []).push(w);
+                L.push([w, `${nome} ${i} ${'ED'[k]} ${w.toFixed(0)} ${c} t${p.skillT.toFixed(2)}/${p.skillDur.toFixed(2)} volta${sk ? sk.wOut.toFixed(2) : '-'} toque ${p.tp ? 'ED'[p.tp.foot] + p.tp.kind + p.tp.n : '-'}`]);
+              }
+            }
+            P[k] = agora; D[k] = d; A[k] = J;
+          });
+        });
+      }
+      return Object.entries(cat).sort((a, b) => b[1].length - a[1].length).slice(0, 24).map(([k, a]) => `${k} x${a.length} até ${Math.max(...a).toFixed(0)}`).join('\n')
+        + '\n---\n' + L.sort((a, b) => b[0] - a[0]).slice(0, max).map((x) => x[1]).join('\n');
+    };
+    // Onde a cena falha: chuteira na bola (> 1 cm), pé que desliza (> 3 cm) e tranco
+    // de joelho ou coxa (> 25 graus), com o que cada perna estava fazendo.
+    window.falhas = (nome, max = 40, filtro = '') => {
+      let cA = null, cD = null;
+      const L = [], ab = [null, null], ult = [-9, -9], fundo = [0, 0], onde = [0, 0], ant = [null, null], dan = [null, null];
+      const est = (v, p, k) => `${v.gaitTmp[k].st ? 'chão' : 'ar'} ${v.gaitTmp[k].a.toFixed(2)} bola ${v.reachW[k].toFixed(2)} v${p.speed.toFixed(1)} plano ${p.tp ? 'ED'[p.tp.foot] + p.tp.kind + p.tp.n : '-'} toque ${p.touchT > 0 ? 'ED'[p.touchSide] + p.touchKind + p.touchT.toFixed(2) : '-'}`;
+      roda(nome, (i, s, { pv: v, p, m }) => {
+        const b = m.ball, a = s / SUB, bx = b.px + (b.x - b.px) * a, by = b.py + (b.y - b.py) * a, bz = b.pz + (b.z - b.pz) * a;
+        const c = Math.cos(p.facing), q = Math.sin(p.facing);
+        if (s === SUB) {
+          // Do quadril para cima: braço ou cabeça acima de 8 graus, tronco acima de 4.
+          const O = [['corpo', v.body, 4], ['coluna', v.spine, 4], ['cabeça', v.head, 8], ['ombroE', v.armL.shoulder, 8], ['ombroD', v.armR.shoulder, 8], ['cotovE', v.armL.elbow, 8], ['cotovD', v.armR.elbow, 8]];
+          const A = O.map(([, o]) => [o.rotation.x, o.rotation.y, o.rotation.z]), D2 = cA && A.map((r, j) => r.map((w, e) => wrap(w - cA[j][e])));
+          if (cD) D2.forEach((r, j) => r.forEach((w, e) => { const t = (w - cD[j][e]) * 180 / Math.PI; if (Math.abs(t) > O[j][2]) L.push(`${i} CIMA ${O[j][0]}${'xyz'[e]} ${t.toFixed(0)} (vale ${(A[j][e] * 180 / Math.PI).toFixed(0)}) · v${p.speed.toFixed(1)} vira ${(v.turnW || 0).toFixed(2)} toque ${(v.toqW || 0).toFixed(2)}`); }));
+          cA = A; cD = D2;
+        }
+        [v.legL, v.legR].forEach((l, k) => {
+          const d = bootBall(l, bx, by, bz), e = l.ankle.matrixWorld.elements, x = e[12], z = e[14];
+          const rx = v.root.position.x, rz = v.root.position.z, loc = `pé f${((x - rx) * c + (z - rz) * q).toFixed(2)} s${(c * (z - rz) - q * (x - rx)).toFixed(2)} y${e[13].toFixed(2)} bola f${((bx - rx) * c + (bz - rz) * q).toFixed(2)} s${(c * (bz - rz) - q * (bx - rx)).toFixed(2)}`;
+          if (d < -0.01) { // (uma linha por entrada, com o quadro mais fundo)
+            if (i > ult[k] + 1) { fundo[k] = 0; onde[k] = L.push('') - 1; }
+            ult[k] = i;
+            if (d < fundo[k]) { fundo[k] = d; L[onde[k]] = `${i}.${s} ${'ED'[k]} DENTRO ${(d * 100).toFixed(1)} · ${loc} · ${est(v, p, k)} drible ${p.skillT.toFixed(2)}/${p.skillDur.toFixed(2)} volta ${(v.sk ? v.sk.wOut : 0).toFixed(2)}`; }
+          }
+          let lo = 9; for (const bc of BOOT) lo = Math.min(lo, v3.set(bc[0], bc[1], bc[2]).applyMatrix4(l.ankle.matrixWorld).y);
+          const pr = ab[k]; const sp = pr && pr.x !== undefined ? Math.hypot(x - pr.x, z - pr.z) * SUB / DT : 9;
+          const g = pr || (ab[k] = {});
+          if (e[13] < 0.07 && lo < 0.03 && (g.on || sp < 0.4)) { if (!g.on) { g.on = 1; g.x0 = x; g.z0 = z; g.i = i; g.m = 0; } g.m = Math.max(g.m, Math.hypot(x - g.x0, z - g.z0)); g.e = est(v, p, k); }
+          else if (g.on) { if (g.m > 0.03) L.push(`${g.i}–${i} ${'ED'[k]} DESLIZA ${(g.m * 100).toFixed(1)} · ${loc} · ${g.e}`); g.on = 0; }
+          g.x = x; g.z = z;
+          if (s === SUB) {
+            const J = [l.hip.rotation.x, l.hip.rotation.y, l.hip.rotation.z, l.knee.rotation.z], D2 = ant[k] && J.map((w, j) => wrap(w - ant[k][j]));
+            if (D2 && dan[k]) { let w = 0, wj = 0; D2.forEach((y, j) => { const t = Math.abs(y - dan[k][j]) * 180 / Math.PI; if (t > w) { w = t; wj = j; } }); if (w > 25) L.push(`${i} ${'ED'[k]} TRANCO ${w.toFixed(0)} ${['abre', 'gira', 'coxa', 'joelho'][wj]} · ${loc} · ${est(v, p, k)}`); }
+            dan[k] = D2; ant[k] = J;
+          }
+        });
+      });
+      return L.filter((x) => x.includes(filtro)).slice(0, max).join('\n') + `\n(${L.length})`;
+    };
+    // Passo a passo de um jogador na partida IA contra IA: corpo, bola, plano do
+    // toque e as duas pernas (coxa/joelho/abertura em graus, pé em f/s/y, folga até a bola em cm).
+    window.segue = (seed, jog, de, ate) => {
+      const m = new Match({ seed, demo: true }), p = m.players[jog], b = m.ball, pv = new PlayerView(new THREE.Scene(), p), L = [];
+      const g = (x) => (x * 57.3).toFixed(0), n2 = (x) => x == null ? '-' : (+x).toFixed(2), inv = new THREE.Matrix4(), q3 = new THREE.Vector3();
+      const folga = (l) => {
+        q3.set(b.x, b.y, b.z).applyMatrix4(inv.copy(l.ankle.matrixWorld).invert());
+        const cl = (x, a, z) => Math.max(a, Math.min(z, x));
+        return ((Math.hypot(q3.x - cl(q3.x, -0.06, 0.2), q3.y - cl(q3.y, -0.045, 0.045), q3.z - cl(q3.z, -0.055, 0.055)) - BALL.radius) * 100).toFixed(0);
+      };
+      PlayerView.match = m;
+      for (let i = 0; i <= ate; i++) {
+        m.step(1 / 60);
+        const ev = m.events.map((e) => e.type + (e.id ?? '')).join(','); m.events.length = 0;
+        for (let s = 1; s <= 2; s++) pv.update(s / 2, 1 / 120, false, m.owner === p, b);
+        pv.root.updateMatrixWorld(true);
+        if (i < de) continue;
+        const c = Math.cos(p.facing), k = Math.sin(p.facing), dx = b.x - p.x, dz = b.z - p.z;
+        const pe = [pv.legL, pv.legR].map((l) => { const e = l.ankle.matrixWorld.elements, x = e[12] - p.x, z = e[14] - p.z; return `${g(l.hip.rotation.z)}/${g(l.knee.rotation.z)}/${g(l.hip.rotation.x)} f${n2(x * c + z * k)} s${n2(c * z - k * x)} y${n2(e[13])} b${folga(l)}`; });
+        L.push(`${i} dono ${m.owner ? m.owner.id : '-'} v${n2(p.speed)} ${g(p.facing)}° tv${n2(Math.hypot(p.tvx, p.tvz))} ${g(Math.atan2(p.tvz, p.tvx))}° ${p.action !== 'none' ? p.action + ' ' + p.skill : ''}${p.kickT > 0 ? ' kT' + n2(p.kickT) + (p.kick ? ' ' + p.kick.kind + 'ED'[p.kickFoot] + n2(p.kick.t) : '') : ''} bola f${n2(dx * c + dz * k)} s${n2(c * dz - k * dx)} v${n2(Math.hypot(b.vx, b.vz))} y${n2(b.y)} plano ${p.tp ? 'ED'[p.tp.foot] + p.tp.kind + p.tp.n : '-'} toque ${p.touchT > 0 ? 'ED'[p.touchSide] + p.touchKind + n2(p.touchT) : '-'} · E ${pe[0]} · D ${pe[1]} · alc ${pv.reachW.map(n2)} quadril ${n2(pv.body.position.y)} ${ev}`);
+      }
+      PlayerView.match = null;
+      return L.join('\n');
+    };
+
+    // Partida IA contra IA com os 22 desenhados: em cada contato com a bola, a que
+    // distância (cm) estava a chuteira mais perto de quem tocou, por tipo; e, por
+    // situação, quanto o pé desliza e o tranco das pernas. piores: onde olhar.
+    window.jogo = (semente = 1, seg = 30, de = 0) => {
+      const m = new Match({ seed: semente, demo: true }), cena = new THREE.Scene(), b = m.ball;
+      PlayerView.match = m;
+      const V = m.players.map((p) => new PlayerView(cena, p)), N = V.length, C = {}, S = {}, T = {}, W = [];
+      const ult = V.map(() => 9), ab = V.map(() => [{}, {}]), ant = V.map(() => null), dan = V.map(() => null);
+      let nan = 0, ms = 0, nq = 0;
+      const sit = (p) => (p.role === 'GK' ? 'goleiro' : p.kickT > 0 ? 'chute' : p.action === 'skill' ? 'drible:' + p.skill : p.action !== 'none' ? p.action : m.owner === p ? 'conduz' : 'sem bola');
+      for (let i = 0; i < (de + seg) * 60 && m.phase !== 'fulltime'; i++) {
+        const v0 = [b.vx, b.vy, b.vz], o0 = m.owner, y0 = b.y;
+        m.step(DT); m.events.length = 0;
+        const o = m.owner, q0 = i >= de * 60;
+        const v = Math.hypot(...v0), k = v > 0 ? Math.max(0, v - (BALL.dribbleDecel + BALL.airDrag * v * v) * DT) / v : 0;
+        let depois = null; // (o domínio é no fim do passo; o toque de quem já a tinha, no começo)
+        const quem = o0 && o === o0 ? o0 : !o0 && o ? o : o0 && !o && o0.kickT > 0 ? o0 : null;
+        if (q0 && quem && quem.role !== 'GK' && !m.deadBall && y0 < 0.4 && !(v0[1] < -0.5 && b.vy > 0) && Math.hypot(b.vx - v0[0] * k, b.vz - v0[2] * k) > 0.6) {
+          const t = o0 === o ? (quem.action === 'skill' ? 'drible:' + quem.skill : 'toque') : o ? 'dominio' : quem.kickKind;
+          const anota = () => {
+            const cm = Math.max(0, ult[quem.id]) * 100;
+            (C[t] = C[t] || []).push(cm);
+            if (cm > 3) W.push([cm, `${t} ${cm.toFixed(0)} cm · passo ${i} jog ${quem.id} ${quem.touchKind || ''} v${quem.speed.toFixed(1)} bola ${Math.hypot(b.px - quem.px, b.pz - quem.pz).toFixed(2)}`]);
+          };
+          if (t === 'dominio') depois = anota; else anota();
+        }
+        const t0 = performance.now();
+        for (let s = 1; s <= SUB; s++) {
+          for (let j = 0; j < N; j++) V[j].update(s / SUB, DT / SUB, false, o === V[j].p, b);
+          if (s === SUB) { ms += performance.now() - t0; nq += SUB; }
+          for (let j = 0; j < N; j++) {
+            const pv = V[j], p = pv.p, legs = [pv.legL, pv.legR]; pv.root.updateMatrixWorld(true);
+            if (s === SUB) ult[p.id] = Math.hypot(b.x - p.x, b.z - p.z) < 1.6 ? Math.min(bootBall(legs[0], b.x, b.y, b.z), bootBall(legs[1], b.x, b.y, b.z)) : 9;
+            if (!q0) continue;
+            const c = sit(p);
+            // (Reposição depois do gol, cobrança: o jogador é posto no lugar, não desliza.)
+            const A = ab[j]; if (A.x !== undefined && Math.hypot(p.x - A.x, p.z - A.z) > 0.5) for (const g of A) { g.on = 0; g.x = undefined; }
+            A.x = p.x; A.z = p.z;
+            legs.forEach((l, n) => {
+              const e = l.ankle.matrixWorld.elements, g = ab[j][n], x = e[12], z = e[14];
+              if (!Number.isFinite(x + e[13] + z)) nan++;
+              let lo = 9; if (e[13] < 0.07) for (const bc of BOOT) lo = Math.min(lo, v3.set(bc[0], bc[1], bc[2]).applyMatrix4(l.ankle.matrixWorld).y);
+              const sp = g.x !== undefined ? Math.hypot(x - g.x, z - g.z) * SUB / DT : 9;
+              if (e[13] < 0.07 && lo < 0.03 && (g.on || sp < 0.4)) { if (!g.on) { g.on = 1; g.x0 = x; g.z0 = z; g.m = 0; g.c = c; } const d = Math.hypot(x - g.x0, z - g.z0); if (d > g.m) { if (d > 0.03 && g.m <= 0.03) g.c = c; g.m = d; } }
+              else if (g.on) { (S[g.c] = S[g.c] || []).push(g.m * 100); if (g.m > 0.05) W.push([g.m * 100, `desliza ${(g.m * 100).toFixed(0)} cm ${g.c} · passo ${i} jog ${p.id} ${'ED'[n]} v${p.speed.toFixed(1)}`]); g.on = 0; }
+              g.x = x; g.z = z;
+            });
+            if (s === SUB) {
+              const J = legs.flatMap((l) => [l.hip.rotation.x, l.hip.rotation.z, l.knee.rotation.z]), D = ant[j] && J.map((x, n) => wrap(x - ant[j][n]));
+              if (D && dan[j]) { const w = Math.max(...D.map((x, n) => Math.abs(x - dan[j][n]))) * 180 / Math.PI; (T[c] = T[c] || []).push(w); if (w > 60) W.push([w / 2, `tranco ${w.toFixed(0)} ${c}${p.kickT > 0 ? ' ' + p.kickKind : ''} · passo ${i} jog ${p.id} v${p.speed.toFixed(1)} ação ${p.action} ${p.actionT.toFixed(2)}`]); }
+              dan[j] = D; ant[j] = J;
+            }
+          }
+        }
+        if (depois) depois();
+      }
+      PlayerView.match = null;
+      const lin = (O, f) => Object.keys(O).sort((x, y) => O[y].length - O[x].length).map((k) => `${k}: ${f(O[k])}`).join(' | ');
+      return { ms: +(ms / nq).toFixed(2), nan,
+        contato: lin(C, (a) => `${a.length} ${r1(quant(a, 0.5))}/${r1(quant(a, 0.9))}/${r1(quant(a, 1))} fora ${r1(100 * a.filter((x) => x > 3).length / a.length)}%`),
+        desliza: lin(S, (a) => `${a.length} ${r1(quant(a, 0.9))}/${r1(quant(a, 1))} >3 ${r1(100 * a.filter((x) => x > 3).length / a.length)}%`),
+        tranco: lin(T, (a) => `${a.length} p99 ${r1(quant(a, 0.99))}/${r1(quant(a, 1))} >25 ${r2(60 * a.filter((x) => x > 25).length / a.length)}/s`),
+        piores: W.sort((x, y) => y[0] - x[0]).map((x) => x[1]) };
+    };
+    const txt = document.getElementById('txt');
+
+    const cenaT = q.get('tira');
+    if (cenaT) {
+      const N = +(q.get('n') || 12), cada = +(q.get('cada') || 2), de = +(q.get('de') || 0), cols = +(q.get('cols') || 6);
+      const view = q.get('view') || 'side', TW = +(q.get('tw') || 200), TH = Math.round(TW * 1.25), dist = +(q.get('dist') || 4.6);
+      const ren = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); ren.setSize(TW * 2, TH * 2);
+      const cam = new THREE.PerspectiveCamera(28, TW / TH, 0.1, 200), out = document.getElementById('out');
+      out.width = TW * cols; out.height = TH * Math.ceil(N / cols);
+      const g = out.getContext('2d'); g.font = '11px system-ui'; g.textBaseline = 'top';
+      let k = 0, pronta = false; fase = +(q.get('fase') || 0);
+      roda(cenaT, (i, s, c) => {
+        if (s !== SUB || k >= N || i < de || (i - de) % cada) return;
+        const { p, pv, m } = c, sc = pv.root.parent;
+        if (!pronta) {
+          pronta = true; sc.background = new THREE.Color(0x9fcbe8);
+          sc.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(-3, 8, 6); sc.add(sun);
+          const gr = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshLambertMaterial({ color: 0x3a8f3c })); gr.rotation.x = -Math.PI / 2; sc.add(gr);
+          const grid = new THREE.GridHelper(300, 300, 0x2f7d32, 0x347f37); grid.position.y = 0.005; sc.add(grid);
+        }
+        const x = pv.root.position.x, z = pv.root.position.z;
+        // Câmeras presas ao mundo (o giro do corpo aparece); 'jogo' = alta e longe, como na partida.
+        const P = { side: [0.2, 1, dist], front: [dist, 1.1, 0], back: [-dist, 1.2, 0], q34: [dist * 0.72, 1.5, dist * 0.62], q34b: [-dist * 0.72, 1.5, dist * 0.62], jogo: [0, 9, 15] }[view];
+        cam.fov = view === 'jogo' ? 12 : 28; cam.updateProjectionMatrix();
+        cam.position.set(x + P[0], P[1], z + P[2]); cam.lookAt(x + (view === 'side' ? 0.2 : 0), 0.85, z);
+        ren.render(sc, cam);
+        const cx = (k % cols) * TW, cy = Math.floor(k / cols) * TH;
+        g.drawImage(ren.domElement, cx, cy, TW, TH);
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(cx, cy, TW, 14); g.fillStyle = '#fff';
+        const oq = p.touchT > 0 ? 'TOQUE ' + 'ED'[p.touchSide] + ' ' + (p.touchKind || '') : p.kickT > 0 ? p.kickKind : p.action !== 'none' ? p.action : '';
+        g.fillText(`t${i} v${p.speed.toFixed(1)} b${Math.hypot(m.ball.x - p.x, m.ball.z - p.z).toFixed(2)} ${oq}`, cx + 3, cy + 2);
+        k++;
+      });
+      document.title = 'pronto';
+    } else {
+      const lista = q.get('cenas') ? q.get('cenas').split(',') : q.get('auto') === '0' ? [] : q.get('dribles') ? Object.keys(DRIBLES) : Object.keys(CENAS).filter((n) => !DRIBLES[n] && !CENAS[n].chute === !q.get('chutes')), L = [];
+      const t0 = performance.now();
+      for (const n of lista) { window.res[n] = CENAS[n].chute ? window.medeChute(n) : mede(n); L.push(window.res[n].linha || linha(n, window.res[n])); txt.textContent = L.join('\n'); await new Promise((r) => setTimeout(r)); }
+      window.linhas = L; txt.textContent += `\n${((performance.now() - t0) / 1000).toFixed(1)} s`;
+      document.title = 'pronto';
+    }
+  </script>
+</body>
+</html>

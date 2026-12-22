@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Interface: todas as peças</title>
+  <link rel="stylesheet" href="../src/ui/css/tokens.css">
+  <link rel="stylesheet" href="../src/ui/css/componentes.css">
+  <link rel="stylesheet" href="../src/ui/css/telas.css">
+  <style>
+    /* Só desta galeria: arrumação das peças na folha. */
+    .g { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem 2.6rem; align-items: start; }
+    .g > section { min-width: 0; } .g h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: .5rem; }
+    .g .linha-f { display: flex; flex-wrap: wrap; gap: .9rem; align-items: flex-end; }
+    .galeria .folha { align-self: stretch; } .galeria .tabela { height: 40rem; }
+  </style>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body>
+  <div id="screen"><div id="fundo"></div></div>
+  <script type="module">
+    // Galeria das peças de kit.js, no tema de cada clube, montada com o próprio flow:
+    // abas (Q/E), foco, diálogos e transição são os do jogo. F troca o uniforme, R o clube.
+    import { Flow } from '../src/ui/flow.js';
+    import { Palco } from '../src/ui/palco.js';
+    import * as K from '../src/ui/kit.js';
+    import { TEAM_DB } from '../src/data/teams.js';
+    import { themeOf } from '../src/ui/theme.js';
+    import { Input } from '../src/core/input.js';
+
+    const root = document.getElementById('screen');
+    const palco = new Palco(document.getElementById('fundo'), { active: false, clear() {}, setBackdrop() {}, turn() {} });
+    const flow = new Flow({ root, palco });
+    const st = { club: 0, alt: false, vol: 60, dif: 1, on: true, cor: 2, op: 'b', sort: { key: 'geral', dir: -1 }, nome: '' };
+    const club = () => { const t = TEAM_DB[st.club]; return st.alt && t.alt ? { ...t, kit: t.alt } : t; };
+    const COLORS = [0xf2d3b8, 0xe0ac87, 0xc58863, 0x9a6242, 0x6f4630, 0x4a2d20, 0x17a05a, 0x15181c];
+    const POS = ['GOL', 'LD', 'ZAG', 'LE', 'VOL', 'MEI', 'PD', 'ATA', 'PE'];
+    const NAMES = TEAM_DB.flatMap((t) => t.names || []);
+    const people = Array.from({ length: 640 }, (_, i) => ({ id: `p${i}`, nome: NAMES[(i * 37) % NAMES.length] || `Atleta ${i}`, clube: TEAM_DB[i % TEAM_DB.length], pos: POS[i % 9], idade: 17 + ((i * 7) % 19), geral: 48 + ((i * 31) % 45), valor: 0.2 + ((i * 53) % 400) / 10 }));
+    const sorted = () => [...people].sort((a, b) => { const k = st.sort.key, x = k === 'clube' ? a.clube.name : a[k], y = k === 'clube' ? b.clube.name : b[k]; return (x < y ? -1 : x > y ? 1 : 0) * st.sort.dir; });
+    const sec = (t, h) => `<section><h3>${t}</h3>${h}</section>`;
+
+    const pages = {
+      botoes: () => `<div class="g">${sec('Botões', `<div class="linha-f" data-group="b">${K.button({ id: 'b1', act: 'ok', label: 'Assinar contrato', strong: true, first: true })}${K.button({ id: 'b2', act: 'ok', label: 'Comparar', sub: 'Com o titular' })}${K.button({ id: 'b3', act: 'ok', label: 'Vender', off: 'A janela de transferências está fechada.' })}${K.button({ id: 'b4', act: 'ok', label: 'Ver todos', small: true })}</div>`)}
+        ${sec('Itens de lista', `<div data-group="i">${K.item({ id: 'i1', act: 'ok', title: club().name, sub: 'Próximo adversário', media: K.crest(club(), 52), end: 'Sábado' })}${K.item({ id: 'i2', act: 'ok', title: 'Travessia do Rio Manso', sub: 'Proposta recebida por Cerração', end: '3,2 mi' })}${K.item({ id: 'i3', act: 'ok', title: 'Patrocínio', off: 'Só depois da primeira temporada.', sub: 'Bloqueado' })}</div>`)}
+        ${sec('Amostras de cor', K.swatches({ id: 'cor', value: st.cor, colors: COLORS.map((c, i) => ({ value: i, color: c, label: `Cor ${i + 1}` })) }))}
+        ${sec('Grade de opções', K.optionGrid({ id: 'op', cols: 4, value: st.op, options: ['a', 'b', 'c', 'd'].map((v, i) => ({ value: v, label: ['Curto', 'Ondulado', 'Trançado', 'Raspado'][i], media: K.kitArt(TEAM_DB[(st.club + i) % TEAM_DB.length].kit, { h: 5 }), off: v === 'd' ? 'Ainda não liberado.' : '' })) }))}
+        ${sec('Diálogos e avisos', `<div class="linha-f" data-group="d">${K.button({ id: 'd1', act: 'confirmar', label: 'Confirmar', small: true })}${K.button({ id: 'd2', act: 'texto', label: st.nome || 'Pedir texto', small: true })}${K.button({ id: 'd3', act: 'aviso', label: 'Aviso', small: true })}</div>`)}
+        ${sec('Lugar vazio', K.empty('Nenhuma proposta', 'Elas aparecem aqui quando a janela abrir.'))}</div>`,
+      valores: () => `${K.selector({ id: 'dif', label: 'Dificuldade', value: ['Fácil', 'Normal', 'Difícil'][st.dif], at: st.dif, count: 3, first: true, desc: 'Seletor com três valores.' })}${K.toggle({ id: 'on', label: 'Legenda na partida', value: st.on, desc: 'Liga e desliga.' })}${K.slider({ id: 'vol', label: 'Volume', value: st.vol, unit: '%', desc: 'Régua: teclado, controle, clique ou arraste.' })}${K.selector({ id: 'x', label: 'Função em campo', value: 'Volante', off: 'Defina a posição primeiro.', at: 0, count: 5 })}
+        ${K.selector({ id: 'time', label: 'Clube', value: club().name, desc: `Tema ${club().id}: contraste ${themeOf(club()).contrast.toFixed(1)}`, html: `${K.crest(club(), 34)} <b>${club().name}</b>` })}`,
+      tabela: () => K.table({ id: 'gente', act: 'ok', rows: sorted(), sort: st.sort, current: 'p20', mark: (r) => (r.geral > 88 ? 'sobe' : r.geral < 50 ? 'cai' : ''), off: (r) => (r.idade > 34 ? 'Vai se aposentar no fim do ano.' : null),
+        cols: [{ key: 'nome', label: 'Nome', w: '2fr', sort: true, html: (r) => `<b>${K.esc(r.nome)}</b>` }, { key: 'clube', label: 'Clube', w: '2fr', sort: true, html: (r) => `${K.crest(r.clube, 28)}${K.esc(r.clube.name)}` }, { key: 'pos', label: 'Posição', w: '6rem' }, { key: 'idade', label: 'Idade', w: '5rem', align: 'right', sort: true }, { key: 'geral', label: 'Geral', w: '5rem', align: 'right', sort: true }, { key: 'valor', label: 'Valor (mi)', w: '8rem', align: 'right', sort: true, html: (r) => r.valor.toFixed(1).replace('.', ',') }] }),
+      dados: () => { const R = club().ratings; return `<div class="g" data-nav="ler" data-reader>${sec('Medidas', ['Ritmo', 'Chute', 'Passe', 'Drible', 'Marcação', 'Físico'].map((n, i) => K.meter({ label: n, value: 48 + ((i * 17 + st.club * 5) % 48), delta: [2, 0, -1, 0, 3, 0][i] })).join(''))}
+        ${sec('Radar', K.radar({ values: ['Ritmo', 'Chute', 'Passe', 'Drible', 'Marcação', 'Físico'].map((label, i) => ({ label, value: 48 + ((i * 17 + st.club * 5) % 48), compare: 50 + ((i * 29) % 40) })) }))}
+        ${sec('Comparação', `<div style="--a-club:var(--clube)">${K.duelBar({ label: 'Ataque', a: R.attack, b: 71 })}${K.duelBar({ label: 'Posse de bola', a: '58%', b: '42%' })}</div>`)}
+        ${sec('Evolução', K.trend({ points: [61, 62, 62, 64, 63, 66, 69], from: 'Agosto', to: 'Hoje' }) + K.trend({ points: [70] }))}
+        ${sec('Fatos', `<div class="linha-f" style="gap:2.4rem">${K.fact('Gols', 18)}${K.fact('Nota média', '7,4')}${K.fact('Propostas', null)}</div>`)}
+        ${sec('Uniformes e foto', `<div class="linha-f">${K.kitArt(club().kit, { h: 9, number: 10 })}${K.kitArt((club().alt || club().kit), { h: 9 })}${K.kitArt(club().kit, { h: 9, gk: true })}${K.photo({}, { w: 7 })}</div>`)}</div>`; },
+      papeis: () => { const t = club(), o = TEAM_DB[(st.club + 4) % TEAM_DB.length]; return `<div class="g" data-nav="ler" data-reader>${sec('Carteirinha', K.carteirinha({ team: t, name: 'Cerração', number: 8, fields: [['Posição', 'Meia'], ['Pé', 'Esquerdo'], ['Nascimento', '14/03/2004'], ['Altura', '1,78 m']], seal: {} }))}
+        ${sec('Carteirinha a preencher', K.carteirinha({ name: '', fields: [['Posição', ''], ['Pé', ''], ['Nascimento', ''], ['Altura', '']] }))}
+        ${sec('Cartaz', `<div style="width:26rem">${K.cartaz({ team: t, top: 'Sábado, 16h', bottom: t.stadium ? K.esc(t.stadium.name) : '' })}</div>`)}
+        ${sec('Súmula', K.sumula({ left: { team: t, score: 2 }, right: { team: o, score: 1 }, info: 'Rodada 12', goals: [{ min: 12, side: 0, name: 'Cerração' }, { min: 55, side: 1, name: 'Bruma', note: 'pênalti' }, { min: 88, side: 0, name: 'Marujo' }], rows: [['Posse de bola', '58%', '42%'], ['Finalizações', 9, 6]], result: 'Encerrada' }))}</div>`; },
+    };
+    const TABS = [['botoes', 'Botões'], ['valores', 'Valores'], ['tabela', 'Tabela'], ['dados', 'Dados'], ['papeis', 'Papéis']].map(([id, label]) => ({ id, label }));
+    const next = (d) => { st.club = (st.club + d + TEAM_DB.length) % TEAM_DB.length; };
+
+    flow.add('galeria', {
+      enter: (p) => { p.tab = p.tab || 'botoes'; },
+      tabs: (p) => ({ items: TABS, current: p.tab }),
+      render: (p) => `<section class="tela tela-folha galeria"><div class="lambe">${K.nameLines(club().name).map((l) => `<span class="caber" data-fit="7">${l}</span>`).join('')}${K.crest(club(), 150)}</div>
+        <div class="folha papel"><!--abas--><div class="conteudo" ${p.tab === 'tabela' ? 'style="display:flex;overflow:hidden"' : 'data-scroll="g"'}>${pages[p.tab]()}</div>${K.describe()}</div></section>`,
+      act: {
+        ok: (el) => flow.toast(`Confirmou ${el.dataset.nav}`, { type: 'ok' }),
+        pick: (el) => { if (el.dataset.key === 'cor') st.cor = +el.dataset.value; else st.op = el.dataset.value; flow.refresh(); },
+        sort: (el) => { const k = el.dataset.col; st.sort = { key: k, dir: st.sort.key === k ? -st.sort.dir : 1 }; flow.refresh(); },
+        confirmar: async () => { const r = await flow.confirm({ title: 'Dispensar o jogador?', text: 'O contrato acaba hoje e ele sai do elenco.', ok: 'Dispensar', cancel: 'Manter no elenco', danger: true }); flow.toast(r ? 'Dispensado.' : 'Continua no elenco.'); },
+        texto: async () => { const v = await flow.prompt({ title: 'Nome na camisa', label: 'Nome', value: st.nome, max: 14, note: 'Até 14 letras.' }); if (v !== null) { st.nome = v; flow.refresh(); } },
+        aviso: () => { flow.toast('Jogo salvo.', { type: 'ok' }); flow.toast('O mercado fecha hoje.', { title: 'Último dia', type: 'info' }); flow.toast('Sem dinheiro para essa proposta.', { type: 'erro' }); },
+      },
+      adjust: (k, d) => { if (k === 'dif') st.dif = (st.dif + d + 3) % 3; else if (k === 'on') st.on = !st.on; else if (k === 'vol') st.vol = Math.max(0, Math.min(100, st.vol + d * 5)); else if (k === 'time') next(d); },
+      set: (k, v) => { if (k === 'vol') st.vol = Math.round(v * 20) * 5; },
+      extra: () => ({ north: { label: 'Outro clube', run: () => next(1) }, west: { label: 'Outro uniforme', off: TEAM_DB[st.club].alt ? null : 'Este clube só tem um uniforme.', run: () => { st.alt = !st.alt; } } }),
+      theme: () => club(),
+    });
+
+    const input = new Input();
+    input.onDeviceChange = (i) => flow.setDevice(i.family || (i.device === 'pad' ? 'xbox' : 'keyboard'));
+    flow.reset('galeria', { tab: new URLSearchParams(location.search).get('aba') || 'botoes' });
+    let last = performance.now();
+    const loop = (now) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (input.poll) input.poll(); flow.input(input.sample()); flow.update(dt); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    window.__ui = { flow, st, input, next, themeOf, TEAM_DB };
+  </script>
+</body>
+</html>

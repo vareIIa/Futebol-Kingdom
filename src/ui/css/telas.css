@@ -1,0 +1,183 @@
+/* Telas: camadas, transição e a composição de cada uma. De baixo para cima:
+   campo ou vitrine (canvas) · #fundo (cartaz quando não há vitrine) · #veu · tela ·
+   barra de comandos · diálogo · tinta passando. */
+#screen { position: fixed; inset: 0; z-index: 5; color: var(--letra); visibility: hidden; }
+#screen.show { visibility: visible; }
+#fundo { position: absolute; inset: 0; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); }
+#fundo canvas { width: 100%; height: 100%; }
+#fundo.atras, #fundo.fora { display: none; }
+#veu { position: absolute; inset: 0; background: rgba(21, 24, 28, .42); display: none; }
+#screen.no-campo #veu { display: block; }
+#screenBox, .tela-velha { position: absolute; inset: 0 0 var(--barra); }
+.tela-velha { pointer-events: none; }
+#screenBox.escondida { opacity: 0; }
+#screenBox.chegou > * { animation: chega .17s cubic-bezier(.2, .8, .3, 1) backwards; }
+#screenBox.virou .conteudo { animation: chega .14s cubic-bezier(.2, .8, .3, 1); }
+@keyframes chega { from { transform: translateY(.9rem); opacity: 0; } }
+
+/* Faixa de tinta que troca as telas. As bordas têm a irregularidade do rolo. */
+#tinta { position: absolute; top: 0; bottom: 0; left: -4%; width: 108%; visibility: hidden; will-change: transform; z-index: 8;
+  clip-path: polygon(1.2% 0, .5% 9%, 1.5% 17%, .3% 28%, 1.1% 39%, 0 51%, 1.4% 63%, .6% 74%, 1.7% 86%, .4% 100%, 98.9% 100%, 99.7% 88%, 98.6% 77%, 99.5% 64%, 98.4% 52%, 100% 41%, 98.8% 29%, 99.6% 18%, 98.5% 8%, 99.4% 0); }
+#tinta.on { visibility: visible; }
+
+/* Barra de comandos: a faixa impressa no pé do cartaz. */
+#comandos { position: absolute; left: 0; right: 0; bottom: 0; height: var(--barra); display: flex; align-items: center; gap: 2.2rem; padding: 0 var(--margem); background: var(--tinta); color: var(--papel); box-sizing: border-box; }
+.comando { display: inline-flex; align-items: center; gap: .45rem; font-size: 1.2rem; font-weight: 600; white-space: nowrap; }
+button.comando:hover { text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: .12em; }
+.comando.apagado { opacity: .5; }
+
+#camada { position: absolute; inset: 0 0 var(--barra); display: none; align-items: center; justify-content: center; background: rgba(21, 24, 28, .62); z-index: 6; }
+#camada.aberta { display: flex; }
+#camada.aberta .dialogo { animation: chega .14s cubic-bezier(.2, .8, .3, 1); }
+
+.tela { position: absolute; inset: 0; box-sizing: border-box; padding: 2.4rem var(--margem) 1.8rem; }
+.marca { font-size: 1.9rem; font-weight: 880; font-stretch: 62%; line-height: 1; text-transform: uppercase; }
+.tela-erro { display: flex; align-items: center; justify-content: center; }
+.tela-erro .papel { padding: 2.4rem 3rem; } .tela-erro h2 { font-size: 3rem; font-stretch: 66%; font-weight: 860; } .tela-erro p { margin: .6rem 0 1.6rem; }
+
+/* ---------- início ---------- */
+.tela-inicio { inset: 0 0 calc(var(--barra) * -1); display: flex; flex-direction: column; justify-content: space-between; padding-bottom: 2.6rem; cursor: pointer; }
+.inicio-topo, .inicio-pe { display: flex; justify-content: space-between; align-items: flex-end; font-size: 1.6rem; font-weight: 700; font-stretch: 84%; line-height: 1.1; }
+.aperte { background: var(--foco); color: var(--foco-letra); padding: .75rem 1.4rem .7rem; font-size: 2.3rem; font-weight: 860; font-stretch: 66%; animation: pulsa 1.6s ease-in-out infinite; }
+@keyframes pulsa { 50% { transform: translateX(.5rem); } }
+#screen[data-kind="title"] #comandos, #screen[data-kind="opening"] #comandos { display: none; }
+
+/* ---------- menu principal ---------- */
+.tela-principal { display: flex; flex-direction: column; }
+.principal-lista { width: 54%; margin: auto 0; display: flex; flex-direction: column; gap: 1.8rem; }
+
+/* ---------- folhas: letra à esquerda, papel à direita ---------- */
+.tela-folha { display: grid; grid-template-columns: minmax(0, 33fr) minmax(0, 67fr); gap: 0 3.4rem; padding-block: 0; }
+.lambe { position: relative; isolation: isolate; box-sizing: border-box; padding: 3rem 0 2.4rem; display: flex; flex-direction: column; gap: 1.8rem; min-height: 0; }
+/* Com o campo atrás, a coluna da letra vira uma tira de cartaz (sem mexer na medida
+   da letra, que já foi ajustada à coluna). */
+.no-campo .lambe::before { content: ""; position: absolute; inset: 0 -1.7rem 0 calc(var(--margem) * -1); z-index: -1; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); }
+.lambe-acoes { display: flex; flex-direction: column; align-items: stretch; gap: .8rem; }
+.lambe-acoes .botao { width: 100%; }
+.lambe > .escudo { margin: auto 0 0; }
+/* A folha tem o tamanho do que traz escrito: sobra cartaz (ou campo) embaixo. */
+.folha { box-sizing: border-box; align-self: start; max-height: calc(100% - 4.8rem); margin: 2.4rem 0; padding: 1.8rem 2.2rem 1.6rem; display: flex; flex-direction: column; min-height: 0; }
+.folha .descricao { min-height: 1.35em; margin-top: 1.1rem; font-size: 1.4rem; max-width: none; }
+.folha > .abas { margin: -.3rem 0 1.1rem; }
+.folha .conteudo { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -1rem; padding: 0 1rem; }
+.folha .valor { min-height: 5.4rem; }
+
+/* Controles: cabe inteira em 1080p; em tela menor, rola com o foco nela. */
+.ct { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.4rem; padding-top: .9rem; }
+.ct section { margin-bottom: .9rem; }
+.ct h3 { font-weight: 820; font-stretch: 78%; border-bottom: .16rem solid var(--tinta); padding-bottom: .2rem; font-size: 1.45rem; }
+.ct p { display: grid; grid-template-columns: 8.2rem 1fr; gap: .8rem; align-items: center; padding: .27rem 0; border-bottom: 1px solid var(--fio); font-size: 1.2rem; line-height: 1.2; }
+.ct .tecla { font-size: 1.05rem; height: 1.5em; } .ct .tecla-redonda, .ct .tecla-analogico { height: 1.65em; }
+
+/* ---------- partida rápida ---------- */
+.tela-rapida { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 1.6rem; gap: 1.1rem; }
+.rapida-folha { padding: 1rem 1.8rem 1.5rem; }
+.rapida-topo { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: .55rem; border-bottom: .18rem solid var(--tinta); font-size: 1.2rem; }
+.rapida-topo b { font-size: 1.9rem; font-weight: 860; font-stretch: 70%; line-height: 1; word-spacing: .1em; }
+.rapida-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.4rem, 2vw, 2.4rem); padding: .5rem 0 1rem; }
+.rapida-lado .item { min-height: 4.7rem; }
+.rapida-lado .item:last-child { border-bottom: 0; }
+.rapida-lado .item-figura { min-width: 4rem; }
+.rapida-lado .uniforme { margin: -.2rem 0; }
+.rapida-notas { align-self: center; }
+.rapida-notas .duelo-linha { padding: .22rem 0 .4rem; }
+.rapida-notas .aviso-cor { margin-top: .4rem; font-size: 1.15rem; font-weight: 640; color: var(--cai); text-align: center; }
+.rapida-acoes { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.rapida-acoes .botao { min-height: 4.6rem; }
+.rapida-acoes .botao-forte { font-size: 3.1rem; font-stretch: 62%; font-weight: 880; text-transform: uppercase; }
+.voce { display: inline-block; padding: .1rem .5rem .05rem; background: currentColor; font-size: 1.1rem; font-weight: 800; line-height: 1.3; }
+.voce i { font-style: normal; color: var(--papel); }
+.item.foco .voce i { color: var(--tinta); }
+
+@media (max-aspect-ratio: 3/2) { .rapida-acoes .botao:not(.botao-forte) { padding-inline: .9rem; font-size: 1.5rem; } .rapida-acoes .botao small { font-size: 1.02rem; white-space: nowrap; } }
+
+/* ---------- escolha de time ---------- */
+.tela-times { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); gap: 0 3rem; padding-block: 0; }
+.times-grade { display: flex; flex-direction: column; justify-content: center; gap: .6rem; }
+.times-grade .descricao { min-height: 1.35em; font-size: 1.3rem; }
+.times-grade h3 { margin: .7rem 0 .4rem; }
+.times-grade .grade { gap: .55rem; }
+.times-grade .opcao { min-height: 9.2rem; padding: .7rem .4rem; }
+.times-grade .opcao-nome { min-height: 2.2em; display: flex; align-items: center; }
+.times-ficha { align-self: end; padding: 1.3rem 1.8rem 1.6rem; }
+.times-ficha .linha-local { font-size: 1.25rem; color: var(--tinta-2); margin-bottom: .7rem; }
+.times-ficha p.frase { font-size: 1.4rem; font-weight: 600; line-height: 1.3; margin-bottom: .8rem; }
+
+/* ---------- abertura de partida ---------- */
+.tela-abertura { inset: 0 0 calc(var(--barra) * -1); }
+.abertura-topo { position: absolute; top: 2.2rem; left: 50%; transform: translateX(-50%); padding: .7rem 1.8rem .75rem; text-align: center; font-size: 1.3rem; line-height: 1.25; }
+.abertura-topo b { display: block; font-size: 2.4rem; font-weight: 880; font-stretch: 64%; line-height: 1; text-transform: uppercase; }
+.abertura-pe { position: absolute; left: 0; right: 0; bottom: 0; height: 4.6rem; background: var(--tinta); color: var(--papel); display: flex; align-items: center; justify-content: space-between; padding: 0 var(--margem); font-size: 1.5rem; font-weight: 640; font-stretch: 88%; box-sizing: border-box; }
+.abertura-escudo { position: absolute; bottom: 6.6rem; }
+.abertura-escudo-a { left: var(--margem); } .abertura-escudo-b { right: var(--margem); }
+.carregando-barra { position: absolute; left: 0; bottom: 4.6rem; height: .4rem; width: 100%; background: var(--tinta); transform-origin: 0 50%; animation: enche 2.1s cubic-bezier(.2, .7, .4, 1) forwards; }
+@keyframes enche { from { transform: scaleX(0); } }
+
+/* ---------- súmula na tela ---------- */
+.tela-sumula { align-items: stretch; }
+.tela-sumula > .sumula { align-self: start; margin: 2.4rem 0; max-height: calc(100% - 4.8rem); overflow-y: auto; }
+
+/* ---------- o time na prancheta (screens/team.js) ---------- */
+.tela-time { display: grid; grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); gap: 0 3.4rem; padding-block: 0; }
+/* O campo inteiro é um cartaz: a formação em letra de título e as linhas impressas. */
+.prancha { position: relative; isolation: isolate; container-type: size; min-height: 0; color: var(--letra); }
+.no-campo .tela-time .prancha::before { content: ""; position: absolute; inset: 0 -1.7rem 0 calc(var(--margem) * -1); z-index: -2; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); }
+.prancha-letra { position: absolute; left: 0; right: 0; top: 2.4rem; z-index: -1; }
+.campo-mesa { position: absolute; left: 50%; bottom: 0; width: min(100cqw, 83.7cqh); aspect-ratio: 72 / 86; transform: translateX(-50%); }
+.campo-linhas { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: .32; }
+.campo-linhas > :not(.ver) { opacity: .5; }
+.campo-linhas .ver { opacity: 0; stroke-width: .55; }
+[data-ver="press"] .ver-press, [data-ver="line"] .ver-line, [data-ver="width"] .ver-width { opacity: .8; }
+[data-ver="press"] .ver-press rect { stroke: none; opacity: .3; }
+
+.peca { position: absolute; width: 14.6%; min-width: 6.2rem; transform: translate(-50%, -2.1rem); display: flex; flex-direction: column; align-items: center; color: var(--tinta); }
+.peca .uniforme, .reserva .uniforme { overflow: visible; }
+.peca-camisa { position: relative; display: block; transition: transform var(--t-foco); }
+.peca-nome { max-width: 100%; box-sizing: border-box; margin-top: -.35rem; padding: .16rem .5rem .12rem; background: var(--papel); font-size: 1.2rem; font-weight: 760; font-stretch: 78%; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; }
+.peca-nota { position: absolute; left: 100%; top: .1rem; margin-left: -.75rem; padding: .1rem .35rem .06rem; background: var(--tinta); color: var(--papel); font-size: 1.1rem; font-weight: 780; font-stretch: 80%; line-height: 1.15; font-variant-numeric: tabular-nums; outline: .13rem solid var(--papel); }
+.peca-camisa em { position: absolute; left: 50%; top: -1.35rem; transform: translateX(-50%); padding: .06rem .5rem .02rem; background: var(--tinta); color: var(--papel); font-style: normal; font-size: 1.05rem; font-weight: 720; line-height: 1.25; white-space: nowrap; outline: .13rem solid var(--papel); }
+.peca-sinais { position: absolute; right: 100%; top: .2rem; margin-right: -.9rem; display: flex; flex-direction: row-reverse; gap: .25rem; }
+.cartao { width: .7rem; height: 1rem; background: #f2c81a; border: .12rem solid var(--tinta); transform: rotate(-8deg); }
+.cartao-v { background: #c8281e; }
+.lesao { width: 1.15rem; height: 1.15rem; background: linear-gradient(#b3261e, #b3261e) 50% 50% / 62% 22% no-repeat, linear-gradient(#b3261e, #b3261e) 50% 50% / 22% 62% no-repeat, var(--papel); border: .12rem solid var(--tinta); }
+.folego { display: block; width: 5.2rem; height: .5rem; margin-top: .22rem; box-sizing: border-box; border: .1rem solid var(--tinta); background: var(--papel); }
+.folego i { display: block; height: 100%; width: calc(var(--k) * 100%); background: var(--tinta); }
+/* Cansado: a barra fica listrada, além de curta. */
+.folego-baixo i { background: repeating-linear-gradient(90deg, #b3261e 0 .28rem, var(--papel) .28rem .42rem); }
+.peca[data-off] { opacity: 1; }
+.peca-fora .uniforme { filter: grayscale(1); opacity: .45; }
+.peca.foco { z-index: 3; }
+.peca.foco .peca-camisa { transform: translateY(-.35rem) scale(1.12); }
+.peca.foco .peca-nome { background: var(--tinta); color: var(--papel); outline: .16rem solid var(--papel); }
+.peca-na-mao { z-index: 2; }
+.peca-na-mao .peca-nome { outline: .18rem dashed var(--tinta); outline-offset: .14rem; }
+
+.tela-time > .folha { width: 100%; }
+.time-so { margin-bottom: .8rem; }
+.tela-time .secao { display: flex; justify-content: space-between; align-items: baseline; padding: .2rem 0 .5rem; border-bottom: .18rem solid var(--tinta); }
+.tela-time .secao span { font-size: 1.25rem; font-weight: 640; font-stretch: 90%; }
+.tela-time [data-group="fora"] .secao { margin-top: 1.4rem; }
+.reserva { min-height: 4.1rem; padding: .3rem .8rem; gap: .8rem; }
+.reserva .item-fim { display: flex; align-items: center; gap: 1rem; }
+.reserva .folego { margin: 0; }
+.reserva.foco .folego { border-color: var(--papel); background: var(--tinta); } .reserva.foco .folego i { background: var(--papel); }
+.reserva-nota { min-width: 2.2rem; text-align: right; font-size: 1.6rem; font-weight: 800; }
+.reserva-na-mao { box-shadow: inset 0 0 0 .18rem var(--tinta); }
+.tela-time .valor { min-height: 5rem; }
+.so-ver .valor-seta { visibility: hidden; }
+@media (max-aspect-ratio: 3/2) {
+  .tela-time { gap: 0 2.4rem; }
+  .tela-time > .folha { padding-inline: 1.5rem; }
+  .tela-time .valor { padding-inline: .7rem; } .tela-time .valor-nome { font-size: 1.3rem; } .tela-time .valor-caixa { gap: 0; }
+  .tela-time .valor-atual { min-width: 10.4rem; } .tela-time .valor-atual b { font-size: 1.5rem; } .tela-time .valor-seta { width: 2.2rem; }
+}
+.time-aviso { margin-top: .8rem; font-size: 1.25rem; font-weight: 640; }
+.papeleta { margin-top: .9rem; padding-top: .7rem; border-top: .18rem dashed var(--fio-forte); font-size: 1.3rem; }
+.papeleta header { display: flex; justify-content: space-between; align-items: baseline; }
+.papeleta header b { font-size: 1.45rem; font-weight: 800; font-stretch: 78%; }
+.papeleta header span { font-size: 1.15rem; color: var(--tinta-2); }
+.papeleta li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: baseline; gap: 0 .7rem; padding-top: .55rem; }
+.papeleta li span { font-size: 1.15rem; color: var(--tinta-2); }
+.papeleta u { display: block; min-height: 1.4em; text-decoration: none; border-bottom: .1rem dotted var(--tinta); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.papeleta em { font-style: normal; font-size: 1.1rem; color: var(--tinta-2); }
+.papeleta em:empty { display: none; }

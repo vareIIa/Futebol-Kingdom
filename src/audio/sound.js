@@ -4,23 +4,30 @@
 // (clique, toque ou tecla). Antes disso todas as chamadas de som são ignoradas
 // em silêncio, sem aviso no console.
 //
-// Cadeia: cada som → bus (efeitos | torcida) → master (volume/mudo) → compressor → saída.
+// Cadeia: cada som → bus (efeitos | torcida → jogo; interface; música) → master (volume/mudo)
+// → compressor → saída. Cada bus tem o volume da opção dele; a pausa cala só o jogo.
+
+import { TESTE, store } from '../core/store.js';
 
 const STORE_KEY = 'futebol-arcade-audio';
+// Ganho de cada bus com a opção em 100%.
+const BUS_GAIN = { sfx: 0.9, crowd: 0.55, ui: 1.6, music: 1 };
 
 export class Sound {
   constructor() {
     this.ctx = null;
     this.volume = 0.8;
+    this.buses = { sfx: 1, crowd: 1, ui: 0.7, music: 0.6 }; // volumes separados (0..1): efeitos, torcida, interface, música
     this.muted = false;
+    this.paused = false;
     this.counts = {};      // disparos por tipo (inclusive antes de liberar o áudio), para depuração
     this.played = {};      // só os que chegaram a gerar nós de áudio
     this.crowdLevel = 0;   // 0..1, empolgação atual da torcida
     this.onChange = null;  // avisa a interface quando volume/mudo mudam
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-      if (s && typeof s.volume === 'number') { this.volume = Math.min(1, Math.max(0, s.volume)); this.muted = !!s.muted; }
-    } catch { /* armazenamento bloqueado: segue com o padrão */ }
+    const s = store.get(STORE_KEY);
+    if (s && typeof s.volume === 'number') { this.volume = Math.min(1, Math.max(0, s.volume)); this.muted = !!s.muted; }
+    if (s && s.buses) for (const k in this.buses) if (typeof s.buses[k] === 'number') this.buses[k] = Math.min(1, Math.max(0, s.buses[k]));
+    if (TESTE) this.muted = true;
 
     // Libera no primeiro gesto. Fica escutando até conseguir (um gesto pode não
     // contar como ativação, por exemplo uma tecla de sistema).
@@ -56,8 +63,12 @@ export class Sound {
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(this.comp).connect(dest);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.9; this.sfx.connect(this.master);
-    this.crowdBus = ctx.createGain(); this.crowdBus.gain.value = 0.55; this.crowdBus.connect(this.master);
+    this.game = ctx.createGain(); this.game.gain.value = this.paused ? 0 : 1; this.game.connect(this.master);
+    const bus = (k, to) => { const g = ctx.createGain(); g.gain.value = BUS_GAIN[k] * this.buses[k]; g.connect(to); return g; };
+    this.sfx = bus('sfx', this.game);
+    this.crowdBus = bus('crowd', this.game);
+    this.ui = bus('ui', this.master);
+    this.music = bus('music', this.master); // trilha dos menus (music.js)
 
     // Ruído branco compartilhado (2 s), base de torcida, rede, apito e couro.
     const n = ctx.sampleRate * 2;
@@ -103,20 +114,28 @@ export class Sound {
     this.applyMaster();
   }
 
+  // name: 'sfx' | 'crowd' | 'ui' | 'music'
+  setBus(name, v) {
+    this.buses[name] = Math.min(1, Math.max(0, v));
+    const node = { sfx: this.sfx, crowd: this.crowdBus, ui: this.ui, music: this.music }[name];
+    if (node && this.ctx) node.gain.setTargetAtTime(BUS_GAIN[name] * this.buses[name], this.ctx.currentTime, 0.03);
+    this.save();
+  }
+
   setMuted(m) { this.muted = !!m; this.applyMaster(); }
   toggleMute() { this.setMuted(!this.muted); }
 
   applyMaster() {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ volume: this.volume, muted: this.muted })); } catch { /* sem armazenamento */ }
+    this.save();
     if (this.onChange) this.onChange();
   }
+  save() { store.set(STORE_KEY, { volume: this.volume, muted: this.muted, buses: this.buses }); }
 
-  // Pausa: congela todo o áudio (inclusive a torcida) sem perder o contexto.
+  // Pausa e menus: cala o jogo (efeitos e torcida); a interface continua soando.
   setPaused(p) {
-    if (!this.ctx) return;
-    if (p && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
-    else if (!p && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.paused = p;
+    if (this.ctx && this.game) this.game.gain.setTargetAtTime(p ? 0 : 1, this.ctx.currentTime, 0.06);
   }
 
   // Empolgação de fundo (0..1), chamada todo quadro. Muda devagar.
@@ -320,22 +339,12 @@ export class Sound {
     this.voices(ctx, ctx.currentTime + 0.03, 0.3, 0.15, 0.2, 0.6, [[650, 1.5, 1], [1300, 2, 0.4]], 1.1);
   }
 
-  // Clique de menu.
-  blip() {
-    const ctx = this.go('blip'); if (!ctx) return;
-    const t = ctx.currentTime + 0.003;
-    const o = ctx.createOscillator(); o.type = 'triangle';
-    o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(1320, t + 0.05);
-    o.connect(this.env(ctx, t, 0.12, 0.004, 0.08, this.sfx));
-    o.start(t); o.stop(t + 0.12);
-  }
-
   // Depuração: toca cada som num OfflineAudioContext e mede o volume (RMS) do
   // resultado. Prova por código que cada som gera sinal, sem precisar de alto-falante.
   async selfTest() {
-    const names = ['kick', 'shot', 'touch', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'blip', 'crowd'];
+    const names = ['kick', 'shot', 'touch', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'crowd'];
     const out = {};
-    const saved = { ctx: this.ctx, master: this.master, sfx: this.sfx, crowdBus: this.crowdBus, comp: this.comp,
+    const saved = { ctx: this.ctx, master: this.master, game: this.game, sfx: this.sfx, crowdBus: this.crowdBus, ui: this.ui, comp: this.comp,
       noise: this.noise, brown: this.brown, crowdLow: this.crowdLow, crowdMid: this.crowdMid, counts: this.counts, played: this.played };
     for (const name of names) {
       const ctx = new OfflineAudioContext(1, 44100 * 2.5, 44100);

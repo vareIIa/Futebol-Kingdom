@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Rosto — folhas de contato da aparência</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 13px system-ui, sans-serif; }
+    #folha { display: block; }
+    #barra { padding: 6px 8px; } #barra a { color: #9fd4f2; margin-right: 10px; }
+    body > canvas:not(#folha) { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: desenha a aparência em folhas de contato, com o
+    código de verdade (vitrine e boneco da partida), para olhar com calma.
+    tools/rosto.html?folha=cabelo|barba|sobrancelha|controles|moldes|pele|fisico|prontos|sorteio|extras|poses|chuteiras|escudos|numeros|fotos
+      &luz=estudio|dia|tarde|noite  &ang=frente|34|lado|costas  &vista=rosto|busto|corpo|pes
+      &de=0&n=24 (recorte da lista)  &zoom=1.5&up=0.1 (aproxima)  &w=200&h=230&cols=6  &pele=6 (tom de base)
+    Pelo console: await R.folha(celulas, { luz, vista, w, h, cols }), com células { look, rot, ang, vista, kit, gk, pose }.
+    R.custo() mede chamadas, triângulos e tempo da vitrine.
+    folha=numeros pinta o número em todos os uniformes e confere o contraste com as cores
+    que ficam embaixo dele; o resultado fica em R.numeros.
+  -->
+  <div id="barra"></div>
+  <canvas id="folha"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createShowcase } from '../src/render/showcase.js';
+    import { PlayerView } from '../src/render/actors.js';
+    import { Player } from '../src/sim/player.js';
+    import { TIMES } from '../src/render/env/times.js';
+    import { TEAM_DB } from '../src/data/teams.js';
+    import { CREST_ICONS, CREST_SHAPES, crestURL, kitColors, numberInk, ratio } from '../src/data/crests.js';
+    import { NAT_TEAMS } from '../src/career/nations.js';
+    import { R as AT, SIZE, paintPlayer } from '../src/render/anim/body/atlas.js';
+    import * as LK from '../src/data/looks.js';
+    import { disposeBody } from '../src/render/anim/body/index.js';
+
+    const q = new URLSearchParams(location.search);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setPixelRatio(1);
+    document.body.appendChild(renderer.domElement);
+    const stage = { renderer, quality: () => q.get('q') || 'high', timeOfDay: () => 'day' };
+    const show = createShowcase(stage);
+    const out = document.getElementById('folha'), g = out.getContext('2d');
+    const ANG = { frente: 0, 34: 0.7, lado: Math.PI / 2, costas: Math.PI, tras34: 2.5 };
+    const KIT = TEAM_DB[0].kit;
+    const imagem = (url) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; });
+    const wait = () => new Promise((r) => setTimeout(r, 0));
+
+    // Boneco da partida sob as luzes do jogo (mesmos valores de env/times.js).
+    let campo = null;
+    function cenaCampo(luz) {
+      const T = TIMES[{ dia: 'day', tarde: 'dusk', noite: 'night' }[luz]];
+      if (!campo) {
+        const scene = new THREE.Scene(); scene.userData.stage = stage;
+        const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(), f1 = new THREE.DirectionalLight(), f2 = new THREE.DirectionalLight();
+        sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+        Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 1, far: 30 });
+        scene.add(hemi, sun, f1, f2);
+        campo = { scene, hemi, sun, f1, f2, cam: new THREE.PerspectiveCamera(20, 1, 0.05, 60) };
+      }
+      const C = campo, put = (l, s) => { l.color.setHex(s.color); l.intensity = s.intensity; l.position.set(...s.pos).normalize().multiplyScalar(12); };
+      put(C.sun, T.sun); put(C.f1, T.fill); put(C.f2, T.fill2);
+      C.hemi.color.setHex(T.hemi.sky); C.hemi.groundColor.setHex(T.hemi.ground); C.hemi.intensity = T.hemi.intensity;
+      C.scene.background = new THREE.Color(luz === 'noite' ? 0x1a2a20 : 0x5f9a4a); renderer.toneMappingExposure = T.exposure;
+      return C;
+    }
+    const VISTA = { rosto: [1.67, 0.5], busto: [1.4, 1.0], corpo: [0.93, 2.15], pes: [0.2, 0.8] };
+    let bon = null;
+    function desenhaCampo(c, luz, w, h) {
+      const C = cenaCampo(luz), p = new Player(800, 0, -1, c.gk ? 'GK' : 'FW', 0, 0);
+      Object.assign(p, { look: c.look, height: c.height ?? 1.8, number: 10, facing: Math.PI / 2 - (c.ang ?? 0.3), menuPose: c.pose || 'espera', menuT: 0 }); p.pFacing = p.facing;
+      if (bon) { C.scene.remove(bon.root); disposeBody(bon); }
+      bon = new PlayerView(C.scene, p); bon.setKit(c.kit || KIT, !!c.gk);
+      const [y, H] = VISTA[c.vista || 'rosto'], d = H / 2 / Math.tan((10 * Math.PI) / 180);
+      C.cam.aspect = w / h; C.cam.updateProjectionMatrix(); C.cam.position.set(0, y + 0.03 * d, d); C.cam.lookAt(0, y, 0); C.cam.updateMatrixWorld();
+      p.menuEye = C.cam.position;
+      for (let i = 0; i < 20; i++) bon.update(1, 1 / 30, false, false, null);
+      for (let i = 0; i < 2; i++) { renderer.render(C.scene, C.cam); bon.update(1, 0, false, false, null); }
+      renderer.render(C.scene, C.cam);
+    }
+    function desenhaEstudio(c) {
+      show.setBackdrop(c.fundo || [0x8f9aa3, 0xaab3b9, 0xc3c9cc]);
+      show.show([{ look: c.look, kit: c.kit || KIT, gk: c.gk, height: c.height ?? 1.8, number: 10, name: 'Teste', pose: c.pose, yaw: c.ang === undefined ? 0 : c.ang }]);
+      show.view(c.vista || 'rosto', { side: 'center', cut: true, zoom: c.zoom, up: c.up });
+      if (c.ang !== undefined) show.turn(-({ rosto: 0.42, busto: 0.36, corpo: 0.32, pes: 0.75, costas: Math.PI - 0.3 }[c.vista || 'rosto']));
+      for (let i = 0; i < 16; i++) show.update(1 / 30);
+      show.view(c.vista || 'rosto', { cut: true, zoom: c.zoom, up: c.up }); if (c.ang !== undefined) show.turn(-({ rosto: 0.42, busto: 0.36, corpo: 0.32, pes: 0.75, costas: Math.PI - 0.3 }[c.vista || 'rosto']));
+      show.update(1 / 60); show.update(0); show.render(); show.update(0); show.render();
+    }
+
+    const R = window.R = {
+      LK, show, stage, THREE, pronto: false,
+      async folha(cells, o = {}) {
+        R.pronto = false;
+        const w = o.w || 200, h = o.h || 230, cols = o.cols || Math.floor((o.larg || 1020) / w), luz = o.luz || 'estudio';
+        out.width = cols * w; out.height = Math.ceil(cells.length / cols) * h;
+        g.fillStyle = '#222'; g.fillRect(0, 0, out.width, out.height);
+        renderer.setSize(w, h);
+        for (let i = 0; i < cells.length; i++) {
+          const c = { ...o, rot: undefined, ...cells[i] };
+          if (o.vista) c.vista = o.vista;
+          if (luz === 'estudio') desenhaEstudio(c); else desenhaCampo(c, luz, w, h);
+          const x = (i % cols) * w, y = Math.floor(i / cols) * h;
+          g.drawImage(renderer.domElement, x, y);
+          if (c.rot) { g.font = '11px system-ui'; const tw = g.measureText(c.rot).width; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x, y + h - 15, tw + 8, 15); g.fillStyle = '#fff'; g.fillText(c.rot, x + 4, y + h - 4); }
+          if (i % 4 === 3) await wait();
+        }
+        R.pronto = true;
+        return [out.width, out.height];
+      },
+      base: (skin = 6, o = {}) => ({ seed: 7, skin, eyes: 1, face: { mold: 0, ...Object.fromEntries(LK.FACE_SLIDERS.map(([k]) => [k, 0.5])) }, hair: { style: 'degrade', color: 0 }, brows: { style: 'natural', w: 0.5 }, beard: { style: 'nada', color: 0 }, body: { build: 0.5 }, boots: { model: 0, color: 1 }, extras: { sleeves: 'curta', socks: 'alta', band: 'nao', wrist: 'nao', tape: 'nao', gloves: 'nao' }, outfit: 'uniforme', ...o }),
+      // Custo da vitrine: chamadas, triângulos e tempo por quadro (com a placa sincronizada).
+      custo(w = 1920, h = 1080, n = 60) {
+        renderer.setSize(w, h); show.update(1 / 60); show.render();
+        const gl = renderer.getContext(), px = new Uint8Array(4), T = [], U = []; renderer.info.autoReset = false; renderer.info.reset(); show.render();
+        const calls = renderer.info.render.calls, tris = renderer.info.render.triangles; renderer.info.autoReset = true;
+        for (let i = 0; i < n; i++) { const a = performance.now(); show.update(1 / 60); const b = performance.now(); show.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); T.push(performance.now() - a); U.push(b - a); }
+        T.sort((x, y) => x - y); U.sort((x, y) => x - y);
+        return { calls, tris, quadro: +T[n >> 1].toFixed(2), p90: +T[Math.floor(n * 0.9)].toFixed(2), update: +U[n >> 1].toFixed(2), geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures };
+      },
+    };
+
+    const L = (o) => R.base(+(q.get('pele') || 6), o);
+    const FOLHAS = {
+      cabelo: () => LK.HAIR_STYLES.map(([id, rot]) => ({ rot, look: L({ hair: { style: id, color: +(q.get('cor') || 0) } }) })),
+      cor: () => LK.HAIR_COLORS.map(([rot], i) => ({ rot, look: L({ hair: { style: q.get('estilo') || 'curto', color: i }, beard: { style: 'curta', color: i } }) })),
+      barba: () => LK.BEARD_STYLES.map(([id, rot]) => ({ rot, look: L({ beard: { style: id, color: +(q.get('cor') || 0) } }) })),
+      sobrancelha: () => LK.BROW_STYLES.map(([id, rot]) => ({ rot, look: L({ brows: { style: id, w: 0.5 } }) })),
+      controles: () => LK.FACE_SLIDERS.flatMap(([k, rot, a, b]) => [[0, a], [1, b]].map(([v, x]) => ({ rot: `${rot}: ${x}`, look: L({ face: { ...L().face, [k]: v } }) }))),
+      moldes: () => LK.MOLDS.map((rot, i) => ({ rot, look: L({ face: { ...L().face, mold: i } }) })),
+      pele: () => LK.SKINS.map((c, i) => ({ rot: `Tom ${i + 1}`, look: R.base(i, { beard: { style: 'por_fazer', color: 0 } }) })),
+      fisico: () => [0, 0.25, 0.5, 0.75, 1].map((b) => ({ rot: `porte ${b}`, vista: 'corpo', look: L({ body: { build: b } }) })),
+      prontos: () => LK.PRESETS.map((p) => ({ rot: p.label, look: p.look })),
+      sorteio: () => Array.from({ length: 24 }, (_, i) => ({ rot: `semente ${i + 1}`, look: LK.lookFromSeed((i + 1) * 7919) })),
+      chuteiras: () => LK.BOOT_MODELS.flatMap((rot, m) => [m * 2, m * 2 + 1].map((c) => ({ rot, vista: 'pes', look: L({ boots: { model: m, color: c } }) }))),
+      poses: () => ['espera', 'maos_cintura', 'bracos_cruzados', 'bola_no_braco', 'apresenta', 'comemora'].map((pose) => ({ rot: pose, vista: 'corpo', pose, look: L() })),
+      extras: () => [['Manga longa', { sleeves: 'longa' }], ['Meia baixa', { socks: 'baixa' }], ['Faixa', { band: 'time' }], ['Munhequeira', { wrist: 'branca' }], ['Esparadrapo no pulso', { tape: 'pulso' }], ['Esparadrapo nos dedos', { tape: 'dedos' }], ['Luva de frio', { gloves: 'preta', sleeves: 'longa' }], ['Agasalho', {}, 'agasalho']]
+        .map(([rot, e, outfit]) => ({ rot, vista: 'corpo', look: L({ extras: { ...L().extras, ...e }, outfit: outfit || 'uniforme' }) })),
+    };
+    async function escudos() {
+      const cores = [[0x14a3a0, 0x0f1e2e, 0xf2f4f7], [0xe0479a, 0xf6eef3, 0x2b1630], [0xf2a516, 0x5a2a12, 0xf2a516], [0xf4f6fa, 0x2c3e66, 0x9fd4f2]];
+      out.width = 1020; out.height = 870; g.fillStyle = '#e9ecea'; g.fillRect(0, 0, 1020, 870);
+      let i = 0;
+      const put = async (shape, icon, px, x, y) => { const c = cores[i++ % 4], im = await imagem(crestURL({ kit: { shirt: c[0], p2: c[1], trim: c[2], crest: { shape, icon } } }, px)); g.drawImage(im, x, y); };
+      for (const [k, ic] of CREST_ICONS.entries()) { await put(CREST_SHAPES[k % 6], ic, 120, (k % 8) * 126 + 8, Math.floor(k / 8) * 160 + 4); g.fillStyle = '#111'; g.fillText(ic, (k % 8) * 126 + 40, Math.floor(k / 8) * 160 + 138); }
+      for (const [k, ic] of CREST_ICONS.entries()) for (let s = 0; s < 6; s++) await put(CREST_SHAPES[s], ic, 24, k * 30 + 8, 490 + s * 30);
+      for (const [k, sh] of CREST_SHAPES.entries()) await put(sh, CREST_ICONS[(k * 5 + 9) % 23], 165, k * 168 + 8, 690);
+      R.pronto = true;
+    }
+    // Tinta dos números: pinta a camisa sem número, vê que cores há onde ele cai e compara.
+    function numeros() {
+      const S = 2, N = SIZE * S, v = new PlayerView(new THREE.Scene(), Object.assign(new Player(801, 0, -1, 'FW', 0, 0), { look: L(), height: 1.8 })), look = v.bodyState.look;
+      const cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d', { willReadFrequently: true });
+      const paint = (kit, o) => { paintPlayer(c, kit, { ...look, captain: false, name: null, num: '', gk: false, ...o }, S); return c.getImageData(0, 0, N, N).data; };
+      const cor = (D, i) => (D[i * 4] << 16) | (D[i * 4 + 1] << 8) | D[i * 4 + 2];
+      const alvo = { shirt: 0xffffff, p2: 0xffffff, trim: 0xffffff, shorts: 0xffffff, socks: 0xffffff, num: 0, pattern: 'liso' }, limpo = paint(alvo), onde = { peito: [], costas: [], nome: [], calcao: [] };
+      for (const [o, nome] of [[{ num: '88' }, 0], [{ name: 'MARESIA' }, 1]]) { const D = paint(alvo, o); for (let i = 0; i < N * N; i++) if (cor(D, i) !== cor(limpo, i)) onde[nome ? 'nome' : i / N >= AT.shortsL[1] * S ? 'calcao' : i % N < N / 2 ? 'peito' : 'costas'].push(i); }
+      const times = [...TEAM_DB, ...Object.values(NAT_TEAMS)], falhas = [], w = 85, h = 104, cols = 12; let n = 0, k = 0;
+      out.width = w * cols; out.height = h * Math.ceil((times.length * 3) / cols); g.fillStyle = '#222'; g.fillRect(0, 0, out.width, out.height);
+      for (const t of times) for (const [tipo, kit, gk] of [['principal', t.kit], ['reserva', t.alt], ['goleiro', t.kit, true]]) {
+        if (!kit) continue;
+        const C = kitColors(kit, gk), D = paint(kit, { gk }); let ruim = '';
+        for (const [at, px] of Object.entries(onde)) {
+          const T = numberInk(C, at), soma = new Map(); for (const i of px) { const x = cor(D, i); soma.set(x, (soma.get(x) || 0) + 1); }
+          const sob = [...soma].filter(([, q]) => q > px.length * 0.015).map(([x]) => x), borda = T.line != null && T.wide && ratio(T.fill, T.line) >= 3; n++;
+          if (sob.some((x) => ratio(T.fill, x) < 3 && !borda)) { ruim += at[0]; falhas.push(`${t.name} ${tipo} ${at}`); }
+        }
+        paint(kit, { gk, num: '10', name: 'MARESIA' });
+        const x = (k % cols) * w, y = Math.floor(k++ / cols) * h, crop = (u, v0, du, dv, r, X, Y, W, H) => g.drawImage(cv, (r[0] + u * r[2]) * S, (r[1] + v0 * r[3]) * S, du * r[2] * S, dv * r[3] * S, x + X, y + Y, W, H);
+        crop(0.58, 0.05, 0.34, 0.75, AT.torso, 0, 0, 82, 62); crop(0.13, 0.1, 0.24, 0.45, AT.torso, 0, 63, 52, 28); crop(0, 0.2, 0.7, 0.8, AT.shortsL, 53, 63, 29, 28);
+        g.fillStyle = ruim ? '#ff5040' : '#fff'; g.font = '9px system-ui'; g.fillText(`${t.short || t.name} ${tipo.slice(0, 4)} ${ruim}`, x + 2, y + 101);
+      }
+      disposeBody(v); R.numeros = { medidos: n, falhas }; R.pronto = true;
+    }
+    async function fotos() {
+      const list = LK.PRESETS, t0 = performance.now();
+      out.width = 1020; out.height = 760; g.fillStyle = '#e9ecea'; g.fillRect(0, 0, 1020, 760);
+      for (const [k, p] of list.entries()) {
+        const big = k < 3, w = big ? 320 : 96, h = big ? 427 : 128;
+        const im = await imagem(await show.photo({ look: p.look, kit: TEAM_DB[k % 8].kit, number: k + 1 }, { w, h }));
+        g.drawImage(im, big ? k * 330 + 8 : (k - 3) * 106 + 8, big ? 4 : 450);
+      }
+      R.fotosMs = performance.now() - t0; R.pronto = true;
+    }
+    const nome = q.get('folha');
+    document.getElementById('barra').innerHTML = [...Object.keys(FOLHAS), 'escudos', 'numeros', 'fotos'].map((f) => `<a href="?teste&folha=${f}">${f}</a>`).join('');
+    if (nome === 'escudos') await escudos();
+    else if (nome === 'numeros') numeros();
+    else if (nome === 'fotos') await fotos();
+    else if (FOLHAS[nome]) {
+      const de = +(q.get('de') || 0), n = +(q.get('n') || 99), a = q.get('ang');
+      // so=: escolhe pelo começo do nome; ang=tres: cada um de frente, três quartos e costas.
+      const so = q.get('so') ? q.get('so').split(',') : null;
+      let cel = FOLHAS[nome]().filter((c) => !so || so.some((t) => c.rot.toLowerCase().startsWith(t))).slice(de, de + n);
+      if (a === 'tres') cel = cel.flatMap((c) => ['frente', '34', 'costas'].map((k) => ({ ...c, ang: ANG[k] })));
+      await R.folha(cel, { luz: q.get('luz') || 'estudio', vista: q.get('vista') || undefined, ang: a && a !== 'tres' ? ANG[a] : undefined, w: +(q.get('w') || 200), h: +(q.get('h') || 230), cols: +(q.get('cols') || 0) || undefined, zoom: +(q.get('zoom') || 1), up: +(q.get('up') || 0) });
+    } else R.pronto = true;
+  </script>
+</body>
+</html>

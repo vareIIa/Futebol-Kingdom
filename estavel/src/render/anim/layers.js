@@ -10,7 +10,7 @@
 // parte de cima atrasa, passa do ponto e volta. Atua só da coluna para cima: as
 // pernas e os pés na bola não mudam.
 import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
-import { POSE_KEYS } from './rig.js';
+import { POSE_KEYS, chutando } from './rig.js';
 import { KICK_KEYS } from './gestures/kick.js';
 import { SKILL_KEYS, SKILL_UPPER } from './gestures/skill.js';
 
@@ -21,9 +21,18 @@ export function blendPose(v, dt, hasBall) {
     for (const key of POSE_KEYS) { v.d[key] = t[key] - L[key]; v.cur[key] = t[key]; }
   }
   // Chute, mergulho e salto são gestos rápidos: a diferença converge mais depressa.
-  const rate = p.action === 'dive' || p.action === 'header' ? 48 : p.kickT > 0 ? 32 : v.fastBlend ? 36 : 24;
+  const rate = p.action === 'dive' || p.action === 'header' ? 48 : chutando(v) ? 32 : v.fastBlend ? 36 : 24;
   const c = v.cur, d = v.d, k = 1 - Math.exp(-rate * dt);
-  for (const key of POSE_KEYS) { d[key] += (t[key] - L[key] - d[key]) * k; c[key] = L[key] + d[key]; }
+  // Saída do drible: a partir do quadro seguinte a passada já conta com os pés onde ele
+  // os deixou (handFeetToLoco); a diferença das pernas, somada de novo, os tirava do lugar.
+  if (v.pesDados > 0 && --v.pesDados === 0) d.thL = d.knL = d.hxL = d.thR = d.knR = d.hxR = 0;
+  for (const key of POSE_KEYS) {
+    d[key] += (t[key] - L[key] - d[key]) * k;
+    // Um NaN vindo de um gesto ficaria preso aqui para sempre (o corpo some):
+    // recomeça da pose atual.
+    if (!Number.isFinite(d[key])) d[key] = Number.isFinite(t[key] - L[key]) ? t[key] - L[key] : 0;
+    c[key] = L[key] + d[key];
+  }
   if (p.kickT > 0 && v.kickOn) {
     // O chute gerado (kick.js) já parte da pose em que o corpo estava e devolve
     // à corrida no fim: suavizar de novo só atrasaria o chicote e tiraria o pé
@@ -35,8 +44,10 @@ export function blendPose(v, dt, hasBall) {
     // devolve à corrida; as pernas (modo cheio) são resolvidas em contact.js.
     for (const key of v.sk.cheio ? SKILL_KEYS : SKILL_UPPER) { c[key] = t[key]; d[key] = t[key] - L[key]; }
   }
-  // Arrasto e pedalada também contam: sem isso o corpo afundava na virada com a bola.
-  const acting = p.kickT > 0 || p.action !== 'none' || p.downT > 0 || p.feintT > 0 || (p.drag && hasBall) || v.gestureOn;
+  // Quadril atrasado no giro (locomotion.js, yawP): a cabeça desconta o atraso
+  // e continua olhando para onde o gesto/a bola pedem.
+  if (v.lagP) c.head += v.lagP;
+  const acting = chutando(v) || p.action !== 'none' || p.downT > 0 || p.feintT > 0 || v.gestureOn;
   v.actW += ((acting ? 1 : 0) - v.actW) * (1 - Math.exp(-12 * dt));
   return c;
 }

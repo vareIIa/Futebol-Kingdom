@@ -1,12 +1,13 @@
-// Condução e dribles: condução curta, pedalada (e a finta de corpo), corte, giro
-// e o arrasto na virada. A pose do corpo fica aqui; os pés na bola em contact.js
+// Condução e dribles: o corpo junto com cada toque, a virada, a condução curta, a
+// pedalada (e a finta de corpo), o corte e o giro. A pose do corpo fica aqui; os pés na bola em contact.js
 // (que pergunta a v.drib qual perna vai na bola).
 //
 // Cada drible é uma linha do tempo (timeline.js) em segundos em relação ao
 // contato com a bola, escrita para o lado direito, com variantes escolhidas pela
 // situação (velocidade, ângulo). O gesto roda no próprio relógio: começa junto
 // com a simulação e pode terminar um pouco depois dela (a saída do drible).
-import { angleDiff, clamp } from '../../../sim/util.js';
+import { angleDiff, clamp, lerpAngle } from '../../../sim/util.js';
+import { PLAYER, SIM_DT } from '../../../config.js';
 import { smooth } from '../rig.js';
 import { applyGesture, gestureSpan } from '../timeline.js';
 
@@ -158,27 +159,59 @@ export function dribbleGesture(v, t, hasBall, dt) {
 
 export function carryPose(v, t, hasBall, dt) {
   const p = v.p, gk = p.role === 'GK';
-  if (p.close && !gk) {
-    // Condução curta ou marcação de frente: centro de gravidade baixo, braços abertos.
-    // (O quadril baixo vem da locomoção, que mantém os pés no chão.)
-    t.lean -= 0.1; t.abd = 0.32; t.elL += 0.3; t.elR += 0.3;
+  // Condução curta ou marcação de frente: centro de gravidade baixo, braços abertos.
+  // (O quadril baixo vem da locomoção, que mantém os pés no chão.) Entra e sai
+  // aos poucos: a simulação liga e desliga de um tick para o outro.
+  v.closeW = (v.closeW || 0) + ((p.close && !gk ? 1 : 0) - (v.closeW || 0)) * (1 - Math.exp(-8 * dt));
+  if (v.closeW > 0.005) {
+    const w = v.closeW;
+    t.lean -= 0.1 * w; t.abd += (0.32 - t.abd) * w; t.elL += 0.3 * w; t.elR += 0.3 * w;
   }
   if (hasBall && !gk) {
-    // Conduzindo: braços um pouco abertos para equilibrar, olhar na bola com
-    // levantadas de cabeça de tempos em tempos.
-    t.abd += 0.08; t.lean -= 0.04;
-    t.nod += -0.3 + 0.24 * Math.max(0, Math.sin(v.clock * 1.4));
-  }
+    // Conduzindo: braços mais abertos e cotovelos mais dobrados para equilibrar
+    // (mais quanto mais rápido).
+    const fastC = smooth(2, 6, v.sp);
+    t.abd += 0.1 + 0.08 * fastC; t.lean -= 0.04; t.elL += 0.12 * fastC; t.elR += 0.12 * fastC;
+    const k = (r) => 1 - Math.exp(-r * dt), N = p.action === 'none' ? p.tp : null;
+    // Quanto falta para o próximo toque e quanto já passou do último (s).
+    const tc = N ? (N.n - v.alpha) * SIM_DT : 9, age = p.touchT > 0 ? PLAYER.touchAnim - p.touchT + v.alpha * SIM_DT : 9;
+    // Olhar: na bola pouco antes e durante o toque, levantado entre um toque e
+    // outro varrendo o campo, com atraso próprio (mola). Bola colada (condução
+    // curta, proteção): quase sempre nela.
+    const want = Math.max(age < 0.08 ? 1 : 0, smooth(0.24, 0.12, tc), p.close || p.shield ? 0.75 : 0);
+    v.lookD = (v.lookD ?? 1) + (want - (v.lookD ?? 1)) * k(want > (v.lookD ?? 1) ? 12 : 6);
+    const nT = -0.06 - 0.34 * v.lookD;
+    if (v.lookN === undefined || !(dt > 0)) { v.lookN = nT; v.lookV = 0; }
+    v.lookV += (100 * (nT - v.lookN) - 20 * v.lookV) * dt; v.lookN += v.lookV * dt;
+    t.nod += v.lookN;
+    // Cabeça levantada: olha um lado e o outro (cada um no seu ritmo).
+    t.head += (1 - v.lookD) * 0.32 * Math.sin(v.clock * 1.3 + (p.id % 5));
+    // Corpo junto com o toque: antes dele o peso passa para o pé de apoio (o
+    // quadril vai para esse lado e baixa, o joelho cede); no contato o ombro
+    // oposto vem à frente; depois o corpo sobe e a passada segue. Suavizado aqui:
+    // os toques vêm de um pé e do outro.
+    const near = N && tc < 0.2 && tc < age ? smooth(0.2, 0.02, tc) : 0, hit = age < 0.16 ? 1 - smooth(0.03, 0.16, age) : 0;
+    const w = Math.max(near, hit), sgT = (near > hit ? N.foot : p.touchSide) ? 1 : -1, fast = smooth(5, 7.5, v.sp);
+    v.toqW = (v.toqW || 0) + (w - (v.toqW || 0)) * k(18);
+    v.toqS = (v.toqS || 0) + (sgT * w - (v.toqS || 0)) * k(18);
+    t.drop += 0.022 * v.toqW; t.shift -= 0.016 * v.toqS; t.sway += 0.03 * v.toqS;
+    t.twist += (0.07 + 0.05 * fast) * v.toqS; t.lean -= (0.03 + 0.04 * fast) * v.toqW;
+    // Virada: o comando já aponta para o lado novo e o corpo ainda não virou. O
+    // tronco e a cabeça vão antes, o corpo baixa e deita para dentro, os braços
+    // abrem (o de fora mais): é o que se vê antes de a bola sair.
+    const yaw = lerpAngle(p.pFacing, p.facing, v.alpha), tvs = Math.hypot(p.tvx, p.tvz);
+    const wa = tvs > 0.3 && p.action === 'none' ? angleDiff(yaw, Math.atan2(p.tvz, p.tvx)) : 0;
+    const tW = clamp(wa / 1.2, -1, 1) * smooth(0.25, 0.7, Math.abs(wa));
+    v.turnW = (v.turnW || 0) + (tW - (v.turnW || 0)) * k(Math.abs(tW) > Math.abs(v.turnW || 0) ? 16 : 9);
+    const q = v.turnW, aq = Math.abs(q);
+    t.twist -= 0.34 * q; t.roll += 0.15 * q; t.head += 0.35 * q; t.sway -= 0.06 * q;
+    t.drop += 0.055 * aq; t.abd += 0.22 * aq; t.abA -= 0.12 * q; t.elL += 0.15 * aq; t.elR += 0.15 * aq;
+  } else v.lookD = undefined;
   dribbleGesture(v, t, hasBall, dt);
   if (p.action === 'skill' && p.skill === 'spin' && hasBall) {
     // Giro: volta completa sobre a bola (a rotação do corpo inteiro).
     const k = 1 - Math.max(0, p.actionT) / p.skillDur;
     v.spinYaw = p.skillDir * Math.PI * 2 * smooth(0, 1, k);
     t.knL -= 0.15; t.knR -= 0.15;
-  }
-  if (p.drag && hasBall) {
-    // Arrastando a bola numa virada: corpo baixo e inclinado para dentro da curva.
-    t.knL -= 0.12; t.knR -= 0.12; t.drop = Math.max(t.drop, 0.05); t.abd = Math.max(t.abd, 0.4);
-    t.roll += (p.dragSide === 1 ? 1 : -1) * 0.18;
   }
 }

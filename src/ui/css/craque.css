@@ -1,0 +1,141 @@
+/* Criação de personagem: a folha de rostos, a ficha com a carteirinha, o registro e o
+   álbum. O boneco fica sempre no vão entre os papéis (editor.js mede o vão). */
+.mini { display: block; position: relative; width: 100%; background: var(--papel-2); overflow: hidden; }
+.mini-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .12s; }
+.mini-foto.pronta { opacity: 1; }
+
+/* ---------- de quem você parte ---------- */
+/* A largura da foto sai da altura da tela: as três fileiras sempre cabem inteiras. */
+.tela-comeco { --f: min(12rem, calc((100vh - var(--barra) - 20rem) / 3 * .75)); display: flex; justify-content: flex-end; align-items: center; padding-block: 0; }
+.contato { padding: 1.6rem 1.9rem 1.7rem; }
+.contato header { display: flex; align-items: baseline; justify-content: space-between; gap: 2rem; padding-bottom: .7rem; border-bottom: .18rem solid var(--tinta); }
+.contato h2 { font-size: 2.6rem; font-weight: 860; font-stretch: 66%; line-height: 1; }
+.contato header p { font-size: 1.15rem; line-height: 1.15; color: var(--tinta-2); text-align: right; max-width: 15rem; }
+.contato-fotos { display: grid; grid-template-columns: repeat(4, var(--f)); gap: .8rem; padding: 1.2rem 0 1.3rem; justify-content: space-between; }
+.contato-foto { position: relative; box-shadow: 0 0 0 .1rem var(--fio-forte); transition: transform var(--t-foco); }
+.contato-foto .mini { aspect-ratio: 3 / 4; }
+.contato-foto.foco { z-index: 1; transform: scale(1.07); box-shadow: 0 0 0 .38rem var(--tinta); }
+.contato-pe { display: flex; gap: 1rem; } .contato-pe .botao { flex: 1; }
+
+/* ---------- a ficha ---------- */
+.tela-craque { padding: 0; }
+.ficha { position: absolute; left: var(--margem); top: 2.4rem; width: 45rem; max-height: calc(100% - 4.2rem); box-sizing: border-box; padding: 1.1rem 1.6rem 1rem; display: flex; flex-direction: column; }
+.ficha > .abas { gap: 0; justify-content: space-between; margin: 0 -.4rem .9rem; border-bottom: .18rem solid var(--tinta); }
+.ficha .aba { font-size: 1.42rem; font-stretch: 72%; padding: .5rem .5rem .4rem; margin-bottom: -.18rem; }
+.ficha .aba.ativa { background: var(--tinta); color: var(--papel); border-color: var(--tinta); }
+.ficha .conteudo { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -1rem; padding: .3rem 1rem .5rem; }
+.ficha .descricao { min-height: 1.35em; margin: .5rem 0 0; font-size: 1.2rem; max-width: none; }
+.ficha .secao { margin: 1rem 0 .55rem; } .ficha .secao:first-child { margin-top: .1rem; }
+.ficha .conteudo > .botao { margin-top: 1rem; }
+.partes { display: flex; align-items: center; gap: .3rem; margin: 0 0 .8rem; }
+.parte { padding: .42rem .75rem .38rem; font-size: 1.25rem; font-weight: 640; font-stretch: 82%; line-height: 1.1; border: .1rem solid var(--fio-forte); white-space: nowrap; }
+.parte.ativa { border-color: var(--tinta); box-shadow: inset 0 -.24rem 0 var(--tinta); font-weight: 800; }
+.parte.foco { background: var(--tinta); color: var(--papel); border-color: var(--tinta); }
+.partes-teclas { margin-left: auto; font-size: 1.05rem; white-space: nowrap; } .partes-teclas .tecla { margin-right: .1rem; }
+.recado { font-size: 1.25rem; line-height: 1.35; color: var(--tinta-2); padding: .9rem 0 .2rem; }
+
+.grade-fotos { gap: .55rem; }
+.grade-fotos .opcao { padding: 0 0 .45rem; min-height: 0; justify-content: flex-start; gap: .35rem; }
+.grade-fotos .opcao-figura { width: 100%; flex: none; }
+/* Formato e sobrancelha se leem de perto: a foto é a mesma, recortada no rosto. */
+.mini[data-mini^="mold"] .mini-foto { transform: scale(1.45); transform-origin: 50% 44%; } .mini[data-mini^="brows"] .mini-foto { transform: scale(2.1); transform-origin: 50% 40%; }
+.grade-fotos .mini { aspect-ratio: 1; } .grade-pes .mini { aspect-ratio: 3 / 2; }
+.grade-fotos .opcao-nome { font-size: 1.08rem; font-stretch: 78%; padding: 0 .2rem; }
+.grade-fotos .opcao.escolhida { padding: 0 0 .45rem; border: .1rem solid var(--tinta); box-shadow: 0 0 0 .22rem var(--tinta); }
+.grade-camisas .opcao { padding: .4rem .3rem .5rem; } .grade-camisas .opcao.escolhida { padding: .18rem .08rem .28rem; }
+.grade-camisas .opcao-nome { font-size: 1.08rem; font-stretch: 78%; min-height: 2.2em; display: flex; align-items: center; }
+.grade-gols .opcao { flex-direction: row; justify-content: flex-start; min-height: 4.4rem; padding: .4rem 1.1rem; }
+.grade-gols .opcao.escolhida { padding: .18rem .88rem; } .grade-gols .opcao-nome { font-size: 1.5rem; }
+.ficha .regua { width: 14.5rem; } .ficha .regua-num { min-width: 6.4rem; font-size: 1.4rem; font-stretch: 84%; white-space: nowrap; }
+
+/* Cores: amostras largas, na largura da ficha. */
+.ficha .amostras { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .7rem; padding: .3rem .3rem .4rem; }
+.ficha .amostra { width: 100%; height: 4.6rem; }
+
+/* Documento: campos de formulário, escritos grandes. */
+.doc-linha { display: block; width: 100%; box-sizing: border-box; padding: .7rem 1rem .5rem; border-bottom: .14rem solid var(--tinta); transition: transform var(--t-foco); }
+.doc-linha small { display: block; font-size: 1.1rem; line-height: 1.1; color: var(--tinta-2); }
+.doc-linha b { display: block; font-size: 2.7rem; font-weight: 820; font-stretch: 70%; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-linha.vago { border-bottom-style: dotted; }
+.doc-linha.foco { background: var(--tinta); color: var(--papel); transform: translateX(.45rem); } .doc-linha.foco small { color: inherit; opacity: .82; }
+.doc .valor { padding-left: 1rem; min-height: 5.4rem; border-bottom: 0; }
+.doc-numero { font-size: 3.4rem; font-weight: 900; font-stretch: 62%; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* Em campo. */
+.campinho { position: relative; aspect-ratio: 164 / 100; margin-bottom: .3rem; }
+.gramado { position: absolute; inset: 0; width: 100%; height: 100%; background: #2e7d4a; }
+.gramado .faixas rect { fill: #2a7344; } .gramado .cal * { fill: none; stroke: rgba(243, 245, 244, .8); stroke-width: .5; }
+.posto { position: absolute; width: 5.4rem; height: 3.7rem; margin: -1.85rem 0 0 -2.7rem; display: flex; align-items: center; justify-content: center; background: var(--papel); color: var(--tinta); box-shadow: 0 0 0 .12rem var(--tinta); transition: transform var(--t-foco); }
+.posto b { font-size: 1.6rem; font-weight: 860; font-stretch: 72%; line-height: 1; }
+.posto.escolhido { box-shadow: 0 0 0 .34rem var(--tinta); }
+.posto.foco { background: var(--tinta); color: var(--papel); transform: scale(1.14); box-shadow: 0 0 0 .2rem var(--papel); z-index: 1; }
+.estilos .item { min-height: 4.2rem; } .estilos .item.escolhido { box-shadow: inset .4rem 0 0 var(--tinta); } .estilos .item.escolhido.foco { box-shadow: inset .4rem 0 0 var(--papel); }
+.estilos .item small { white-space: normal; line-height: 1.2; }
+.efeito { padding-top: 1rem; } .efeito p { font-size: 1.3rem; font-weight: 600; line-height: 1.3; margin-bottom: .6rem; }
+
+/* ---------- carteirinha, atributos e registrar ---------- */
+.cracha { position: absolute; right: var(--margem); bottom: 1.8rem; width: 30rem; display: flex; flex-direction: column; gap: 1rem; }
+.cracha .carteirinha .cart-nome { font-size: 2.2rem; }
+.cracha .carteirinha .cart-assina { width: 13rem; }
+:is(.cracha, .registro-carta) .cart-dados dl { grid-template-columns: 1.32fr 1fr; gap: .1rem .9rem; } :is(.cracha, .registro-carta) .cart-dados dd { font-size: 1.28rem; font-stretch: 80%; }
+.cracha .botao { width: 100%; }
+/* Botão solto por cima da cena é de papel: o boneco passa por trás e a letra se lê. */
+:is(.cracha, .registro-acoes) .botao { background: var(--papel); color: var(--tinta); border-color: var(--tinta); }
+:is(.cracha, .registro-acoes) .botao.foco { background: var(--tinta); color: var(--papel); }
+.atributos { padding: .9rem 1.3rem .8rem; }
+.atributos header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: .5rem; border-bottom: .16rem solid var(--tinta); }
+.atributos header div b { display: block; font-size: 2rem; font-weight: 860; font-stretch: 68%; line-height: 1; } .atributos header div span { font-size: 1.15rem; color: var(--tinta-2); }
+.nota { display: flex; align-items: flex-end; gap: .6rem; } .nota b { font-size: 3.4rem; font-weight: 900; font-stretch: 62%; line-height: .8; } .nota span { font-size: 1.05rem; line-height: 1.05; width: 3.6rem; color: var(--tinta-2); }
+.atributos .radar { display: block; max-width: 100%; margin: .6rem auto 1rem; }
+.fintas { display: flex; align-items: center; gap: .7rem; font-size: 1.15rem; } .fintas i { display: inline-flex; gap: .15rem; } .fintas small { margin-left: auto; font-size: 1.05rem; color: var(--tinta-2); }
+.fintas svg { display: block; width: 1.35rem; fill: none; stroke: var(--tinta); stroke-width: 1.4; } .fintas em svg { fill: var(--tinta); }
+
+/* ---------- registro ---------- */
+.tela-registro { padding: 0; overflow: hidden; cursor: pointer; } .tela-registro.aberta { cursor: default; }
+/* --vem e --lado (0 a 1) vêm do relógio de registro.js. */
+.registro-carta { --z: 1.5; --desce: 6.4rem; --vem: 0; --lado: 0; position: absolute; left: 50%; top: 50%; will-change: transform;
+  transform: translate(-50%, -50%) translate(calc(var(--lado) * (var(--margem) + 23.4rem - 50vw)), calc((1 - var(--vem)) * 90vh + var(--lado) * var(--desce))) rotate(calc(-9deg + var(--vem) * 6.5deg)); }
+.registro-carta .carteirinha { zoom: var(--z); }
+.registro-carta .carimbo { transform-origin: 50% 50%; }
+.registro-acoes { position: absolute; left: var(--margem); bottom: 1.8rem; display: flex; gap: 1rem; }
+.tela-registro.aberta .registro-acoes { animation: chega .2s cubic-bezier(.2, .8, .3, 1); }
+.registro-acoes .botao { min-height: 4.6rem; white-space: nowrap; }
+
+/* ---------- meus craques ---------- */
+.tela-album { display: flex; align-items: center; padding-block: 0; }
+.album { width: 58rem; box-sizing: border-box; padding: 1.4rem 1.7rem 1.6rem; }
+.album header { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: .6rem; border-bottom: .18rem solid var(--tinta); font-size: 1.2rem; }
+.album h2 { font-size: 2.6rem; font-weight: 860; font-stretch: 66%; line-height: 1; }
+.album-fichas { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; padding: 1.1rem 0 1.3rem; }
+.craque-ficha { position: relative; display: flex; align-items: center; gap: 1rem; min-height: 8.6rem; box-sizing: border-box; padding: .5rem 1rem .5rem .5rem; border: .1rem solid var(--fio-forte); min-width: 0; transition: transform var(--t-foco); }
+.craque-ficha::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .45rem; background: linear-gradient(90deg, var(--c1), var(--c2)); }
+.craque-ficha .foto { flex: none; }
+.craque-texto { flex: 1; min-width: 0; } .craque-texto b { display: block; font-size: 1.9rem; font-weight: 840; font-stretch: 68%; line-height: 1.05; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.craque-texto small { display: block; font-size: 1.15rem; line-height: 1.25; color: var(--tinta-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.craque-ficha i { font-style: normal; font-size: 3rem; font-weight: 900; font-stretch: 62%; line-height: 1; }
+.craque-ficha.escolhida { box-shadow: 0 0 0 .22rem var(--tinta); }
+.craque-ficha.foco { background: var(--tinta); color: var(--papel); transform: translate(.2rem, -.3rem); } .craque-ficha.foco small { color: inherit; opacity: .82; }
+.craque-novo { justify-content: center; border-style: dashed; } .craque-novo::before { display: none; } .craque-novo b { font-size: 1.6rem; font-weight: 720; font-stretch: 84%; }
+.album-acoes { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: .8rem; }
+
+/* ---------- telas baixas e quadradas ---------- */
+@media (max-height: 800px) {
+  .ficha { width: 42rem; } .ficha .aba { font-size: 1.32rem; }
+  .cracha { width: 27.5rem; } .atributos .radar { width: 23rem !important; }
+  .registro-carta { --z: 1.24; --desce: 4.8rem; }
+  .campinho { margin-inline: 4.4rem; } .posto { width: 4.6rem; height: 3.1rem; margin: -1.55rem 0 0 -2.3rem; } .posto b { font-size: 1.4rem; }
+  .estilos .item { min-height: 3.7rem; }
+  /* O radar toma o lugar da carteirinha: os dois não cabem um sobre o outro. */
+  .tela-craque[data-parte="funcao"] .cracha-carta { display: none; }
+}
+@media (max-aspect-ratio: 3/2) {
+  .ficha { width: 38rem; } .ficha .aba { font-size: 1.2rem; padding-inline: .3rem; } .partes { flex-wrap: wrap; } .partes-teclas { display: none; }
+  .cracha { width: 21rem; }
+  .cracha .cart-dados dl { grid-template-columns: 1fr; } .cracha .cart-dados dl div:nth-child(n + 3) { display: none; }
+  .cracha .cart-orgao { font-size: 1rem; } .cracha header .escudo { display: none; }
+  .cracha :is(.cart-registro, .cart-numero) { display: none; } .cracha .foto { --w: 6.6rem !important; } .cracha .carteirinha .cart-nome { font-size: 1.9rem; padding-right: 0; }
+  .campinho { margin-inline: 1.6rem; }
+  .atributos header { gap: .8rem; } .atributos header div b { font-size: 1.55rem; } .atributos .nota b { font-size: 2.8rem; }
+  .album { width: 48rem; } .album-acoes { grid-template-columns: 1.35fr 1fr 1fr 1fr; } .album-acoes .botao { padding-inline: 1rem; font-size: 1.6rem; white-space: nowrap; }
+  .registro-carta { --z: 1.2; }
+}

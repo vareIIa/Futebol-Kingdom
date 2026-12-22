@@ -14,6 +14,14 @@ function rng(seed) {
   };
 }
 
+const WALKS = [
+  { roll: 1, lean: 0, nod: 0, arms: 1, abd: 0, el: 0 },              // normal
+  { roll: 2.2, lean: 0.03, nod: 0.04, arms: 1.25, abd: 0.06, el: 0.05 }, // gingado, peito aberto
+  { roll: 0.3, lean: 0.02, nod: 0.02, arms: 0.45, abd: 0.02, el: 0.12 }, // ereto, braços quietos
+  { roll: 1.3, lean: -0.07, nod: -0.1, arms: 0.8, abd: -0.02, el: -0.06 }, // largado, cabeça baixa
+  { roll: 0.8, lean: -0.02, nod: 0.03, arms: 1.5, abd: 0.0, el: 0.1 }, // apressado, braço largo
+];
+
 export function makeStyle(id) {
   const r = rng(Math.imul(id + 1, 2654435761));
   const u = (a, b) => a + (b - a) * r();
@@ -41,10 +49,19 @@ export function makeStyle(id) {
     damp: u(0.85, 1.15),
     lag: u(0.85, 1.2),         // atraso das partes nos gestos
     // espera: preferência entre as variações
-    idleBias: Math.floor(r() * 5),
+    idleBias: Math.floor(r() * 11),
     // chute (sorteados por último, para não mudar o resto do estilo de ninguém)
     kickAmp: u(0.9, 1.1),      // recuo e continuação maiores ou mais curtos
     kickArm: u(0.85, 1.2),     // braços no contrapeso
     kickLean: u(-0.05, 0.05),  // tronco por cima da bola (negativo) ou mais ereto
+    // (sorteados depois do chute, pelo mesmo motivo)
+    armIn: u(-0.05, 0.07),     // correndo, antebraços cruzando para dentro (positivo) ou soltos para fora
+    sway: u(0.7, 1.35),        // ombros balançando de lado a cada passo
+    chin: u(-0.05, 0.09),      // no pique, queixo mais baixo (positivo) ou erguido
+    lean2: u(0.8, 1.25),       // quanto o corpo deita para dentro da curva
+    idleHand: r(),             // mão das esperas
+    // jeito de andar: ginga dos ombros, tronco, cabeça, balanço e abertura dos braços (offball.js)
+    walk: WALKS[Math.floor(r() * WALKS.length)],
+    pump: u(0.85, 1.2),        // energia dos gestos da comemoração
   };
 }

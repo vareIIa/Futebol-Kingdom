@@ -56,6 +56,34 @@ function ballTexture() {
 }
 
 const _ax = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _hp = new THREE.Vector3(), _hq = new THREE.Vector3();
+// Meio das duas mãos do jogador (palma: 6 cm à frente e 30 cm abaixo do cotovelo).
+function handsMid(v, out) {
+  v.root.updateMatrixWorld(true);
+  out.set(0.06, -0.3, 0).applyMatrix4(v.armL.elbow.matrixWorld);
+  _hq.set(0.06, -0.3, 0).applyMatrix4(v.armR.elbow.matrixWorld);
+  return out.add(_hq).multiplyScalar(0.5);
+}
+
+// Bola no gesto (escrita pelos gestos a cada quadro, antes de a bola ser desenhada):
+//  - hold: a bola está presa ao corpo no desenho — nas mãos no lateral
+//    (gestures/throwin.js), ou ainda chegando ao pé quando a simulação já a
+//    soltou e o pé desenhado ainda não encostou (passe segurado, voleio: a
+//    simulação solta a bola sem tempo de preparação). Desenhada em (x, y, z) —
+//    com o jogo correndo, no máximo OFF_MAX da simulação (só as mãos com o jogo
+//    parado, view, levam a bola livremente).
+//  - vin: velocidade da bola na simulação no último quadro desenhado (escrita
+//    aqui): no voleio, por onde a bola vinha antes de o chute a desviar.
+//  - view (opcional): a bola está entre as mãos deste jogador, com peso w (as
+//    mãos chegando a ela); a posição sai das mãos já postas na pose.
+//  - lag: escrito no quadro em que o pé encosta (desenho atrasado em relação à
+//    simulação): a bola sai do pé e alcança a da simulação em 0,25 s, sem salto
+//    (sai mais depressa que o pé e assenta na velocidade da simulação).
+// hold vale só para o quadro em que foi escrito (o gesto o escreve de novo a cada quadro).
+// Quanto a bola desenhada pode se afastar da simulação com o jogo correndo (m).
+export const OFF_MAX = 0.02;
+
+export const BALL_VIS = { hold: false, x: 0, y: 0, z: 0, lag: 0, view: null, w: 1, vin: { x: 0, y: 0, z: 0 } };
 
 export class BallView {
   constructor(scene, ball) {
@@ -69,15 +97,61 @@ export class BallView {
     this.w = new THREE.Vector3();
     this.init = false;
     this.lx = 0; this.ly = 0; this.lz = 0; this.lvx = 0; this.lvy = 0; this.lvz = 0;
+    // Bola presa ao gesto e a diferença que ainda some depois de soltar (BALL_VIS).
+    this.held = false; this.ox = 0; this.oy = 0; this.oz = 0; this.offT = 0; this.offD = 0;
     scene.add(this.mesh);
   }
 
   update(alpha, dt) {
-    const b = this.b, r = BALL.radius;
-    const x = b.px + (b.x - b.px) * alpha, y = b.py + (b.y - b.py) * alpha, z = b.pz + (b.z - b.pz) * alpha;
-    this.mesh.position.set(x, y, z);
+    const b = this.b, r = BALL.radius, V = BALL_VIS;
+    let x = b.px + (b.x - b.px) * alpha, y = b.py + (b.y - b.py) * alpha, z = b.pz + (b.z - b.pz) * alpha;
     const h = Math.min(Math.max(dt, 0), 0.1);
     const vx = b.vx || 0, vy = b.vy || 0, vz = b.vz || 0;
+    // Bola presa ao gesto (mãos, pé ainda chegando) e a saída dela, sem salto:
+    // a diferença para a simulação no último quadro preso some aos poucos.
+    if (V.hold && V.view) {
+      // Nas mãos: entre as duas (o corpo já foi posto nesta pose), com peso w
+      // enquanto as mãos chegam a ela.
+      handsMid(V.view, _hp);
+      const w = V.w ?? 1;
+      V.x = x + (_hp.x - x) * w; V.y = y + (_hp.y - y) * w; V.z = z + (_hp.z - z) * w;
+    }
+    // Só a bola nas mãos com o jogo parado (lateral: V.view) pode sair de onde a
+    // simulação a põe. Com o jogo correndo a bola desenhada é a da simulação, no
+    // máximo OFF_MAX dela: se o pé ou a mão desenhados não chegam, quem cede é o
+    // corpo, não a bola (antes ela ficava presa ao pé até 2 m atrás da simulação
+    // e depois corria até ela: parecia teletransporte).
+    const hands = !!V.view;
+    V.view = null; V.w = 1;
+    const held = V.hold && Number.isFinite(V.x + V.y + V.z) && Math.hypot(V.x - x, V.y - y, V.z - z) < 4;
+    V.hold = false;
+    if (held) {
+      this.held = true; this.ox = V.x - x; this.oy = V.y - y; this.oz = V.z - z;
+      if (!hands) this.capOff();
+      x += this.ox; y += this.oy; z += this.oz;
+    } else if (this.held) {
+      // Soltou: sai de onde estava desenhada (no máximo OFF_MAX da simulação) e alcança a simulação.
+      this.held = false; this.offT = 0; this.offD = V.lag > 0 ? 0.25 : 0.12; V.lag = 0;
+      this.capOff();
+    }
+    if (!held && this.offD > 0) {
+      this.offT += h;
+      // Desviada por alguém no caminho: alcança logo.
+      if (Math.hypot(vx - this.lvx, vy - this.lvy, vz - this.lvz) > 4 && this.offT > h * 1.5) this.offD = Math.min(this.offD, this.offT + 0.04);
+      // Sai já depressa (a bola deixa o pé mais rápida que ele) e assenta na simulação.
+      const u = Math.min(1, this.offT / this.offD), k = (1 - u) * (1 - u);
+      if (k <= 0) this.offD = 0;
+      else { x += this.ox * k; y = Math.max(r, y + this.oy * k); z += this.oz * k; }
+    }
+    this.mesh.position.set(x, y, z);
+    V.vin.x = vx; V.vin.y = vy; V.vin.z = vz;
+    if (held) {
+      // Presa: sem giro inventado (nas mãos, ou chegando ao pé rolando).
+      if (y > r + 0.05) this.w.multiplyScalar(Math.exp(-6 * h));
+      this.lx = x; this.ly = y; this.lz = z; this.lvx = vx; this.lvy = vy; this.lvz = vz;
+      this.init = true;
+      return;
+    }
     if (!this.init || Math.hypot(x - this.lx, z - this.lz) > 3 || !(h > 0)) {
       // Primeiro quadro, bola reposicionada ou pausa: sem giro inventado.
       if (!this.init || Math.hypot(x - this.lx, z - this.lz) > 3) this.w.set(0, 0, 0);
@@ -120,5 +194,11 @@ export class BallView {
       this.mesh.quaternion.premultiply(_q);
     }
     this.lx = x; this.ly = y; this.lz = z; this.lvx = vx; this.lvy = vy; this.lvz = vz;
+  }
+
+  // Diferença desenho–simulação limitada a OFF_MAX.
+  capOff() {
+    const l = Math.hypot(this.ox, this.oy, this.oz);
+    if (l > OFF_MAX) { const k = OFF_MAX / l; this.ox *= k; this.oy *= k; this.oz *= k; }
   }
 }

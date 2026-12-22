@@ -3,10 +3,19 @@
 //   carregando o chute ela cresce e esquenta de cor;
 // - marcador sobre o companheiro que vai receber o passe (prévia fraca antes do
 //   toque, cheia depois);
-// - número e posição acima do jogador controlado (rótulo em HTML).
+// - número e posição acima do jogador controlado (rótulo em HTML); fora do
+//   quadro, o rótulo encosta na borda da tela e aponta para ele;
+// - bola fora do quadro: seta na borda, do lado em que ela está.
+// Na carreira de jogador (match.lock), mais três:
+// - zona da função no chão, que só aparece quando ele se afasta dela;
+// - linha de impedimento, quando ele está à frente dela com o time em posse;
+// - pedido de bola: onda no chão ao pedir, verde se atendido; recusado, o rótulo
+//   diz o motivo.
 import * as THREE from 'three';
+import { attackDir } from '../sim/sides.js';
 
 const ROLE = { GK: 'GOL', DF: 'DEF', MF: 'MEI', FW: 'ATA' };
+const WHY = { marcado: 'Marcado', longe: 'Longe demais', perto: 'Perto demais', impedido: 'Impedido', girando: 'Sem ângulo', '': 'Não deu' };
 const _p = new THREE.Vector3();
 
 export class Indicators {
@@ -40,15 +49,106 @@ export class Indicators {
     this.ring.visible = false;
     scene.add(this.ring);
 
+    // Ponto mirado (mira livre e bola parada).
+    this.aimMat = new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.4, depthWrite: false });
+    this.aim = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.7, 28), this.aimMat);
+    this.aim.rotation.x = -Math.PI / 2;
+    this.aim.renderOrder = 2;
+    this.aim.visible = false;
+    scene.add(this.aim);
+
+    // Companheiro acionado com LB (corrida: seta pequena no chão para onde ele
+    // corre, laranja) ou RB (vem buscar: anel pequeno, verde). Some quando o
+    // comando acaba.
+    this.cueMat = new THREE.MeshBasicMaterial({ color: 0xffa64a, transparent: true, opacity: 0.55, depthWrite: false });
+    const cueGeo = new THREE.ShapeGeometry(sh);
+    cueGeo.rotateX(-Math.PI / 2);
+    cueGeo.translate(0.55, 0, 0);
+    this.cueArrow = new THREE.Mesh(cueGeo, this.cueMat);
+    this.cueArrow.scale.set(0.8, 1, 0.8);
+    this.cueArrow.renderOrder = 2;
+    this.cueArrow.visible = false;
+    scene.add(this.cueArrow);
+    this.cueRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 24), this.cueMat);
+    this.cueRing.rotation.x = -Math.PI / 2;
+    this.cueRing.renderOrder = 2;
+    this.cueRing.visible = false;
+    scene.add(this.cueRing);
+
+    this.flat = (geo, color, order = 1) => {
+      const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false }));
+      m.renderOrder = order; m.visible = false; m.position.y = 0.03;
+      scene.add(m);
+      return m;
+    };
+    this.zone = this.flat(new THREE.RingGeometry(3.7, 4, 48), 0xffffff);
+    this.offside = this.flat(new THREE.PlaneGeometry(0.14, 16), 0xff6a5a);
+    this.wave = this.flat(new THREE.RingGeometry(0.9, 1, 40), 0xffe14a, 2);
+    this.waveT = 9; this.note = ''; this.noteT = 0; this.asked = null;
+
     this.label = document.getElementById('plabel');
-    this.labelFor = null;
+    this.labelText = '';
+    // Seta da bola fora do quadro.
+    this.ballTip = document.createElement('div');
+    this.ballTip.setAttribute('aria-hidden', 'true');
+    this.ballTip.style.cssText = 'position:fixed;left:0;top:0;width:34px;height:34px;pointer-events:none;opacity:0;transition:opacity .15s;will-change:transform;z-index:4';
+    this.ballTip.innerHTML = '<svg viewBox="-17 -17 34 34" width="34" height="34"><circle r="7" fill="#fff" stroke="#15181c" stroke-width="2"/><path d="M10 -6 L16 0 L10 6 Z" fill="#fff" stroke="#15181c" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    if (this.label && this.label.parentNode) this.label.parentNode.appendChild(this.ballTip);
     this.t = 0;
     this.dirX = 1; this.dirZ = 0;
   }
 
+  // Eventos da partida (session.js): resposta ao pedido de bola.
+  onEvent(e) {
+    if (e.type !== 'ask') return;
+    this.asked = null;
+    if (e.ok) { this.waveT = 0; this.wave.material.color.setHex(0x7dffa0); } else { this.note = WHY[e.why] || WHY['']; this.noteT = 1.4; }
+  }
+
+  // Ponto do mundo na tela. Fora do quadro, encostado na borda (out = true) e com
+  // o ângulo da borda até ele.
+  onScreen(x, y, z, pad) {
+    _p.set(x, y, z).project(this.camera);
+    const W = window.innerWidth, H = window.innerHeight, behind = _p.z > 1;
+    let nx = behind ? -_p.x : _p.x, ny = behind ? -_p.y : _p.y;
+    const kx = 1 - 2 * pad / W, ky = 1 - 2 * pad / H, over = Math.max(Math.abs(nx) / kx, Math.abs(ny) / ky);
+    const out = behind || over > 1;
+    if (out) { const k = 1 / Math.max(over, 1e-3); nx *= k; ny *= k; }
+    return { x: (nx * 0.5 + 0.5) * W, y: (-ny * 0.5 + 0.5) * H, out, a: Math.atan2(-ny * H, nx * W) };
+  }
+
   hide() {
-    this.arrow.visible = this.mark.visible = this.ring.visible = false;
+    this.arrow.visible = this.mark.visible = this.ring.visible = this.aim.visible = false;
+    this.cueArrow.visible = this.cueRing.visible = false;
+    this.zone.visible = this.offside.visible = this.wave.visible = false;
+    this.ballTip.style.opacity = '0';
     if (this.label) this.label.classList.remove('show');
+  }
+
+  // Orientação de quem controla um jogador só. (x, z): onde ele está desenhado.
+  solo(match, x, z, dt) {
+    const S = match.soloSpot, on = !!match.lock && match.phase === 'play' && match.owner !== match.controlled;
+    const away = on && S ? Math.hypot(S.x - x, S.z - z) : 0;
+    const zm = this.zone.material, want = on && !match.spState ? Math.min(0.34, Math.max(0, away - 5) * 0.045) : 0;
+    zm.opacity += (want - zm.opacity) * (1 - Math.exp(-4 * dt));
+    this.zone.visible = zm.opacity > 0.01 && !!S;
+    if (S) {
+      const k = this.zone.userData.on ? 1 - Math.exp(-5 * dt) : 1;
+      this.zone.position.x += (S.x - this.zone.position.x) * k; this.zone.position.z += (S.z - this.zone.position.z) * k;
+      this.zone.userData.on = this.zone.visible;
+    }
+    const off = !!match.lock && match.soloOffside(), om = this.offside.material;
+    om.opacity += ((off ? 0.75 : 0) - om.opacity) * (1 - Math.exp(-8 * dt));
+    this.offside.visible = om.opacity > 0.02;
+    if (off) this.offside.position.set(match.offLine[match.controlled.team] * attackDir(match.controlled.team), 0.03, z);
+    // Onda do pedido: sai no aperto do botão e de novo, verde, quando a bola vem.
+    if (match.ask && match.ask !== this.asked) { this.asked = match.ask; this.waveT = 0; this.wave.material.color.setHex(0xffe14a); }
+    this.waveT += dt;
+    const u = this.waveT / 0.45;
+    this.wave.visible = u < 1;
+    if (u < 1) { this.wave.position.set(x, 0.03, z); this.wave.scale.setScalar(0.6 + 1.9 * u); this.wave.material.opacity = 0.7 * (1 - u); }
+    this.noteT -= dt;
+    return off ? 'Impedido' : this.noteT > 0 ? this.note : match.ask ? 'Pedindo' : '';
   }
 
   // move: [x, z] do direcional no último tick (pode ser zero).
@@ -64,20 +164,24 @@ export class Indicators {
     const l = Math.hypot(dx, dz) || 1;
     const k = 1 - Math.exp(-18 * dt);
     this.dirX += (dx / l - this.dirX) * k; this.dirZ += (dz / l - this.dirZ) * k;
-    const charge = match.charge || 0;
+    // Carga do chute (amarelo → vermelho) ou do passe segurado (amarelo → azul).
+    const shot = match.charge || 0, pas = shot > 0 ? 0 : match.passCharge || 0;
+    const charge = Math.max(shot, pas);
     this.arrow.visible = true;
     this.arrow.position.set(x, 0.04, z);
     this.arrow.rotation.y = -Math.atan2(this.dirZ, this.dirX);
     const len = 1 + charge * 1.2;
     this.arrow.scale.set(len, 1, 1 + charge * 0.3);
-    this.arrowMat.color.setHSL(0.15 - 0.15 * charge, 1, 0.6);
+    if (pas > 0) this.arrowMat.color.setHSL(0.15 + 0.43 * pas, 1, 0.62);
+    else this.arrowMat.color.setHSL(0.15 - 0.15 * charge, 1, 0.6);
     this.arrowMat.opacity = match.owner === c ? 0.85 : 0.45;
 
-    // Receptor: passe já em viagem, chute armado com alvo, ou prévia pela mira.
+    // Receptor: passe já em viagem, chute armado com alvo, ou prévia pela mira
+    // (a mesma do toque curto: o mais perto na direção).
     let target = match.passTarget, firm = !!target;
     for (const p of match.players) if (p.kick && p.kick.mate && p.team === c.team) { target = p.kick.mate; firm = true; }
     if (!target && match.owner === c && typeof match.pickPassTarget === 'function') {
-      try { target = match.pickPassTarget(c, this.dirX, this.dirZ, 3, 45); } catch { target = null; }
+      try { target = match.pickPassTarget(c, this.dirX, this.dirZ, 3, 45, typeof match.prefDist === 'function' ? match.prefDist(0) : -1); } catch { target = null; }
     }
     if (target && target.team === c.team) {
       const tx = target.px + (target.x - target.px) * alpha, tz = target.pz + (target.z - target.pz) * alpha;
@@ -90,20 +194,49 @@ export class Indicators {
     } else {
       this.mark.visible = this.ring.visible = false;
     }
+    // Ponto mirado (mira livre segurando o passe, ou a mira da cobrança): anel
+    // fraco no chão, sem marcador em cima.
+    const ap = match.aimPoint;
+    if (ap && Number.isFinite(ap.x) && Number.isFinite(ap.z)) {
+      this.aim.visible = true;
+      this.aim.position.set(ap.x, 0.035, ap.z);
+      this.aim.scale.setScalar(1 + 0.15 * Math.sin(this.t * 6));
+    } else this.aim.visible = false;
 
-    // Rótulo acima do controlado: número e posição.
-    if (this.label) {
-      if (this.labelFor !== c) {
-        this.labelFor = c;
-        this.label.textContent = `${c.slot + 1} · ${ROLE[c.role] || ''}`;
+    // Companheiro acionado pelo humano (LB corrida / RB vem buscar).
+    let cq = null;
+    for (const p of match.players) if (p.team === c.team && p !== c && p.cueHuman && (p.runCue || p.callShort)) { cq = p; break; }
+    this.cueArrow.visible = this.cueRing.visible = false;
+    if (cq) {
+      const qx = cq.px + (cq.x - cq.px) * alpha, qz = cq.pz + (cq.z - cq.pz) * alpha;
+      const pulse = 0.5 + 0.5 * Math.sin(this.t * 7);
+      if (cq.runCue) {
+        this.cueMat.color.setHex(0xffa64a);
+        this.cueArrow.visible = true;
+        this.cueArrow.position.set(qx, 0.04, qz);
+        this.cueArrow.rotation.y = -Math.atan2(cq.runZ - qz, cq.runX - qx);
+      } else {
+        this.cueMat.color.setHex(0x7dffa0);
+        this.cueRing.visible = true;
+        this.cueRing.position.set(qx, 0.035, qz);
+        this.cueRing.scale.setScalar(1 + 0.12 * pulse);
       }
-      _p.set(x, 2.25, z).project(this.camera);
-      const on = _p.z < 1 && Math.abs(_p.x) < 1.1 && Math.abs(_p.y) < 1.1;
-      this.label.classList.toggle('show', on);
-      if (on) {
-        const sx = (_p.x * 0.5 + 0.5) * window.innerWidth, sy = (-_p.y * 0.5 + 0.5) * window.innerHeight;
-        this.label.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
-      }
+      this.cueMat.opacity = 0.4 + 0.2 * pulse;
     }
+
+    // Rótulo acima do controlado: número e posição (ou o que o pedido deu).
+    const say = this.solo(match, x, z, dt);
+    if (this.label) {
+      const s = this.onScreen(x, 2.25, z, 26);
+      let text = say || (match.lock ? `${c.number ?? c.slot + 1} · ${match.posOf(c)}` : `${c.number ?? c.slot + 1} · ${ROLE[c.role] || ''}`);
+      if (s.out) text = Math.abs(Math.cos(s.a)) > 0.7 ? (Math.cos(s.a) > 0 ? `${text} ›` : `‹ ${text}`) : text;
+      if (text !== this.labelText) { this.labelText = text; this.label.textContent = text; }
+      this.label.classList.add('show');
+      const ax = s.out ? (s.x < 90 ? 0 : s.x > window.innerWidth - 90 ? -100 : -50) : -50;
+      this.label.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(${ax}%, ${s.out ? -50 : -100}%)`;
+    }
+    const b = match.ball, s = this.onScreen(b.px + (b.x - b.px) * alpha, b.y, b.pz + (b.z - b.pz) * alpha, 30);
+    this.ballTip.style.opacity = s.out ? '0.95' : '0';
+    if (s.out) this.ballTip.style.transform = `translate(${(s.x - 17).toFixed(1)}px, ${(s.y - 17).toFixed(1)}px) rotate(${s.a.toFixed(3)}rad)`;
   }
 }

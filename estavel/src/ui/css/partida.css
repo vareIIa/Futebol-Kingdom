@@ -1,0 +1,121 @@
+/* Tela da partida (hud.js). Blocos chapados sobre o jogo, legíveis de longe. */
+#hud { position: fixed; inset: 0; pointer-events: none; color: var(--papel); display: none; }
+body[data-state="play"] #hud, body[data-state="intro"] #hud, body[data-state="replay"] #hud { display: block; }
+body[data-state="intro"] #hud > :not(#msg, #tarja, #replayTag) { visibility: hidden; }
+#vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0) 58%, rgba(10, 8, 20, .34) 100%); }
+
+/* A vitrine dos menus usa a mesma tela do jogo, e ali a tinta chega limpa à borda. */
+body[data-state="menu"] #vignette { display: none; }
+
+/* Faixas de cinema na repetição. */
+#hud::before, #hud::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: var(--tinta); transition: height .3s ease; }
+#hud::before { top: 0; } #hud::after { bottom: 0; }
+body.replay #hud::before, body.replay #hud::after { height: 8vh; }
+body.replay #board, body.replay #jogador, body.replay #radarCampo, body.replay #ajuda, body.replay #ficha { visibility: hidden; }
+
+/* ---------- placar ---------- */
+#board { position: absolute; top: 2rem; left: var(--margem); display: flex; height: 3.5rem; line-height: 1; box-shadow: 0 .3rem 1rem rgba(0, 0, 0, .28); }
+.pl-time { display: flex; align-items: center; gap: .7rem; padding: 0 1rem 0 .8rem; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 60%, var(--c3)); }
+#pl1 { flex-direction: row-reverse; padding: 0 .8rem 0 1rem; }
+.pl-time img { width: 2.5rem; height: 2.5rem; }
+.pl-time b { font-size: 2.15rem; font-weight: 880; font-stretch: 66%; }
+.pl-gols { display: flex; background: var(--tinta); }
+.pl-gols b { width: 3rem; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 900; font-stretch: 68%; font-variant-numeric: tabular-nums; }
+.pl-gols b + b { box-shadow: inset .1rem 0 rgba(243, 245, 244, .35); }
+.pl-gols b.pula { animation: pula .9s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes pula { from { transform: scale(1.7); } }
+.pl-relogio { display: flex; align-items: center; background: var(--papel); color: var(--tinta); }
+.pl-relogio b { width: 5.4rem; text-align: center; font-size: 1.75rem; font-weight: 760; font-stretch: 84%; font-variant-numeric: tabular-nums; }
+.pl-relogio i { font-style: normal; align-self: stretch; display: flex; align-items: center; padding: 0 .7rem; background: var(--tinta); color: var(--papel); font-size: 1.6rem; font-weight: 860; }
+.pl-relogio i:empty { display: none; }
+
+/* ---------- jogador controlado ---------- */
+#jogador { position: absolute; left: var(--margem); bottom: 2rem; display: none; grid-template-columns: auto auto; grid-template-rows: auto .6rem; align-items: center; }
+#jogador.show { display: grid; }
+#jgNum { grid-row: 1 / 3; min-width: 3.4rem; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0 .5rem; box-sizing: border-box; background: var(--clube); color: var(--clube-letra); font-size: 2.6rem; font-weight: 900; font-stretch: 64%; line-height: 1; }
+#jgNome { min-width: 13rem; padding: .4rem 1.1rem .35rem; background: var(--tinta); font-size: 1.75rem; font-weight: 780; font-stretch: 74%; line-height: 1.15; }
+#folego { height: .6rem; background: rgba(21, 24, 28, .8); align-self: stretch; }
+#folego i { display: block; height: 100%; background: var(--papel); transform-origin: 0 50%; }
+#folego.cansado i { background: repeating-linear-gradient(90deg, #ff7a5c 0 .7rem, #ffb39f .7rem 1rem); }
+#forca { position: absolute; left: 0; right: 0; bottom: calc(100% + .5rem); height: 1.15rem; background: rgba(21, 24, 28, .82); border: .16rem solid var(--tinta); opacity: 0; }
+#forca.show { opacity: 1; }
+#forca i { display: block; height: 100%; transform-origin: 0 50%; background: #f4d21f; }
+#forca::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - .1rem), var(--tinta) calc(25% - .1rem) 25%); }
+#forca.passe i { background: #9fd4f2; }
+#forca.cheio i { background: #f2662b; }
+
+/* ---------- entrada em campo: a tarja de quem aparece ---------- */
+#tarja { position: absolute; left: var(--margem); bottom: 12vh; display: none; align-items: stretch; line-height: 1; }
+body[data-state="intro"] #tarja.show { display: flex; animation: chega .2s cubic-bezier(.2, .8, .3, 1); }
+.ta-num { display: flex; align-items: center; padding: 0 1.1rem; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 60%, var(--c3)); color: var(--letra); font-size: 4rem; font-weight: 900; font-stretch: 64%; }
+.ta-nome { display: flex; align-items: center; padding: .8rem 1.5rem .7rem; background: var(--tinta); font-size: 3.4rem; font-weight: 880; font-stretch: 64%; text-transform: uppercase; }
+.ta-pos { display: flex; align-items: center; padding: 0 1.3rem; background: var(--papel); color: var(--tinta); font-size: 1.4rem; font-weight: 640; }
+
+/* ---------- radar ---------- */
+#radarCampo { position: absolute; left: 50%; bottom: 1.6rem; width: 17rem; height: 11.2rem; margin-left: -8.5rem; background: rgba(21, 24, 28, .5); }
+#radarCampo.some { display: none; }
+/* O cartaz do gol fica sozinho no pé da tela. */
+#hud:has(> #gol.show) > :is(#radarCampo, #jogador, #ajuda) { visibility: hidden; }
+
+/* ---------- ajuda, mensagens, nome sobre o jogador ---------- */
+/* No máximo até a beira do radar: o que não couber desce para outra linha. */
+#ajuda { position: absolute; right: var(--margem); bottom: 2rem; max-width: calc(50vw - 10rem - var(--margem)); box-sizing: border-box; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .35rem 1.4rem; padding: .65rem 1.1rem; background: var(--tinta); font-size: 1.2rem; font-weight: 620; white-space: nowrap; opacity: 0; transform: translateY(.6rem); transition: opacity .16s, transform .16s; }
+#ajuda.show { opacity: 1; transform: none; }
+#ajuda span { display: inline-flex; align-items: center; gap: .3rem; }
+#msg { position: absolute; top: 2rem; left: 50%; display: flex; align-items: center; gap: .9rem; min-height: 3.5rem; padding: 0 1.4rem; box-sizing: border-box; background: var(--papel); color: var(--tinta); white-space: nowrap; opacity: 0; transform: translate(-50%, -.8rem); transition: opacity .12s, transform .12s; }
+#msg.show { opacity: 1; transform: translate(-50%, 0); }
+#msg b { font-size: 2rem; font-weight: 860; font-stretch: 68%; line-height: 1; }
+#msg span { font-size: 1.3rem; font-weight: 580; }
+#msg.do-time { border-left: .7rem solid var(--clube); }
+.cartao { width: 1.5rem; height: 2.1rem; border: .12rem solid var(--tinta); transform: rotate(8deg); }
+.cartao-amarelo { background: #f4d21f; }
+.cartao-vermelho { background: #d62b20; }
+#plabel { position: absolute; left: 0; top: 0; font-size: 1.05rem; font-weight: 760; font-stretch: 84%; padding: .05rem .45rem; background: rgba(21, 24, 28, .78); white-space: nowrap; opacity: 0; will-change: transform; }
+#plabel.show { opacity: 1; }
+
+#replayTag { position: absolute; top: calc(8vh + 1.6rem); right: var(--margem); display: none; align-items: center; background: var(--papel); color: var(--tinta); }
+body.replay #replayTag { display: flex; }
+#replayTag b { padding: .5rem 1rem .45rem; font-size: 1.9rem; font-weight: 880; font-stretch: 64%; line-height: 1; text-transform: uppercase; }
+#replayTag span { align-self: stretch; display: flex; align-items: center; padding: 0 1rem; background: var(--tinta); color: var(--papel); font-size: 1.15rem; }
+/* Entrada em campo: só o aviso de que dá para pular, na altura da tarja de quem aparece. */
+body[data-state="intro"] #replayTag { display: flex; top: auto; bottom: 12vh; } body[data-state="intro"] #replayTag b { display: none; } body[data-state="intro"] #replayTag span { padding: .7rem 1rem; }
+
+/* ---------- gol: um cartaz passa pela tela ---------- */
+#gol { position: absolute; left: 0; right: 0; bottom: 14.5vh; height: 15rem; display: none; color: var(--letra); overflow: hidden; }
+#gol.show { display: block; }
+.gol-tinta { position: absolute; inset: 0 -2%; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); animation: rola .26s cubic-bezier(.2, .7, .3, 1);
+  clip-path: polygon(0 3%, 12% 0, 31% 2.5%, 48% .5%, 66% 3%, 83% 0, 100% 2%, 100% 98%, 88% 100%, 70% 97.5%, 52% 100%, 33% 97%, 15% 100%, 0 98%); }
+.gol-letra { position: absolute; left: var(--margem); top: 50%; transform: translateY(-50%); }
+.gol-letra b { display: block; font-size: 15.5rem; font-weight: 900; font-stretch: 100%; line-height: .72; text-transform: uppercase; padding-top: .06em; animation: bate .34s cubic-bezier(.2, 1.3, .4, 1) .1s backwards; }
+.gol-autor { position: absolute; right: var(--margem); top: 0; bottom: 0; display: flex; align-items: center; gap: 1.8rem; flex-direction: row-reverse; text-align: right; animation: chega .24s ease-out .2s backwards; }
+.gol-autor img { width: 9rem; height: 9rem; }
+.gol-autor b { display: block; font-size: 5rem; font-weight: 880; font-stretch: 62%; line-height: .92; text-transform: uppercase; }
+.gol-autor span { font-size: 1.55rem; font-weight: 640; }
+@keyframes rola { from { transform: translateX(-102%); } }
+@keyframes bate { from { transform: scale(1.5); opacity: 0; } }
+
+/* ---------- ficha da carreira ---------- */
+#ficha { position: absolute; top: 2rem; right: var(--margem); display: none; align-items: stretch; background: var(--papel); color: var(--tinta); line-height: 1.1; }
+#ficha.show { display: flex; }
+#ficha > * { padding: .55rem .9rem; }
+.fi-nota { background: var(--tinta); color: var(--papel); text-align: center; min-width: 5rem; box-sizing: border-box; }
+.fi-nota b { font-size: 1.9rem; font-weight: 900; font-stretch: 70%; font-variant-numeric: tabular-nums; }
+#ficha .fi-nota small { color: inherit; }
+.fi-nota.sobe { color: #7be0a3; }
+.fi-nota.cai { color: #ff9c92; }
+.fi-nota.sobe b::after { content: "▲"; font-size: .6em; margin-left: .2em; vertical-align: .2em; }
+.fi-nota.cai b::after { content: "▼"; font-size: .6em; margin-left: .2em; vertical-align: .2em; }
+#ficha small { display: block; font-size: 1.05rem; color: var(--tinta-2); }
+.fi-nome b { font-size: 1.6rem; font-weight: 820; font-stretch: 74%; }
+.fi-num { text-align: center; border-left: 1px solid var(--fio); }
+.fi-num b { font-size: 1.9rem; font-weight: 860; font-stretch: 70%; }
+
+/* Abrindo o jogo: o cartaz aparece antes de tudo carregar. */
+#abrindo { display: none; }
+body.carregando #abrindo { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; padding: 0 var(--margem) 2.6rem; background: linear-gradient(180deg in oklab, #17a05a, #f4d21f 50%, #f2662b); color: var(--tinta); font-size: 2.3rem; font-weight: 860; font-stretch: 66%; }
+
+@media (max-aspect-ratio: 3/2) {
+  /* Tela mais quadrada: o placar chega ao meio, então a mensagem desce. */
+  #ajuda { bottom: auto; top: 6.6rem; max-width: none; }
+  #msg { top: 10.6rem; }
+}

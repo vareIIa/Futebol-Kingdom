@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Poses e reações</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 12px system-ui, sans-serif; }
+    canvas { display: block; }
+    #info { padding: 4px 6px; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="out"></canvas>
+  <div id="info"></div>
+  <!--
+    Ferramenta da animação sem bola: poses de menu, reações, comemorações, goleiro e
+    trechos de partida inteira (IA contra IA), em tiras de quadros. Tudo pelo console:
+
+      P.menu([{ pose, t, view, id, gk }, ...], { cols, tw })   poses de menu, uma por quadro
+      P.mede(poses, seg)            encosto das mãos (cm), pé deslizando, salto de junta, NaN
+      P.jogo(seed)                  começa uma partida com os 22 desenhados (sem render)
+      P.anda(n, cada)               n ticks (cada: função chamada a cada tick; true = para)
+      P.tira(quem, { n, every, view, dist, look, cols, tw })   tira de um jogador a partir de agora
+      P.cena({ x, z, dist, h, n, every, cols, tw })            câmera do jogo olhando para um ponto
+      P.custo(n)                    ms por quadro da atualização dos 22
+
+    Vistas: front, back, side, left, q34, q34l, busto, maos, top.
+    ?teste&pose=nome,nome&t=2,6 desenha direto.
+  -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { Match, IDLE_INPUT } from '../src/sim/match.js';
+    import { Player } from '../src/sim/player.js';
+    import { PlayerView, BallView } from '../src/render/actors.js';
+    import { MENU_POSES, menuBall } from '../src/render/anim/gestures/menu.js';
+    import { TEAM_DB } from '../src/data/teams.js';
+    import { SIM_DT } from '../src/config.js';
+
+    const out = document.getElementById('out'), info = document.getElementById('info');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xb9c4c9);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x59684f, 1.5));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+    sun.position.set(4, 7, 4);
+    scene.add(sun);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshLambertMaterial({ color: 0x4d9a4f }));
+    ground.rotation.x = -Math.PI / 2; scene.add(ground);
+    const grid = new THREE.GridHelper(120, 120, 0x3f8a42, 0x458f48); grid.position.y = 0.004; scene.add(grid);
+    const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 400);
+    let g = null, cols = 5, TW = 200, TH = 280, tile = 0, scaleQ = 1;
+
+    function folha(n, o = {}) {
+      cols = o.cols || Math.min(n, 6); TW = o.tw || 200; TH = o.th || Math.round(TW * 1.4); tile = 0;
+      out.width = cols * TW; out.height = Math.ceil(n / cols) * TH;
+      renderer.setPixelRatio(1); renderer.setSize(TW, TH, false);
+      cam.aspect = TW / TH; cam.updateProjectionMatrix();
+      g = out.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, out.width, out.height); g.font = '11px system-ui'; g.textBaseline = 'top';
+      window.scrollTo(0, 0);
+    }
+    function quadro(txt = '') {
+      renderer.render(scene, cam);
+      const x = (tile % cols) * TW, y = Math.floor(tile / cols) * TH;
+      g.drawImage(renderer.domElement, x, y);
+      if (txt) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x, y, TW, 14); g.fillStyle = '#fff'; g.fillText(txt, x + 3, y + 2); }
+      tile++;
+    }
+    const _h = new THREE.Vector3();
+    // Câmera em volta de um boneco (relativa ao rumo dele).
+    function mira(v, view, D = 4.4, LY = 0.95) {
+      const yw = -v.root.rotation.y, fx = Math.cos(yw), fz = Math.sin(yw), x = v.root.position.x, z = v.root.position.z;
+      const at = (f, s, y) => cam.position.set(x + fx * f - fz * s, y, z + fz * f + fx * s);
+      cam.fov = 26;
+      if (view === 'busto' || view === 'bustol') { v.head.getWorldPosition(_h); at(view === 'busto' ? 1.5 : 1.3, view === 'busto' ? 0.6 : -0.9, _h.y); cam.lookAt(x, 1.42, z); }
+      else if (view === 'maos') { at(2.0, 0.7, 1.25); cam.lookAt(x, 1.12, z); }
+      else if (view === 'maosl') { at(1.7, -1.3, 1.25); cam.lookAt(x, 1.12, z); }
+      else if (view === 'top') { at(0.01, 0, 5); cam.lookAt(x, 0, z); }
+      else {
+        const a = { front: 0, q34: 0.65, side: Math.PI / 2, back: Math.PI, left: -Math.PI / 2, q34l: -0.65 }[view] ?? 0.65;
+        at(Math.cos(a) * D, Math.sin(a) * D, LY + 0.25); cam.lookAt(x, LY, z);
+      }
+      cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    }
+
+    // ---------- bonecos soltos (poses de menu) ----------
+    const bola = { x: 0, y: 0.11, z: 0, px: 0, py: 0.11, pz: 0, vx: 0, vy: 0, vz: 0 };
+    const bv = new BallView(scene, bola);
+    const solto = (id = 5, gk = false, team = 0) => {
+      const p = new Player(id, team, id % 11, gk ? 'GK' : 'MF', 0, 0);
+      p.facing = p.pFacing = 0;
+      const v = new PlayerView(scene, p);
+      v.setKit(TEAM_DB[team].kit, gk);
+      return v;
+    };
+    let mostra = [];
+    const limpa = () => { for (const v of mostra) scene.remove(v.root); mostra = []; };
+    function passo(v, dt = 1 / 60) {
+      v.p.menuT = (v.p.menuT || 0) + dt;
+      v.update(1, dt, false, false, bola);
+      const b = menuBall(v, _h);
+      bv.mesh.visible = !!b; if (b) bv.mesh.position.copy(_h);
+    }
+    function menu(cells, o = {}) {
+      esconde(); limpa(); folha(cells.length, o);
+      for (const c of cells) {
+        const v = solto(c.id ?? 5, c.gk ?? c.pose === 'luvas', c.team || 0); mostra.push(v);
+        for (const w of mostra) w.root.visible = w === v;
+        v.p.menuPose = c.pose; if (c.cel) v.p.celebration = c.cel;
+        if (c.fid) { for (let i = 0; i < 180; i++) passo(v); v.menu.fid = { n: c.fid, t: 0, i: c.i ?? 1, v: c.v ?? 0.2 }; if (c.act) v.menu.act = c.act; }
+        if (c.act && !c.fid) { passo(v); v.menu.act = { ...v.menu.act, ...c.act }; }
+        for (let i = 0; i <= (c.t || 0) * 60; i++) { if (c.para && i === Math.round(c.em * 60)) { v.p.menuPose = c.para; v.p.menuT = 0; } passo(v); }
+        mira(v, c.view || 'q34', c.dist, c.look); v.update(1, 1e-4, false, false, bola); quadro(c.txt || `${c.cel || c.fid || c.act?.name || c.pose}${c.para ? '→' + c.para : ''} ${c.t || 0}s ${c.view || 'q34'}`);
+      }
+      return 'ok';
+    }
+    // Tira contínua de uma pose (t0 = segundos antes do primeiro quadro).
+    function filme(pose, o = {}) {
+      const { t0 = 2, n = 12, every = 5, view = 'q34', dist = 4.4, look = 0.95, id = 5 } = o;
+      esconde(); limpa(); folha(n, o);
+      const v = solto(id, pose === 'luvas'); mostra.push(v); v.p.menuPose = pose;
+      for (let i = 0; i < t0 * 60; i++) passo(v);
+      for (let k = 0; k < n; k++) { mira(v, Array.isArray(view) ? view[Math.floor(k / n * view.length)] : view, dist, look); quadro(o.txt === false ? '' : (t0 + k * every / 60).toFixed(2) + (v.menu.act?.name ? ' ' + v.menu.act.name : '')); for (let i = 0; i < every; i++) passo(v); }
+      return 'ok';
+    }
+    // Reação solta (sem partida): o jogador parado (ou andando a `vel` m/s) recebe o humor.
+    function humor(cells, o = {}) {
+      esconde(); limpa(); folha(cells.length, o); PlayerView.match = null;
+      let v = null, key = '';
+      for (const c of cells) {
+        const ck = [c.mood, c.k, c.id, c.gk, c.vel].join();
+        if (ck !== key || c.t * 60 < v.tk) {
+          limpa(); key = ck; v = solto(c.id ?? 5, c.gk); mostra.push(v); v.tk = 0;
+          for (let i = 0; i < 60; i++) anda1(v, c.vel || 0);
+          Object.assign(v.p, { mood: c.mood, moodT: 0, moodDur: c.dur || 2.6, moodK: c.k || 0, moodX: v.p.x + 6, moodZ: v.p.z + 4 });
+          if (c.mood === 'caiu') { v.p.action = 'stun'; v.p.actionT = 2.6; }
+        }
+        for (; v.tk < c.t * 60; v.tk++) { v.p.moodT += SIM_DT; if (v.p.moodT > v.p.moodDur) { v.p.mood = ''; v.p.action = 'none'; } v.p.actionT -= SIM_DT; anda1(v, c.vel || 0); }
+        mira(v, c.view || 'q34', c.dist, c.look); quadro(c.txt || `${c.mood}${c.k || 0} ${c.t}`);
+      }
+      return 'ok';
+    }
+    const bolaLonge = { x: 12, y: 0.11, z: 6, px: 12, py: 0.11, pz: 6, vx: 1, vy: 0, vz: 0 };
+    function anda1(v, vel) {
+      const p = v.p; p.savePrev(); p.vx = p.tvx = Math.cos(p.facing) * vel; p.vz = p.tvz = Math.sin(p.facing) * vel; p.x += p.vx * SIM_DT; p.z += p.vz * SIM_DT;
+      p.stride += Math.PI * vel * SIM_DT / 0.75; v.update(1, SIM_DT, false, false, bolaLonge);
+    }
+    // Quanto falta (cm) para a mão encostar em cada ajeitada e cada vibração.
+    function medeFid(list, pose = 'espera', cheer = false) {
+      esconde(); limpa(); const R = {};
+      for (const n of list) for (const i of [0, 1]) {
+        const v = solto(5, pose === 'luvas'); mostra.push(v); v.p.menuPose = pose; let e = 0, at = 0;
+        for (let k = 0; k < 180; k++) passo(v);
+        if (cheer) v.menu.act = { ...v.menu.act, name: n, t: 0, i, gap: 0 }; else v.menu.fid = { n, t: 0, i, v: 0.2 };
+        for (let k = 0; k < 140; k++) { passo(v); const x = Math.max(...v.hands.err); if (x > e) { e = x; at = k / 60; } }
+        R[n + i] = [+(e * 100).toFixed(1), +at.toFixed(2)];
+      }
+      return R;
+    }
+    // Encosto das mãos, deslize dos pés no chão e saltos de junta ao longo do tempo.
+    const J = (v) => [v.body, v.spine, v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder, v.armL.elbow, v.armR.elbow];
+    const JN = ['corpo', 'coluna', 'cabeça', 'quadrilE', 'quadrilD', 'joelhoE', 'joelhoD', 'ombroE', 'ombroD', 'cotoveloE', 'cotoveloD'];
+    function mede(poses = MENU_POSES, seg = 40, id = 5, cel = '') { // cel: comemoração, na pose 'comemora'
+      esconde(); limpa(); const R = {};
+      for (const pose of poses) {
+        const v = solto(id, pose === 'luvas'); mostra.push(v); v.p.menuPose = pose; if (cel) v.p.celebration = cel;
+        const r = { mao: 0, desliza: 0, salto: 0, junta: '', nan: 0, bota: 9 }; let Q = null, A = null;
+        for (let i = 0; i < seg * 60; i++) {
+          passo(v);
+          const e = Math.max(v.hands.err[0], v.hands.err[1]); if (e > r.mao) { r.mao = e; r.em = (i / 60).toFixed(2) + ' ' + (v.menu.fid?.n || ''); }
+          const q = J(v).map((o) => o.quaternion.clone());
+          if (Q && i > 2) q.forEach((x, k) => { const d = x.angleTo(Q[k]) * 57.3; if (d > r.salto) { r.salto = d; r.junta = JN[k] + '@' + (i / 60).toFixed(2); } if (!Number.isFinite(d)) r.nan++; });
+          Q = q;
+          const a = [v.legL, v.legR].map((l) => new THREE.Vector3(0.12, -0.045, 0).applyMatrix4(l.ankle.matrixWorld));
+          a.forEach((b) => { r.bota = Math.min(r.bota, b.y); });
+          if (A) a.forEach((b, k) => { if (b.y < 0.012 && A[k].y < 0.012) { const d = Math.hypot(b.x - A[k].x, b.z - A[k].z) * 60; if (d > r.desliza) { r.desliza = d; r.onde = (i / 60).toFixed(2); } } });
+          A = a;
+        }
+        r.mao = +(r.mao * 100).toFixed(1); r.desliza = +(r.desliza * 100).toFixed(1); r.salto = +r.salto.toFixed(1); r.bota = +(r.bota * 100).toFixed(1);
+        R[pose] = r;
+      }
+      return R; // mao: cm que faltam para encostar · desliza: cm/s do pé no chão · salto: graus por quadro
+    }
+
+    // ---------- partida inteira ----------
+    let m = null, views = [], mbv = null;
+    const esconde = () => { for (const v of views) v.root.visible = false; if (mbv) mbv.mesh.visible = false; bv.mesh.visible = true; };
+    function jogo(seed = 7, o = {}) {
+      limpa(); for (const v of views) scene.remove(v.root); if (mbv) scene.remove(mbv.mesh);
+      m = new Match({ seed, demo: true, teams: [TEAM_DB[0], TEAM_DB[1]], ...o });
+      views = m.players.map((p) => new PlayerView(scene, p));
+      PlayerView.match = m;
+      views.forEach((v) => v.setKit(TEAM_DB[v.p.team].kit, v.p.role === 'GK'));
+      mbv = new BallView(scene, m.ball); bv.mesh.visible = false;
+      P.m = m; P.views = views;
+      return 'ok';
+    }
+    let sub = 2; // desenha a cada tantos ticks quando não está filmando
+    function tick(draw = true) {
+      m.step(SIM_DT, { ...IDLE_INPUT }); P.ev = m.events.slice(); m.events.length = 0;
+      if (draw) desenha(SIM_DT);
+    }
+    function desenha(dt) {
+      for (const v of views) v.update(1, dt, false, v.p === m.owner, m.ball);
+      mbv.update(1, dt);
+      const o = m.owner;
+      if (o && o.role === 'GK' && o.gkMode !== 'goalkick' && m.deadBall !== 'goalkick' && !(o.gkCatchFly > 0)) {
+        const H = views[o.id].handsPos(_h) || _h, b = m.ball, l = Math.hypot(H.x - b.x, H.y - b.y, H.z - b.z), k = l > 0.02 ? 0.02 / l : 1;
+        mbv.mesh.position.set(b.x + (H.x - b.x) * k, b.y + (H.y - b.y) * k, b.z + (H.z - b.z) * k);
+      }
+    }
+    function anda(n, cada = null, draw = true) {
+      for (let i = 0; i < n; i++) { tick(draw); if (cada && cada(m, i)) return i; }
+      return n;
+    }
+    // Instantes da partida em que algum jogador cumpre fn(p, m) por `dur` ticks seguidos: [[tick, id], ...].
+    function acha(seed, fn, o = {}) {
+      const { max = 7200, dur = 1, n = 6, gap = 90 } = o, run = {}, got = [], last = {};
+      jogo(seed, o.match);
+      for (let i = 0; i < max && got.length < n; i++) {
+        tick(false);
+        for (const p of m.players) {
+          run[p.id] = fn(p, m) ? (run[p.id] || 0) + 1 : 0;
+          if (run[p.id] === dur && i - (last[p.id] ?? -1e9) > gap) { got.push([i - dur + 1, p.id]); last[p.id] = i; }
+        }
+      }
+      return got;
+    }
+    // Mesma semente até o tick k (os bonecos só acompanham o fim, para já chegarem embalados).
+    function vai(seed, k, o = {}) { jogo(seed, o); for (let i = 0; i < k; i++) tick(i > k - 90); return 'ok'; }
+    // Tiras de vários casos, uma linha por caso.
+    function linhas(seed, casos, o = {}) {
+      const { n = 12, every = 5, view = 'q34', dist = 4.4, look = 0.95, antes = 6 } = o;
+      folha(n * casos.length, { cols: n, tw: 85, th: 170, ...o });
+      for (const [k, id, vw] of casos) {
+        vai(seed, Math.max(0, k - antes), o.match); mostraJogo();
+        const v = views[id];
+        for (let i = 0; i < n * every; i++) {
+          tick(); if (i % every) continue;
+          mira(v, vw || view, dist, look);
+          quadro(`${i ? '' : v.p.role + id + ' '}v${v.p.speed.toFixed(1)} ${v.p.action !== 'none' ? v.p.action : v.p.celeb || (v.rct && v.rct.name) || v.idleName || ''}`);
+        }
+      }
+      return 'ok';
+    }
+    // Gols e chutes por partida (IA contra IA), sem desenho.
+    function placar(seeds) {
+      const R = { n: 0, gols: 0, ev: {} };
+      for (const s of seeds) {
+        const q = new Match({ seed: s, demo: true }); let i = 0;
+        for (; i < 60 * 900 && q.phase !== 'fulltime'; i++) { q.step(SIM_DT, { ...IDLE_INPUT }); for (const e of q.events) { const k = e.type + (e.how ? ':' + e.how : ''); R.ev[k] = (R.ev[k] || 0) + 1; } q.events.length = 0; }
+        R.n++; R.gols += q.score[0] + q.score[1]; R.fase = q.phase; R.ticks = i;
+      }
+      R.media = +(R.gols / R.n).toFixed(2);
+      return R;
+    }
+    const mostraJogo = () => { for (const v of views) v.root.visible = !v.p.sentOff; if (mbv) mbv.mesh.visible = true; bv.mesh.visible = false; };
+    function tira(quem, o = {}) {
+      const { n = 10, every = 6, view = 'q34', dist = 4.4, look = 0.95, so = false } = o;
+      const v = typeof quem === 'number' ? views[quem] : quem.p ? quem : views[quem.id];
+      mostraJogo(); if (so) for (const w of views) w.root.visible = w === v;
+      folha(n, o);
+      for (let i = 0; i < n * every; i++) {
+        if (i || !o.ja) tick();
+        if (i % every) continue;
+        mira(v, view, dist, look);
+        const p = v.p, b = m.ball;
+        quadro(`${p.role}${p.id} v${p.speed.toFixed(1)} ${p.action !== 'none' ? p.action : ''} ${v.idleName || ''} ${v.rct && v.rct.name || ''}${p.celeb || ''} b${Math.hypot(b.x - p.x, b.z - p.z).toFixed(0)}`);
+      }
+      return 'ok';
+    }
+    // Câmera parecida com a da transmissão (de cima e de lado), num ponto fixo ou seguindo um jogador.
+    function cena(o = {}) {
+      const { dist = 26, h = 9, n = 1, every = 10, fov = 26, lado = 1 } = o;
+      mostraJogo(); folha(n, { th: Math.round((o.tw || 640) * 0.62), ...o, tw: o.tw || 640, cols: o.cols || Math.min(n, 2) });
+      for (let i = 0; i < n * every; i++) {
+        if (i || !o.ja) tick();
+        if (i % every) continue;
+        const c = o.quem !== undefined ? views[o.quem].p : o, x = c.x ?? m.ball.x, z = c.z ?? m.ball.z;
+        cam.fov = fov; cam.position.set(x, h, z + dist * lado); cam.lookAt(x, 1, z); cam.updateProjectionMatrix();
+        quadro(`t${m.time.toFixed(1)} ${m.phase} ${m.deadBall || ''}`);
+      }
+      return 'ok';
+    }
+    // Gol encenado: quem marca faz a comemoração `kind`; ts: instantes (s) desenhados.
+    // Uma linha por comemoração. quem: 'sc' (quem marcou) ou o papel de um companheiro.
+    function gols(kinds, ts, o = {}) {
+      const { dist = 6, h = 2.2, fov = 34, seed = 2100, quem = 'sc', lado = 1 } = o, info2 = {};
+      folha(kinds.length * ts.length, { cols: ts.length, tw: 1000 / ts.length | 0, th: 240, ...o });
+      for (const kind of kinds) {
+        jogo(seed); for (let i = 0; i < 90; i++) tick(false);
+        const sc = m.players[9]; sc.celebration = kind;
+        m.players.forEach((p) => { p.x = p.team === 0 ? (p.role === 'GK' ? -48 : 18 + (p.id * 37 % 23)) : (p.role === 'GK' ? 50 : 30 + (p.id * 29 % 18)); p.z = p.role === 'GK' ? 0 : ((p.id * 53) % 44) - 22; p.vx = p.vz = 0; p.mood = ''; p.savePrev(); });
+        sc.x = 41; sc.z = 6; sc.vx = 5; sc.vz = 1; sc.savePrev();
+        Object.assign(m.ball, { x: 53.6, z: 1, y: 0.4, vx: 1, vy: 0, vz: 0 }); m.owner = null; m.passTarget = null; m.lastTouch = sc; m.score[0]++; m.startCelebration(0, sc); m.phase = 'goal'; m.phaseT = 9; m.kickoffTeam = 1;
+        mostraJogo(); let k = 0; const E = { mao: 0, em: '' };
+        for (const t of ts) {
+          for (; k < t * 60; k++) { tick(); for (const v of views) for (let i = 0; i < 2; i++) if (v.hands.err[i] > E.mao) { E.mao = v.hands.err[i]; E.em = `${v.p.celebRole || v.p.celeb}${v.p.id}@${(k / 60).toFixed(1)}`; } }
+          const c = quem === 'sc' ? sc : m.players.find((p) => p.celebRole === quem) || sc;
+          cam.fov = fov; cam.position.set(c.x + (o.dx || 0), h, c.z + dist * lado); cam.lookAt(c.x, o.look ?? 0.95, c.z); cam.updateProjectionMatrix(); quadro(`${kind} ${t} ${c.celebPhase || ''}`);
+        }
+        info2[kind] = `${(E.mao * 100).toFixed(1)} ${E.em}`;
+      }
+      return info2;
+    }
+    function custo(n = 600) {
+      const a = []; for (let i = 0; i < n; i++) { m.step(SIM_DT, { ...IDLE_INPUT }); m.events.length = 0; const t = performance.now(); for (const v of views) v.update(1, SIM_DT, false, v.p === m.owner, m.ball); a.push(performance.now() - t); }
+      a.sort((x, y) => x - y); return { media: +(a.reduce((x, y) => x + y, 0) / n).toFixed(3), p50: +a[n >> 1].toFixed(3), p95: +a[Math.floor(n * 0.95)].toFixed(3) };
+    }
+
+    const P = window.P = { THREE, scene, cam, renderer, acha, vai, linhas, placar, menu, humor, filme, limpa, mede, medeFid, jogo, anda, tick, tira, cena, gols, custo, folha, quadro, mira, solto, passo, desenha, mostraJogo, J, JN, MENU_POSES, info, PlayerView, m: null, views: [], ev: [] };
+    const q = new URLSearchParams(location.search);
+    if (q.has('pose')) {
+      const ts = (q.get('t') || '3').split(',').map(Number), vs = (q.get('view') || 'q34').split(',');
+      const cells = []; for (const pose of q.get('pose') === 'todas' ? MENU_POSES : q.get('pose').split(',')) for (const t of ts) for (const view of vs) cells.push({ pose, t, view, id: +(q.get('id') || 5) });
+      menu(cells, { cols: +(q.get('cols') || 5), tw: +(q.get('tw') || 200) });
+    }
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

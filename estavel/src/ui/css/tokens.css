@@ -1,0 +1,75 @@
+/* Base de tudo: letra, cores e medidas. 1rem = 16 px em 1080p e acompanha a tela,
+   então o que é medido em rem mantém a proporção de 720p a 4K. O piso evita letra
+   ilegível em janela pequena. */
+@font-face {
+  font-family: Archivo; font-style: normal; font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  src: url(https://cdn.jsdelivr.net/npm/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Archivo; font-style: normal; font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  src: url(https://cdn.jsdelivr.net/npm/@fontsource-variable/archivo/files/archivo-latin-ext-standard-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  font-size: clamp(12.5px, min(0.8333vw, 1.4815vh), 40px);
+
+  /* Papel e tinta: dado, documento e tudo que não é cartaz. */
+  --papel: #f3f5f4;
+  --papel-2: #e3e7e6;   /* linha alternada, campo parado */
+  --tinta: #15181c;
+  --tinta-2: #4b5259;   /* texto secundário no papel (7,3 de contraste) */
+  --fio: rgba(21, 24, 28, .2);
+  --fio-forte: rgba(21, 24, 28, .55);
+  --sobe: #0b7a3e;      /* variação para cima e para baixo, sempre com seta junto */
+  --cai: #b3261e;
+
+  /* Tintas da tela (theme.js troca pelo clube em foco). */
+  --c1: #17a05a; --c2: #f4d21f; --c3: #f2662b;
+  --letra: #15181c; --foco: #15181c; --foco-letra: #f3f5f4;
+  --clube: #17a05a; --clube-letra: #15181c;
+
+  /* Espaço. */
+  --margem: clamp(2.5rem, 4.2vw, 7rem);
+  --barra: 3.5rem;      /* barra de comandos */
+
+  /* Tempo: o foco responde em até 80 ms; a entrada das telas é de uma vez. */
+  --t-foco: 70ms;
+}
+
+html, body { margin: 0; height: 100%; overflow: hidden; background: #15181c; }
+body {
+  font-family: Archivo, "Segoe UI", system-ui, sans-serif; font-size: 1.25rem; font-weight: 500; line-height: 1.35;
+  color: var(--papel); -webkit-font-smoothing: antialiased; user-select: none;
+}
+canvas { display: block; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; margin: 0; text-align: inherit; cursor: pointer; }
+h1, h2, h3, p, dl, dd, ul, figure { margin: 0; padding: 0; }
+ul { list-style: none; }
+small { font-size: inherit; }
+
+.num, td { font-variant-numeric: tabular-nums; }
+.sobe { color: var(--sobe); } .cai { color: var(--cai); }
+:is(.item, .linha, .valor, .opcao, .botao).foco :is(.sobe) { color: #7be0a3; }
+:is(.item, .linha, .valor, .opcao, .botao).foco :is(.cai) { color: #ff9c92; }
+
+/* Título de cartaz em texto vivo: estreito, pesado, caixa alta. */
+.titulo { font-size: 5rem; font-weight: 880; font-stretch: 62%; line-height: .84; text-transform: uppercase; }
+/* Na letra estreita o espaço entre palavras some a distância. */
+.titulo, .secao, .marca, .aperte, .botao, .aba, .item-texto b, .valor-atual, .dialogo h2, .sum-topo b, .sum-time b, #msg b, #replayTag b, .gol-autor b, #abrindo { word-spacing: .1em; }
+/* Título de seção no papel. */
+.secao { font-size: 1.9rem; font-weight: 800; font-stretch: 75%; line-height: 1; }
+
+/* Linha que preenche a largura (type.js acha tamanho e largura da letra). A caixa
+   fica justa na tinta: --sobe e --desce são a altura real, com acento e cedilha. */
+.caber {
+  display: block; white-space: nowrap; font-weight: 880; font-stretch: 62%; text-transform: uppercase; line-height: 0;
+  height: calc((var(--sobe, .7) + var(--desce, 0)) * 1em); box-sizing: content-box;
+}
+.caber::before { content: ""; display: inline-block; height: calc(var(--sobe, .7) * 1em); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; }
+}

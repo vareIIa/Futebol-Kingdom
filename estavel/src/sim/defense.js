@@ -11,6 +11,8 @@ export const defenseMethods = {
   // fica com a bola; errar custa mais caro).
   startTackle(p, kind, style = 'poke') {
     if (p.busy || p.tackleCd > 0 || p.sentOff) return;
+    // Goleiro com a bola (nas mãos ou no tiro de meta): não existe bote nele.
+    if (this.keeperHolds(p)) return;
     const b = this.ball;
     let dx = b.x - p.x, dz = b.z - p.z;
     let d = Math.hypot(dx, dz);
@@ -31,6 +33,13 @@ export const defenseMethods = {
     if (p.jockey) p.jockeyT = 0.35; // a vantagem de quem cercava vale durante o bote
   },
 
+  // A bola é do goleiro adversário de p (ele só a tem nas mãos ou parada no
+  // tiro de meta: o goleiro não conduz com os pés).
+  keeperHolds(p) {
+    const o = this.owner;
+    return !!o && o.role === 'GK' && o.team !== p.team;
+  },
+
   // Bote dado pelo jogador humano (recebe ajuda de mira e de chance).
   humanTackle(p) { return p === this.controlled && !this.demo && p.team === 0; },
 
@@ -44,10 +53,20 @@ export const defenseMethods = {
     if (o.shield) W += PLAYER.shieldWindow * (style === 'block' ? 0.55 : 1);
     else if (o.close) W += PLAYER.closeWindow;
     if (this.isBehind(p, o)) W += PLAYER.behindWindow;
+    if (o === this.controlled) W -= PLAYER.heldWindow * clamp(this.heldT - 1.2, 0, 1);
     W -= (this.attr(p, 'tackling') - 0.5) * 0.12;
     W += (this.attr(o, 'dribbling') - 0.5) * 0.1;
     if (style === 'block') W -= (this.attr(p, 'strength') - this.attr(o, 'strength')) * 0.09;
     return W;
+  },
+
+  // Há quanto tempo o jogador humano segura a bola parado (protegendo com o corpo
+  // conta metade). Depois de um tempo os adversários param de cercar e entram
+  // (ai.js, aiTackle): sem isso ele ficava minutos com ela e o jogo parava.
+  trackHeld(dt) {
+    const o = this.owner;
+    if (!o || this.demo || o !== this.controlled) { this.heldT = 0; return; }
+    if (!this.deadBall) this.heldT = o.speed < 0.8 && !o.kick && !o.busy ? this.heldT + dt * (o.shield ? 0.5 : 1) : Math.max(0, this.heldT - dt * 4);
   },
 
   // Defensor atrás de quem tem a bola (o corpo dele fica entre o pé e a bola).
@@ -70,7 +89,7 @@ export const defenseMethods = {
     const o = this.owner;
     const active = !block || el >= PLAYER.blockWind;
     const reach = block ? PLAYER.blockReach : PLAYER.pokeReach;
-    const inReach = active && !p.hit && o && o.team !== p.team && Math.hypot(b.x - p.x, b.z - p.z) < reach;
+    const inReach = active && !p.hit && o && o.team !== p.team && o.role !== 'GK' && Math.hypot(b.x - p.x, b.z - p.z) < reach;
     // Drible em curso: a janela do drible no instante do bote (skills.js,
     // janelaEm/efeitoNoBote) decide. Protegida: passa direto. Vulnerável: o pé
     // está longe da bola e a chance sobe. Fora das duas: a conta normal.
@@ -95,7 +114,11 @@ export const defenseMethods = {
       const margin = dO - W;
       let chance = clamp(0.5 + margin * PLAYER.tackleSlope, 0.08, 0.95);
       if (justTouched) chance *= this.humanTackle(p) ? 0.75 : 0.5;
-      if (this.humanTackle(p)) chance = Math.min(0.95, chance + PLAYER.tackleHumanBonus);
+      // Ajuda ao jogador humano, menor nos níveis mais altos (DIFFICULTY hu*).
+      const H = this.humanTackle(p) ? this.levelOf(1 - p.team) : null;
+      if (H) chance = Math.min(0.95, chance + H.huTackle);
+      // Entre dois da IA, a nota decide mais: quem desarma bem contra quem protege mal.
+      if (this.demo || (p !== this.controlled && o !== this.controlled)) chance = clamp(chance + (this.attr(p, 'tackling') - this.attr(o, 'dribbling')) * PLAYER.duelSway, 0.06, 0.95);
       if (ef) chance = Math.min(0.95, chance + ef.bonus);
       const won = this.rng() < chance;
       if (this.tackleLog) this.tackleLog.push({ dO, W, won, kind: p.tackleKind, jockey: p.jockeyT > 0, behind, justTouched, shield: o.shield, team: p.team, skill: ef ? o.skill : null, skillT: ef ? o.skillT : null, janela: ef ? (ef.bonus > 0 ? 'vulneravel' : 'normal') : null });
@@ -104,10 +127,16 @@ export const defenseMethods = {
         o.action = 'stun'; o.actionT = block ? 0.5 : 0.4;
         // Bloqueio fica com a bola; o pé esticado só fica com ela se chegou com
         // folga e perto, senão a bola sai espirrada para a frente do bote.
-        const clean = block || (margin > 0.04 && Math.hypot(b.x - p.x, b.z - p.z) < PLAYER.controlRadius + 0.25);
+        // Posse limpa só com a bola ao alcance da perna (footReach); mais longe o
+        // pé esticado só a desvia (antes o bote "ganhava" a 1,1 m e a bola ia
+        // sozinha até o pé).
+        const near = Math.hypot(b.x - p.x, b.z - p.z) <= PLAYER.footReach;
+        const clean = near && (block || margin > 0.04);
         if (clean) {
           this.setOwner(p);
           this.protectT = 0.7;
+          // O pé que a ganhou também a segura: ela vai com ele (com a velocidade que tinha, ia embora enquanto ele se levanta).
+          b.vx = p.vx * 0.55; b.vz = p.vz * 0.55; b.vy = 0;
         } else {
           this.owner = null; this.passTarget = null; this.offside = null;
           const a = (this.rng() - 0.5) * 0.8, c = Math.cos(a), s = Math.sin(a);
@@ -125,8 +154,10 @@ export const defenseMethods = {
       } else {
         // Errou o tempo: passa do lance e fica para trás.
         p.tackleWon = false;
-        p.action = 'recover'; p.actionT = block ? PLAYER.missRecoverBlock : PLAYER.missRecoverPoke;
+        p.action = 'recover'; p.actionT = (block ? PLAYER.missRecoverBlock : PLAYER.missRecoverPoke) + (H ? H.huMiss : 0);
         if (justTouched) o.boostT = Math.max(o.boostT, 0.3);
+        // Bote errado do humano: quem escapou arranca (apertar bote sem parar custa caro).
+        if (H && H.huBurst) o.boostT = Math.max(o.boostT, H.huBurst);
         this.events.push({ type: 'tackleMiss', team: p.team, id: p.id, kind: p.tackleKind, early: !justTouched && dO < W, late: justTouched });
       }
     } else if (p.actionT <= 0) { p.action = 'recover'; p.actionT = 0.3; }
@@ -211,7 +242,8 @@ export const defenseMethods = {
           // Depois de ganhar o corpo por um tempo, quem defende entra na frente e
           // fica com a bola se ela estiver ao alcance dele (ou mais perto dele).
           const b = this.ball, dw = Math.hypot(b.x - win.x, b.z - win.z), dl = Math.hypot(b.x - o.x, b.z - o.z);
-          if ((dw < 0.75 && dw < dl) || (win.duelWin > 0.3 && dw < 1.35)) {
+          // (Sempre com a bola ao alcance do pé dele: ganhar o corpo não traz a bola.)
+          if ((dw < 0.75 && dw < dl) || (win.duelWin > 0.3 && dw <= PLAYER.footReach)) {
             this.setOwner(win);
             this.protectT = 0.5;
             this.events.push({ type: 'tackle', team: win.team, id: win.id, kind: 'shoulder', won: true });
@@ -228,7 +260,7 @@ export const defenseMethods = {
     p.x += p.vx * dt; p.z += p.vz * dt;
     if (!p.hit && b.y < 0.8 && Math.hypot(b.x - p.x, b.z - p.z) < PLAYER.slideReach) {
       const o = this.owner;
-      if (!o || o.team !== p.team) {
+      if (!o || (o.team !== p.team && o.role !== 'GK')) { // bola nas mãos do goleiro: o carrinho passa
         p.hit = true;
         if (o) {
           // Carrinho por trás é sempre falta; de frente, às vezes pega o jogador.
@@ -240,7 +272,7 @@ export const defenseMethods = {
         b.vx = p.adx * 9 + (this.rng() - 0.5) * 3; b.vz = p.adz * 9 + (this.rng() - 0.5) * 3; b.vy = 1.5;
         this.lastTouch = p; this.lastHow = 'other'; this.noPickupId = p.id; this.noPickupT = 0.4;
         p.hit = true;
-        this.events.push({ type: 'tackle', team: p.team });
+        this.events.push({ type: 'tackle', team: p.team, id: p.id, kind: 'slide', won: true });
       }
     }
     if (p.actionT <= 0) { p.action = 'recover'; p.actionT = 0.55; }
@@ -263,7 +295,8 @@ export const defenseMethods = {
     const sp = p.diveSpeed * (k < 0.7 ? 1 : (1 - k) / 0.3);
     p.vx = 0; p.vz = p.diveDir * sp;
     p.z += p.vz * dt;
-    if (p.actionT <= 0) { p.action = 'recover'; p.actionT = PLAYER.diveRecover; p.downT = PLAYER.diveRecover; }
+    // Levanta rápido com a bola viva; com ela agarrada, sem pressa.
+    if (p.actionT <= 0) { p.action = 'recover'; p.actionT = p.downT = p.downT0 = PLAYER.diveRecover * (this.owner === p ? 1.5 : 1); p.downDive = true; }
   },
 
   // Nota de defensor para o lance, em segundos (menor = melhor): tempo até onde a
@@ -338,7 +371,7 @@ export const defenseMethods = {
   // defensor se ele for claramente melhor que o atual (histerese de 0,4 s).
   autoSwitchNow() {
     const c = this.controlled;
-    if (!c || this.demo || !this.autoSwitch) return;
+    if (!c || this.demo || this.lock || !this.autoSwitch) return;
     if (c.action === 'tackle' || c.action === 'slide' || this.time - this.manualSwitchAt < 1) return;
     if (this.owner && this.owner.team === 0) return;
     const r = this.switchRanking();

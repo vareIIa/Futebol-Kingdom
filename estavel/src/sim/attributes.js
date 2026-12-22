@@ -72,9 +72,17 @@ export function rollSquad(rng, players, ratings = null) {
 
 // Valor do atributo já contando o cansaço (p.stamina: 1 descansado, 0 exausto).
 // O cansaço pesa nas pernas e, um pouco, na cabeça.
+// Peso dos atributos de quem a IA controla (p.sway, escrito a cada passo por
+// match.js; 1 no jogador do humano, que fica como sempre foi): afasta de 0,5 os
+// de técnica, disputa e goleiro. Sem isso a diferença entre um elenco forte e um
+// fraco quase não aparecia no placar. Velocidade e fôlego ficam de fora.
+const SWAYED = new Set(['strength', 'passing', 'shooting', 'dribbling', 'firstTouch', 'tackling', 'heading', 'composure', 'vision',
+  'reflexes', 'reach', 'handling', 'positioning', 'rushing']);
+export const swayed = (p, key, v) => (p.sway > 1 && SWAYED.has(key) ? Math.max(0.02, Math.min(0.98, 0.5 + (v - 0.5) * p.sway)) : v);
+
 const TIRING = { pace: 0.2, accel: 0.25, strength: 0.12, tackling: 0.1, dribbling: 0.1, composure: 0.12, firstTouch: 0.08, shooting: 0.08 };
 export function attrOf(p, key) {
-  const v = p.attrs && p.attrs[key] != null ? p.attrs[key] : 0.5;
+  const v = swayed(p, key, p.attrs && p.attrs[key] != null ? p.attrs[key] : 0.5);
   const tire = TIRING[key];
   if (!tire || p.stamina == null) return v;
   return v * (1 - tire * (1 - p.stamina));

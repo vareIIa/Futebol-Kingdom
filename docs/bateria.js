@@ -15,7 +15,9 @@ const ms = (t) => Math.round(t * 1000 / 60);
 
 export async function inicia() {
   C = await import('/docs/captura.js?v=' + Date.now());
-  await C.prepara(); C.garante(); await C.primeiroTempo();
+  await C.prepara();
+  if (G().state === 'intro') G().menuInput({ startPressed: true }); // pula a entrada dos times, que só anda com o desenho
+  C.garante(); await C.primeiroTempo();
   const m = G().match;
   if (!m.events.__aud) {
     m.events.push = function (e) { EV.push(e); return Array.prototype.push.call(this, e); };
@@ -247,7 +249,7 @@ export async function bolaParada() {
   for (const [nome, setup, ent, cam] of casos) {
     EV.length = 0; let spot = null, moved = 0, vMax = 0;
     const r = C.tira(nome, {
-      cam, quadros: 8, cada: 15, camOpt: { dist: 7, alt: 2.2 },
+      cam, quadros: 8, cada: 18, camOpt: { dist: 7, alt: 2.2 }, // (o pênalti sai no passo 110)
       antes: () => { C.jogoCorrido(); setup(); spot = [m.ball.x, m.ball.z]; },
       alvo: (mm) => (cam === 'perto' ? (mm.owner || mm.ball) : mm.ball),
       entrada: ent,
@@ -259,8 +261,259 @@ export async function bolaParada() {
   return out;
 }
 
+// 9. Partidas inteiras de IA contra IA, sem desenho (a mesma simulação da
+// demo): gols, finalizações, passes recebidos pelo alvo (cruzamento e
+// profundidade à parte, como em tools/validate.html), bola parada (quem cobrou,
+// quanto a bola andou antes) e acréscimos. Não precisa de inicia().
+// raiz: outra cópia do src para comparar (ex.: '/.base/src'), com o mesmo laço.
+export async function partidas(n = 6, seed0 = 1, raiz = '/src') {
+  const { Match } = await import(raiz + '/sim/match.js');
+  const out = { partidas: 0, passos: 0, gols: 0, finalizacoes: 0, passes: 0, recebidos: 0, nan: 0, erros: [],
+    cobrancas: {}, bolaAndouAntes_max: 0, acrescimo_s: [], cobradorZagueiro: 0, cobrancasComBatedor: 0,
+    golsDeCabeca: 0, cruzamentos: 0, cruzViraramFinalizacao: 0, profundidade: 0, profundidadeRecebidos: 0, profundidadeViraramFinalizacao: 0 };
+  for (let s = seed0; s < seed0 + n; s++) {
+    const m = new Match({ seed: s, demo: true });
+    let target = null, dead = null, cross = null, thr = null;
+    try {
+      for (let i = 0; i < 60 * 520 && m.phase !== 'fulltime'; i++) {
+        const pt0 = m.passTarget;
+        m.step(1 / 60);
+        out.passos++;
+        const b = m.ball;
+        if (!Number.isFinite(b.x + b.y + b.z + b.vx + b.vy + b.vz)) { out.nan++; break; }
+        const risky = m.events.some((e) => e.type === 'cross' || e.type === 'throughball');
+        if (!pt0 && m.passTarget && !risky) { out.passes++; target = m.passTarget; }
+        if (target && m.owner) { if (m.owner === target) out.recebidos++; target = null; }
+        if (cross && (cross.t += 1 / 60) > 3) cross = null;
+        if (thr && (thr.t += 1 / 60) > 4) thr = null;
+        if (thr && m.owner && m.owner.id === thr.to && !thr.got) { thr.got = true; out.profundidadeRecebidos++; }
+        for (const e of m.events) {
+          if (e.type === 'goal') { out.gols++; if (e.how === 'header') out.golsDeCabeca++; }
+          if (e.type === 'shot') {
+            out.finalizacoes++;
+            if (cross && e.team === cross.team && !cross.shot) { cross.shot = true; out.cruzViraramFinalizacao++; }
+            if (thr && thr.got && e.team === thr.team && !thr.shot) { thr.shot = true; out.profundidadeViraramFinalizacao++; }
+          }
+          if (e.type === 'header' && target && e.id === target.id) { out.recebidos++; target = null; }
+          if (e.type === 'cross') { out.cruzamentos++; cross = { team: e.team, t: 0 }; }
+          if (e.type === 'throughball') { out.profundidade++; thr = { team: e.team, to: e.to, t: 0 }; }
+        }
+        // Bola parada: de onde saiu, quem cobra e quanto andou até a cobrança.
+        if (m.deadBall && m.owner && (!dead || dead.kind !== m.deadBall || dead.taker !== m.owner)) {
+          dead = { kind: m.deadBall, taker: m.owner, x: b.x, z: b.z, moved: 0 };
+        }
+        if (dead && m.deadBall === dead.kind && m.owner === dead.taker) dead.moved = Math.max(dead.moved, Math.hypot(b.x - dead.x, b.z - dead.z));
+        else if (dead) {
+          const c = out.cobrancas[dead.kind] ||= { n: 0, lancamentos: 0, andouMax: 0 };
+          c.n++; c.andouMax = Math.max(c.andouMax, +dead.moved.toFixed(2));
+          if (!m.owner && m.lastTouch === dead.taker) c.lancamentos++;
+          if (dead.kind === 'corner' || dead.kind === 'freekick') { out.cobrancasComBatedor++; if (dead.taker.role === 'DF') out.cobradorZagueiro++; }
+          out.bolaAndouAntes_max = Math.max(out.bolaAndouAntes_max, +dead.moved.toFixed(2));
+          dead = null;
+        }
+        m.events.length = 0;
+      }
+    } catch (err) { out.erros.push(String(err && err.stack || err).slice(0, 300)); }
+    if (m.added) out.acrescimo_s.push(m.added.map((a) => +a.toFixed(1)).join('/'));
+    out.partidas++;
+  }
+  out.golsPorPartida = +(out.gols / out.partidas).toFixed(2);
+  out.finalizacoesPorPartida = +(out.finalizacoes / out.partidas).toFixed(1);
+  out.passesRecebidos = +(out.recebidos / Math.max(1, out.passes)).toFixed(3);
+  return out;
+}
+
+// ---- Medidas do passe segurado, mira livre, cruzamento e bola parada (sem tira:
+// só a simulação, pelos passos do jogo em window.__game).
+
+// Roda n passos com a entrada de cada passo; porPasso(m, i) devolve true para parar.
+const roda = (n, entrada, porPasso) => {
+  const g = G();
+  for (let i = 0; i < n; i++) {
+    if (g.state === 'replay') g.endReplay();
+    g.tick(C.inp(entrada(i)));
+    if (porPasso(g.match, i)) break;
+  }
+};
+// Botão: apertado no passo press e segurado por 'passos' passos (0 = toque que
+// começa e termina entre duas leituras).
+const botao = (kind, press, passos, extra = {}) => (i) => {
+  const o = { ...extra };
+  if (i === press) o[kind + 'Pressed'] = true;
+  if (i >= press && i < press + passos) o[kind + 'Held'] = true;
+  return o;
+};
+// Põe o humano (id 9) com a bola em (x, z) virado para +x e os companheiros
+// pedidos nas posições dadas; o resto do campo longe.
+const monta = (x, z, mates = []) => {
+  const m = G().match, p = m.players[9];
+  C.jogoCorrido();
+  const qs = mates.map((pos, k) => [m.players.filter((q) => q.team === 0 && q.role !== 'GK' && q !== p)[k], pos]);
+  C.limpa([p, ...qs.map((a) => a[0])]);
+  for (const [q, [qx, qz]] of qs) { q.resetState(); q.x = qx; q.z = qz; q.facing = Math.PI; q.savePrev(); }
+  C.daBola(p, x, z, 0, 0);
+  return { m, p, qs: qs.map((a) => a[0]) };
+};
+// Segue um passe: atraso botão → saída, velocidade de saída, alvo, chegada.
+const segue = (press) => {
+  const o = { rel: -1, arr: -1, v0: 0, v1: 0, vAntes: 0, alvo: null, quem: null, h: 0 };
+  return [o, (m, i) => {
+    const b = m.ball, v = Math.hypot(b.vx, b.vz);
+    o.h = Math.max(o.h, b.y);
+    if (o.rel < 0 && !m.owner) { o.rel = i; o.v0 = Math.hypot(b.vx, b.vy, b.vz); o.alvo = m.passTarget; }
+    else if (o.rel >= 0 && o.arr < 0 && m.owner) { o.arr = i; o.v1 = o.vAntes; o.quem = m.owner.id; return true; }
+    o.vAntes = v;
+    return false;
+  }];
+};
+
+// 10. Força do passe pelo tempo do botão: um companheiro à frente a d metros;
+// toque e botão segurado. E dois na mesma direção (8 m e 26 m): o toque vai no
+// perto, segurar leva no longe.
+export async function passeForca() {
+  await pronto();
+  const out = { umAlvo: [], doisAlvos: [] };
+  const holds = [[0, 'toque'], [9, '0,15 s'], [21, '0,35 s'], [36, '0,6 s']];
+  for (const d of [8, 15, 25, 35]) {
+    for (const [t, nome] of holds) {
+      const { qs } = monta(-25, 0, [[-25 + d, 0.5]]);
+      const press = 2, [o, pp] = segue(press);
+      roda(260, botao('pass', press, t), pp);
+      out.umAlvo.push({ dist: d, botao: nome, atrasoMs: o.rel >= 0 ? ms(o.rel - press) : '-', vSaida: +o.v0.toFixed(1), vChegada: +o.v1.toFixed(1),
+        chegadaMs: o.arr >= 0 ? ms(o.arr - o.rel) : '-', recebeu: o.quem === qs[0].id });
+    }
+  }
+  for (const [t, nome] of holds) {
+    const { qs } = monta(-25, 0, [[-17, 1.5], [1, -1.5]]);
+    const press = 2, [o, pp] = segue(press);
+    roda(260, botao('pass', press, t), pp);
+    out.doisAlvos.push({ botao: nome, alvo: o.alvo ? (o.alvo === qs[0] ? 'perto (8 m)' : o.alvo === qs[1] ? 'longe (26 m)' : o.alvo.id) : '-', vSaida: +o.v0.toFixed(1), recebeu: o.quem != null && o.alvo && o.quem === o.alvo.id });
+  }
+  return out;
+}
+
+// 11. Mira livre (LT + passe / lançamento, sem ninguém na direção): erro entre o
+// ponto mirado e onde a bola passou (rasteiro: menor distância da bola ao
+// ponto; lançamento: primeiro quique).
+export async function miraLivre() {
+  await pronto();
+  const out = [];
+  for (const kind of ['pass', 'lob']) {
+    for (const [ang, t] of [[0, 0], [0.5, 15], [-0.6, 30], [0.25, 40]]) {
+      const { m } = monta(-25, 0, []);
+      const press = 2, dir = { moveX: Math.cos(ang), moveZ: Math.sin(ang), closeHeld: true };
+      let alvo = null, best = Infinity, quique = null, subiu = false, sai = -1, vyAnt = 0;
+      roda(300, (i) => ({ ...botao(kind, press, t)(i), ...(i <= press + t ? dir : {}) }), (mm, i) => {
+        const b = mm.ball;
+        if (mm.aimPoint) alvo = { ...mm.aimPoint };
+        if (sai < 0 && !mm.owner && i >= press) sai = i;
+        if (sai < 0 || !alvo) return false;
+        // Medida só da mira: ninguém no caminho (nem quem passou, que iria atrás).
+        for (const q of mm.players) if (q.role !== 'GK') { q.x = -50 + (q.id % 4); q.z = -20 + q.id * 2; q.vx = q.vz = 0; q.savePrev(); }
+        const dd = Math.hypot(b.x - alvo.x, b.z - alvo.z);
+        if (kind === 'pass') { best = Math.min(best, dd); return (mm.owner && i > sai + 2) || Math.hypot(b.vx, b.vz) < 0.2; }
+        if (b.y > 1) subiu = true;
+        // Quique: a velocidade vertical vira de sinal perto do chão (ou já rasteira).
+        if (subiu && quique == null && b.y < 0.5 && (b.vy >= 0 || b.y < 0.15) && vyAnt < 0) { quique = dd; return true; }
+        vyAnt = b.vy;
+        return !!mm.owner && i > sai + 2;
+      });
+      out.push({ tipo: kind === 'pass' ? 'rasteiro' : 'lançamento', seguradoMs: ms(t), alvoDist: alvo ? +Math.hypot(alvo.x + 25, alvo.z).toFixed(1) : '-',
+        erro_m: kind === 'pass' ? +best.toFixed(2) : quique != null ? +quique.toFixed(2) : '-' });
+    }
+  }
+  return out;
+}
+
+// 12. Cruzamento sem ninguém por perto e sem erro de execução: onde a bola
+// cruza a altura do alvo (cabeça) na descida, contra o ponto pedido; e a mesma
+// conta com o crossTo antigo (raiz '/.base_jv/src', se existir a cópia).
+export async function cruzamento(raiz = '/src') {
+  const { Match } = await import(raiz + '/sim/match.js');
+  const out = [];
+  const casos = [
+    [[40, -30], [45, 2], 'high'], [[44, -27], [46, -1], 'high'], [[35, -32], [42, 4], 'high'],
+    [[44, 28], [45, -3], 'high'], [[42, -30], [47, -3], 'near'], [[38, 30], [47, 3], 'near'],
+  ];
+  for (const [[ox, oz], [tx, tz], type] of casos) {
+    const m = new Match({ seed: 7, demo: true });
+    m.phase = 'play'; m.phaseT = 0; m.deadBall = null;
+    const p = m.players.find((q) => q.team === 0 && q.role === 'MF');
+    for (const q of m.players) if (q !== p) { q.resetState(); q.x = -40 + (q.id % 6); q.z = -30 + q.id * 2.5; }
+    p.resetState(); p.x = ox; p.z = oz; p.facing = Math.atan2(tz - oz, tx - ox);
+    m.ball.place(ox + Math.cos(p.facing) * 0.35, oz + Math.sin(p.facing) * 0.35); m.setOwner(p);
+    if (m.crossError) m.crossError = () => ({ a: 0, r: 0 });
+    if (m.crossToPoint) m.crossToPoint(p, tx, tz, type);
+    else { const q = m.players.find((r) => r.team === 0 && r.role === 'FW'); q.x = tx; q.z = tz; q.vx = q.vz = 0; m.crossTo(p, q); }
+    const ty = type === 'near' ? 1.15 : 1.7;
+    let sai = false, desce = null, quique = null, vmax = 0, hmax = 0;
+    const fixo = m.crossToPoint ? null : m.players.find((r) => r.team === 0 && r.role === 'FW');
+    for (let i = 0; i < 400; i++) {
+      for (const q of m.players) if (q !== p && q !== fixo) { q.x = -40 + (q.id % 6); q.z = -30 + q.id * 2.5; q.vx = q.vz = 0; }
+      if (fixo) { fixo.x = tx; fixo.z = tz; fixo.vx = fixo.vz = 0; }
+      m.step(1 / 60);
+      const b = m.ball;
+      if (!sai && !m.owner) sai = true;
+      if (!sai) continue;
+      vmax = Math.max(vmax, Math.hypot(b.vx, b.vy, b.vz)); hmax = Math.max(hmax, b.y);
+      if (!desce && b.vy < 0 && b.y <= ty) desce = Math.hypot(b.x - tx, b.z - tz);
+      if (!quique && b.vy < 0 && b.y < 0.2) { quique = { d: Math.hypot(b.x - tx, b.z - tz), curto: Math.hypot(tx - ox, tz - oz) - Math.hypot(b.x - ox, b.z - oz) }; break; }
+    }
+    out.push({ de: [ox, oz], para: [tx, tz], tipo: type, vSaida: +vmax.toFixed(1), alturaMax: +hmax.toFixed(1),
+      erroNaCabeca_m: desce != null ? +desce.toFixed(2) : '-', quiqueDoAlvo_m: quique ? +quique.d.toFixed(1) : '-', quiqueCurto_m: quique ? +quique.curto.toFixed(1) : '-' });
+  }
+  return out;
+}
+
+// 13. Bola parada do humano (sem tira): falta com mira e força, pênalti,
+// escanteio, lateral curto e longo com as mãos. Quanto a bola andou antes da
+// cobrança, quem cobrou, velocidade, o que deu e o alcance do lateral.
+export async function bolaParadaHumano() {
+  await pronto();
+  const g = G(), m = g.match, out = [];
+  const chute = (press, t, extra) => (i) => { const o = { ...extra }; if (i >= press && i < press + t) o.shootHeld = true; if (i === press) o.shootPressed = true; if (i === press + t) o.shootReleased = true; return o; };
+  const casos = [
+    ['falta frontal, mira canto esq., RB, força 0,3 s', () => m.restart(0, 30, 3, 'freekick'), chute(60, 18, { moveZ: -1, moveX: 0.2, finesseHeld: true })],
+    ['falta frontal, mira canto dir., força 0,5 s', () => m.restart(0, 29, -4, 'freekick'), chute(60, 30, { moveZ: 1, moveX: 0.2 })],
+    ['pênalti, canto dir., força 0,35 s', () => m.restart(0, 41.5, 0, 'penalty'), chute(90, 21, { moveX: 0.3, moveZ: 0.8 })],
+    ['escanteio, lançamento (toque)', () => m.restart(0, 52.1, -33.6, 'corner'), botao('lob', 60, 0)],
+    ['escanteio, LB + lançamento (1º pau)', () => m.restart(0, 52.1, -33.6, 'corner'), botao('lob', 60, 0, { chipHeld: true })],
+    ['lateral, passe (toque)', () => m.restart(0, 10, -33.7, 'throwin'), botao('pass', 60, 0, { moveX: 0.3, moveZ: 1 })],
+    ['lateral, lançamento segurado 0,6 s', () => m.restart(0, 10, -33.7, 'throwin'), botao('lob', 60, 36, { moveX: 0.5, moveZ: 1 })],
+    ['lateral, LT + lançamento 0,6 s (alcance)', () => m.restart(0, 10, -33.7, 'throwin'), botao('lob', 60, 36, { moveX: 0.5, moveZ: 1, closeHeld: true })],
+    ['lateral, LT + passe (toque, mínimo)', () => m.restart(0, 10, -33.7, 'throwin'), botao('pass', 60, 0, { moveX: 0.5, moveZ: 1, closeHeld: true })],
+  ];
+  for (const [nome, setup, ent] of casos) {
+    garante(); C.jogoCorrido(); EV.length = 0;
+    setup();
+    const spot = [m.ball.x, m.ball.z], taker = m.owner;
+    let moved = 0, sai = -1, v0 = 0, quique = null, subiu = false, vyAnt = 0;
+    // Os eventos são consumidos a cada passo (placar): anota na entrada.
+    const tipos = new Set(), ev = m.events, push0 = ev.push;
+    ev.push = function (...es) { for (const e of es) tipos.add(e.type); return push0.apply(this, es); };
+    roda(320, ent, (mm, i) => {
+      const b = mm.ball;
+      if (sai < 0 && mm.owner && mm.deadBall) moved = Math.max(moved, Math.hypot(b.x - spot[0], b.z - spot[1]));
+      if (sai < 0 && !mm.owner) { sai = i; v0 = Math.hypot(b.vx, b.vy, b.vz); }
+      if (sai >= 0) {
+        if (b.y > 0.6) subiu = true;
+        if (subiu && quique == null && b.y < 0.5 && (b.vy >= 0 || b.y < 0.15) && vyAnt < 0) quique = Math.hypot(b.x - spot[0], b.z - spot[1]);
+        vyAnt = b.vy;
+      }
+      return sai >= 0 && (i > sai + 150 || g.state !== 'play');
+    });
+    ev.push = push0;
+    out.push({ caso: nome, cobrador: taker ? `${taker.id} ${taker.role}` : '-', bolaAndouAntes_m: +moved.toFixed(2), vSaida: +v0.toFixed(1),
+      primeiroQuique_m: quique != null ? +quique.toFixed(1) : '-',
+      eventos: [...tipos].filter((t) => !['press', 'run', 'switch', 'firstTouch', 'mark'].includes(t)).join(',') });
+  }
+  return out;
+}
+const garante = () => C.garante();
+
 export async function tudo() {
   const r = {};
-  for (const f of [conducao, passe, chute, gestos, dribles, bote, troca, bolaParada]) r[f.name] = await f();
+  for (const f of [conducao, passe, chute, gestos, dribles, bote, troca, bolaParada, passeForca, miraLivre, bolaParadaHumano]) r[f.name] = await f();
+  r.cruzamento = await cruzamento();
   return r;
 }

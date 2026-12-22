@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- As telas da carreira sem a vitrine 3D: leve, para conferir texto, medida e comandos.
+     Sempre com ?teste. No console, T.novo(semente) começa, T.ate('event') anda até uma
+     parada, T.semanas(n) passa semanas, T.cortes() lista texto que não coube e
+     T.passeio(n) usa as telas por n paradas (como quem joga) e resume tempo e cortes. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><title>Carreira: telas</title>
+  <link rel="stylesheet" href="../src/ui/css/tokens.css"><link rel="stylesheet" href="../src/ui/css/componentes.css"><link rel="stylesheet" href="../src/ui/css/telas.css">
+  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
+  <style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body><div id="screen"><div id="fundo"></div></div>
+<script type="module">
+  import { Flow } from '../src/ui/flow.js';
+  import { Palco } from '../src/ui/palco.js';
+  import { registerScreens } from '../src/ui/screens/index.js';
+  import { loadSetup } from '../src/ui/setup.js';
+  const root = document.getElementById('screen'), nada = () => {};
+  const vitrine = { active: false, show: nada, clear: nada, view: nada, setBackdrop: nada, turn: nada, photo: async () => null, warm: nada };
+  const flow = new Flow({ root, palco: new Palco(document.getElementById('fundo'), vitrine) });
+  const app = { setup: loadSetup(), saveSetup: nada, input: { rumble: nada }, stage: { renderer: { domElement: root } }, startMatch: nada, toMenu: nada, inMatch: () => false, showcase: vitrine };
+  registerScreens(flow, app);
+  const run = app.career, { K } = run;
+  const bravo = { first: 'Caio', last: 'Bravo', nick: 'Bravo', number: 9, pos: 'ATA', style: '', foot: 'R', height: 1.8, look: { seed: 5 } };
+  const andar = (s) => { for (let i = 0; i < s * 60; i++) flow.update(1 / 60); };
+  const ABAS = ['treino', 'voce', 'contrato', 'campeonato', 'noticias', 'semana'], PAGINAS = ['evolucao', 'metas', 'marcas', 'equipe', 'bens', 'ficha'];
+  window.T = {
+    flow, app, run, K, andar,
+    novo(seed = 7, player = bravo) { run.open(K.newCareer({ mode: 'player', seed, player }), 1); andar(1); return run.s.type; },
+    tecnico(seed = 7, clubId = 'mare') { run.open(K.newCareer({ mode: 'manager', seed, manager: { first: 'Rui', last: 'Prado', nick: '', look: { seed: 8 } }, clubId }), 2); andar(1); return run.s.type; },
+    ate(tipo, max = 6000) { for (let i = 0; i < max && ![tipo, 'over'].includes(K.now(run.c).type); i++) K.autoStep(run.c); run.step(); andar(1); return `${run.s.type} ${run.s.year}/${run.s.week}`; },
+    semanas(n) { for (let k = 0; k < n; k++) { do K.autoStep(run.c); while (K.now(run.c).type !== 'week' && K.now(run.c).type !== 'over'); } run.step(); andar(1); return `${run.s.type} ${run.s.year}/${run.s.week}`; },
+    // Elementos com texto cortado ou fora da tela.
+    cortes() {
+      const out = [], W = innerWidth, H = innerHeight - document.getElementById('comandos').offsetHeight;
+      for (const el of flow.box.querySelectorAll('*')) {
+        if (el.closest('svg') || !el.textContent.trim() || el.children.length > 0 && ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+        const r = el.getBoundingClientRect(), cs = getComputedStyle(el), name = `${el.tagName.toLowerCase()}.${el.className} "${el.textContent.trim().slice(0, 40)}"`;
+        if (!r.width) continue;
+        if (el.scrollWidth > el.clientWidth + 1 && cs.overflow !== 'visible' && el.clientWidth) out.push(`cortado ${name}`);
+        const sc = el.closest('[data-scroll], .conteudo');
+        if (!sc && (r.right > W + 1 || r.left < -1 || r.bottom > H + 1 || r.top < -1)) out.push(`fora ${name} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+      }
+      return out;
+    },
+    // Itens que as setas (ou o direcional) não alcançam a partir do foco inicial.
+    presos() {
+      const P = flow.panel, todos = new Set([...flow.box.querySelectorAll('[data-nav]')].map((e) => e.dataset.nav)), visto = new Set([flow.focusId()]), fila = [flow.focusId()];
+      while (fila.length) {
+        const id = fila.shift();
+        for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          P.focusId(id);
+          if (id.startsWith('pag:') || x && P.focused && P.focused.dataset.adj) continue;
+          P.move(x, z);
+          const v = flow.focusId();
+          if (v && !visto.has(v)) { visto.add(v); fila.push(v); }
+        }
+      }
+      return [...todos].filter((id) => !visto.has(id));
+    },
+    // Um toque de quem joga na tela atual: devolve o nome da tela.
+    toque() {
+      const foco = (id) => { if (flow.box.querySelector(`[data-nav="${id}"]`)) flow.panel.focusId(id); };
+      if (flow.modals.length) { flow.press('ok'); return; }
+      if (flow.cur === 'car-peneira') foco('simular'); else if (flow.cur === 'car-jogo') foco('simular'); else if (flow.cur === 'car-negocio') foco(flow.box.querySelector('[data-nav="next"]') ? 'next' : 'sign');
+      else if (flow.cur === 'car-semana') foco('go'); else if (flow.cur === 'car-evento') { const r = [...flow.box.querySelectorAll('.resposta')]; if (r.length) foco(r[Math.floor(Math.random() * r.length)].dataset.nav); }
+      flow.press('ok');
+    },
+    passeio(n = 100, { abas = true } = {}) {
+      const R = {}, toques = [];
+      const ver = (nome, t0) => { const ms = performance.now() - t0, r = (R[nome] ||= { vezes: 0, ms: 0, cortes: new Set() }); r.vezes++; r.ms = Math.max(r.ms, Math.round(ms)); andar(4); for (const c of T.cortes()) r.cortes.add(c); };
+      let k = 0;
+      for (let i = 0; i < n && flow.cur !== 'main' && run.s.type !== 'over'; i++) {
+        if (flow.cur === 'car-semana') {
+          toques.push(k); k = 0;
+          if (abas && i % 3 === 0) for (const a of ABAS) { let t = performance.now(); flow.setTab(a); ver(`semana/${a}`, t); if (a === 'voce') for (const g of PAGINAS) { t = performance.now(); flow.panel.focusId(`pag:${g}`); flow.panel.onFocus(flow.panel.focused, true); ver(`voce/${g}`, t); } }
+        }
+        const t = performance.now(); T.toque(); k++; ver(flow.modals.length ? 'dialogo' : flow.cur, t);
+      }
+      return { parou: `${flow.cur} ${run.s && run.s.year}/${run.s && run.s.week}`, toques: toques.slice(1), telas: Object.fromEntries(Object.entries(R).map(([k2, r]) => [k2, [r.vezes, r.ms, [...r.cortes].slice(0, 6)]])) };
+    },
+  };
+</script>
+</body>
+</html>

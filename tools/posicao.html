@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Posicionamento — carregando</title>
+  <style>body { margin: 16px; background: #1b1f27; color: #dfe6f0; font: 13px ui-monospace, Consolas, monospace; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: mede o posicionamento sem a bola (IA de
+    ai.js e tactics.js) em partidas só de simulação. Não roda nada sozinha:
+    deixa window.pos à mão para chamar no console, uma medição por vez.
+
+      pos.medir({ seeds: [2100], n: 2, dur: 240, humano: false })
+        Partidas IA x IA (humano: false) ou com o jogador automático no time 0
+        (humano: true; as medidas de ataque e defesa contam só o time da IA).
+        Amostra a cada 10 passos de jogo corrido, sem bola parada:
+          blocoProf     — profundidade do bloco de quem defende (m, do mais recuado ao
+                          mais adiantado, sem quem pressiona); menor = mais compacto
+          entreLinhas   — distância média zaga → meio de quem defende (m)
+          largura       — largura do time com a bola (m, z máximo − mínimo)
+          opcoes        — companheiros com linha de passe real para o portador
+                          (6 a 35 m, em condição de jogo, linha livre > 1,8 m,
+                          ninguém a menos de 2,5 m dele); opcoes2: fração com 2 ou mais
+          apoioCurto / profundas — dessas opções, quantas a até 12 m / mais de 10 m à frente
+          sombra        — companheiros a até 30 m com um adversário na linha do passe (< 1,2 m)
+          amontoados    — pares de companheiros (sem o portador) a menos de 5 m um do outro
+          parados       — fração dos sem bola do time com a bola parados (< 0,4 m/s)
+          noOmbro       — atacantes a até 4 m da linha de impedimento, em condição de jogo
+          corridas      — eventos 'run' por partida; impedimentos por partida
+          marcados      — fração dos atacantes perto do gol (22 m) com marcador a 2,5 m
+          tremor        — inversões de rumo pedidas (tvx/tvz) por jogador sem bola e minuto
+          viradasJuntas — passos em que mais de 5 do mesmo time viram > 60° ao mesmo tempo, por minuto
+          gols, passes recebidos, ms por passo
+      pos.cue(tipo, opts) — testa o comando LB (tipo 'run') ou RB ('short').
+  -->
+  <pre id="out">carregando…</pre>
+  <script type="module">
+    import { Match, IDLE_INPUT, attackDir } from '../src/sim/match.js';
+    import { PITCH } from '../src/config.js';
+    import { distPointSeg } from '../src/sim/util.js';
+    const HL = PITCH.halfLength;
+
+    // Jogador automático no time 0 (o mesmo de validate.html ?only=ia, sem os botões novos).
+    const makeBot = (seed) => {
+      let r0 = seed * 2654435761 >>> 0;
+      const rnd = () => { r0 = (Math.imul(r0, 1103515245) + 12345) >>> 0; return (r0 >>> 8) / 16777216; };
+      let charge = 0, hold = 0, tackleCd = 0, aimZ = 0;
+      return (m) => {
+        const c = m.controlled, b = m.ball, inp = { ...IDLE_INPUT };
+        if (tackleCd > 0) tackleCd--;
+        if (!c || m.phase !== 'play') return inp;
+        const dir = attackDir(0), gx = dir * HL;
+        if (m.owner === c) {
+          hold++;
+          let dx = gx - c.x, dz = -c.z * 0.5; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
+          let near = null, nd = 9;
+          for (const q of m.players) if (q.team === 1 && !q.sentOff && q.role !== 'GK') { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < nd && (q.x - c.x) * dx + (q.z - c.z) * dz > 0) { nd = d; near = q; } }
+          const dGoal = Math.hypot(gx - c.x, c.z);
+          inp.moveX = dx; inp.moveZ = dz; inp.sprint = nd > 4;
+          if (charge > 0) { charge--; inp.shootHeld = charge > 0; inp.shootReleased = charge === 0; inp.moveZ = aimZ; inp.moveX = dir * 0.6; }
+          else if (dGoal < 21 && Math.abs(c.z) < 15 && c.kick == null) { charge = 12 + Math.floor(rnd() * 10); aimZ = (c.z > 0 ? -0.8 : 0.8); inp.shootPressed = true; inp.shootHeld = true; }
+          else if ((near && nd < 2.2 && rnd() < 0.04) || hold > 60 * (2.5 + rnd() * 2)) {
+            let best = null, bs = -Infinity;
+            for (const q of m.players) {
+              if (q.team !== 0 || q === c || q.role === 'GK' || q.sentOff) continue;
+              const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 6 || d > 30) continue;
+              let open = 9; for (const o of m.players) if (o.team === 1) open = Math.min(open, Math.hypot(o.x - q.x, o.z - q.z));
+              const s = (q.x - c.x) * dir * 0.15 + open - d * 0.05; if (s > bs) { bs = s; best = q; }
+            }
+            if (best) { const ux = best.x - c.x, uz = best.z - c.z, l = Math.hypot(ux, uz); inp.moveX = ux / l; inp.moveZ = uz / l; inp.passPressed = true; hold = 0; }
+          }
+        } else {
+          hold = 0; charge = 0;
+          const foe = m.owner && m.owner.team === 1 && m.owner.role !== 'GK' ? m.owner : null;
+          if (foe || (!m.owner && !(m.passTarget && m.passTarget.team === 0))) {
+            const t = foe ? { x: foe.x + foe.vx * 0.25, z: foe.z + foe.vz * 0.25 } : m.intercept(c);
+            const dx = t.x - c.x, dz = t.z - c.z, l = Math.hypot(dx, dz);
+            if (l > 0.3) { inp.moveX = dx / l; inp.moveZ = dz / l; inp.sprint = l > 2; }
+            if (foe && Math.hypot(b.x - c.x, b.z - c.z) < 1.3 && tackleCd <= 0) { inp.passPressed = true; tackleCd = 40; }
+          }
+        }
+        return inp;
+      };
+    };
+
+    const outfield = (m, T) => m.players.filter((p) => p.team === T && p.role !== 'GK' && !p.sentOff);
+
+    // humano: true mede os dois times à parte (time 0 = companheiros do jogador automático).
+    function medir(o = {}) {
+      if (!o.humano) return medirTime(o, -1);
+      const h = medirTime(o, 0), ia = medirTime(o, 1);
+      return { humano: true, companheirosDoHumano: h, ia };
+    }
+    function medirTime({ seeds = [2100], n = 2, dur = 240, humano = false, level = 'normal' } = {}, only = -1) {
+      const A = { amostras: 0, dAmostras: 0, blocoProf: 0, entreLinhas: 0, nEntre: 0, largura: 0, opcoes: 0, opcoes2: 0, apoioCurto: 0, profundas: 0,
+        sombra: 0, amontoados: 0, parados: 0, nParados: 0, noOmbro: 0, marcN: 0, marc: 0, tremor: 0, viradas: 0, minutos: 0,
+        corridas: 0, impedimentos: 0, gols: 0, passes: 0, recebidos: 0, ms: 0, passos: 0, partidas: 0 };
+      const mine = (T) => only < 0 || T === only;
+      for (const s0 of seeds) for (let s = s0; s < s0 + n; s++) {
+        const m = humano ? new Match({ seed: s, difficulty: level, duration: dur }) : new Match({ seed: s, demo: true, duration: dur });
+        const bot = humano ? makeBot(s) : null;
+        const prevT = new Float64Array(22 * 2), prevH = new Float64Array(22);
+        let target = null;
+        for (let i = 0; i < 60 * (dur + 120) && m.phase !== 'fulltime'; i++) {
+          const inp = bot ? bot(m) : undefined, pt0 = m.passTarget;
+          const t0 = performance.now();
+          m.step(1 / 60, inp);
+          A.ms += performance.now() - t0; A.passos++;
+          const evs = m.events; m.events = [];
+          const isCross = evs.some((e) => e.type === 'cross' || e.type === 'throughball');
+          if (!pt0 && m.passTarget && !isCross && mine(m.passTarget.team)) { A.passes++; target = m.passTarget; }
+          if (target && m.owner) { if (m.owner === target) A.recebidos++; target = null; }
+          for (const e of evs) {
+            if (e.type === 'goal' && mine(e.team)) A.gols++;
+            if (e.type === 'run' && mine(e.team)) A.corridas++;
+            // Impedimento: o evento traz o time que cobra a falta (o outro estava impedido).
+            if (e.type === 'out' && e.kind === 'offside' && mine(1 - e.team)) A.impedimentos++;
+          }
+          if (m.phase !== 'play') continue;
+          // Tremor e viradas juntas: a cada 6 passos, rumo pedido de quem está sem a bola.
+          if (i % 6 === 0) {
+            const turned = [0, 0];
+            for (const p of m.players) {
+              if (p.role === 'GK' || p === m.owner || p === m.controlled || p.busy || p.sentOff || !mine(p.team)) continue;
+              const k = p.id * 2, tx = p.tvx, tz = p.tvz, l = Math.hypot(tx, tz), pl = Math.hypot(prevT[k], prevT[k + 1]);
+              if (l > 1 && pl > 1 && (tx * prevT[k] + tz * prevT[k + 1]) / (l * pl) < -0.3) A.tremor++;
+              const h = p.facing, dh = Math.abs(Math.atan2(Math.sin(h - prevH[p.id]), Math.cos(h - prevH[p.id])));
+              if (dh > 1.05 && p.speed > 1) turned[p.team]++;
+              prevT[k] = tx; prevT[k + 1] = tz; prevH[p.id] = h;
+            }
+            for (const t of [0, 1]) if (turned[t] > 5) A.viradas++;
+          }
+          if (i % 10 || m.deadBall || !m.owner || m.owner.role === 'GK') continue;
+          const o = m.owner, Ta = o.team, Td = 1 - Ta, dir = attackDir(Ta);
+          if (mine(Td)) {
+            A.dAmostras++;
+            // Quem defende (sem quem pressiona nem o humano).
+            const ch = m.chasers[Td];
+            const D = outfield(m, Td).filter((p) => p !== ch && p !== m.controlled);
+            const dx = D.map((p) => -p.x * dir);
+            A.blocoProf += Math.max(...dx) - Math.min(...dx);
+            const df = D.filter((p) => p.role === 'DF'), mf = D.filter((p) => p.role === 'MF');
+            if (df.length && mf.length) {
+              const av = (a) => a.reduce((s, p) => s - p.x * dir, 0) / a.length;
+              A.entreLinhas += av(mf) - av(df); A.nEntre++;
+            }
+          }
+          const At = outfield(m, Ta);
+          if (mine(Ta)) {
+            A.amostras++;
+            const zs = At.map((p) => p.z);
+            A.largura += Math.max(...zs) - Math.min(...zs);
+            const line = m.offLine[Ta];
+            let op = 0, sh = 0, near = 0, deep = 0;
+            for (const q of At) {
+              if (q === o) continue;
+              const d = Math.hypot(q.x - o.x, q.z - o.z);
+              if (q.x * dir <= line && q.x * dir > line - 4 && q.x * dir > 0) A.noOmbro++;
+              if (d > 30) continue;
+              let lane = Infinity, mk = Infinity;
+              for (const e of m.players) {
+                if (e.team === Ta || e.sentOff) continue;
+                lane = Math.min(lane, distPointSeg(e.x, e.z, o.x, o.z, q.x, q.z));
+                mk = Math.min(mk, Math.hypot(e.x - q.x, e.z - q.z));
+              }
+              if (lane < 1.2) sh++;
+              if (d >= 6 && d <= 35 && q.x * dir <= line + 0.3 && lane > 1.8 && mk > 2.5) {
+                op++;
+                if (d <= 12) near++;
+                if ((q.x - o.x) * dir > 10) deep++;
+              }
+            }
+            A.opcoes += op; if (op >= 2) A.opcoes2++; A.apoioCurto += near; A.profundas += deep; A.sombra += sh;
+            const off = At.filter((q) => q !== o);
+            for (let a = 0; a < off.length; a++) for (let b = a + 1; b < off.length; b++) if (Math.hypot(off[a].x - off[b].x, off[a].z - off[b].z) < 5) A.amontoados++;
+            for (const q of off) { A.nParados++; if (q.speed < 0.4) A.parados++; }
+          }
+          // Marcação no último terço (time que defende é a IA).
+          if (mine(Td) && o.x * dir > HL - 35) {
+            for (const a of At) {
+              if (a === o || Math.hypot(a.x - dir * HL, a.z) > 22) continue;
+              let nd = Infinity;
+              for (const d of m.players) if (d.team === Td && d.role !== 'GK') nd = Math.min(nd, Math.hypot(d.x - a.x, d.z - a.z));
+              A.marcN++; if (nd < 2.5) A.marc++;
+            }
+          }
+        }
+        A.minutos += m.time / 60; A.partidas++;
+      }
+      const N = A.amostras || 1, ND = A.dAmostras || 1, r = (x, k = 2) => +x.toFixed(k);
+      const jogadores = only >= 0 ? 10 : 20;
+      return {
+        partidas: A.partidas, time: only, amostras: A.amostras,
+        blocoProf: r(A.blocoProf / ND, 1), entreLinhas: r(A.entreLinhas / Math.max(1, A.nEntre), 1), largura: r(A.largura / N, 1),
+        opcoes: r(A.opcoes / N), opcoes2: r(A.opcoes2 / N), apoioCurto: r(A.apoioCurto / N), profundas: r(A.profundas / N),
+        sombra: r(A.sombra / N), amontoados: r(A.amontoados / N), parados: r(A.parados / Math.max(1, A.nParados)), noOmbro: r(A.noOmbro / N),
+        corridasPorPartida: r(A.corridas / A.partidas, 1), impedimentosPorPartida: r(A.impedimentos / A.partidas, 1),
+        marcados: r(A.marc / Math.max(1, A.marcN)),
+        tremor: r(A.tremor / (A.minutos * jogadores), 2), viradasJuntas: r(A.viradas / A.minutos, 2),
+        golsPorPartida: r(A.gols / A.partidas), passesRecebidos: r(A.recebidos / Math.max(1, A.passes), 3),
+        msPorPasso: r(A.ms / A.passos, 3),
+      };
+    }
+
+    // Comando de companheiro (LB 'run' / RB 'short'): monta um lance do time 0
+    // com o humano na bola no meio-campo e aperta o botão (campo cueRun/cueShort
+    // da entrada, como o input.js entrega no toque). Mede quem foi escolhido, se
+    // o alvo mudou, se ficou impedido e se voltou à função.
+    function cue(kind = 'run', { seed = 77, aim = null, secs = 5, x = 12 } = {}) {
+      const m = new Match({ seed, duration: 360 });
+      for (let i = 0; i < 60 * 3; i++) m.step(1 / 60);
+      m.phase = 'play';
+      const c = m.players[6];
+      // Quem tem a bola vai para (x, 0), parado; os outros têm 1 s para se ajeitar.
+      c.resetState(); c.x = x; c.z = 0; c.facing = 0; c.savePrev();
+      m.ball.place(c.x + 0.45, c.z); m.setOwner(c); m.controlled = c; m.autoSwitchPending = false;
+      for (let i = 0; i < 60; i++) { m.step(1 / 60, IDLE_INPUT); m.events.length = 0; }
+      if (m.owner !== c) return { erro: 'perdeu a bola na montagem' };
+      const before = m.players.filter((p) => p.team === 0).map((p) => ({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1) }));
+      const inp = { ...IDLE_INPUT, ...(aim ? { moveX: aim[0], moveZ: aim[1] } : {}), [kind === 'run' ? 'cueRun' : 'cueShort']: true };
+      m.step(1 / 60, inp);
+      const who = m.players.find((p) => p.team === 0 && (kind === 'run' ? p.runCue : p.callShort));
+      if (!who) return { escolhido: null };
+      const dir = attackDir(0), log = [];
+      let offs = 0, maxT = 0, back = -1;
+      for (let i = 0; i < 60 * secs; i++) {
+        // Segura a bola parada (o humano não faz nada) para ver só o companheiro.
+        m.step(1 / 60, aim ? { ...IDLE_INPUT, moveX: 0, moveZ: 0 } : IDLE_INPUT);
+        m.events.length = 0;
+        const on = kind === 'run' ? who.runCue : who.callShort;
+        if (on) { maxT = i / 60; if (who.x * dir > m.offLine[0] + 0.05) offs++; }
+        else if (back < 0) back = i / 60;
+        if (i % 30 === 0) log.push(`${(i / 60).toFixed(1)}s x${who.x.toFixed(1)} z${who.z.toFixed(1)} ${on ? 'cmd' : 'funcao'} linha ${(m.offLine[0] * dir).toFixed(1)} dBola ${Math.hypot(who.x - c.x, who.z - c.z).toFixed(1)}`);
+        if (m.owner !== c) break;
+      }
+      return { escolhido: who.id, slot: who.slot, role: who.role, antes: before.find((b) => b.id === who.id), passosImpedido: offs, durouCmd_s: maxT, voltouAFuncao_s: back, log };
+    }
+
+    window.pos = { medir, cue, Match, IDLE_INPUT,
+      bg(name, ...a) { pos.out = null; setTimeout(() => { const t0 = performance.now(); pos.out = pos[name](...a); pos.out.msTotal = Math.round(performance.now() - t0); }, 10); return 'rodando'; } };
+    document.getElementById('out').textContent = 'pos pronto';
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

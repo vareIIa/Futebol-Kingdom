@@ -1,7 +1,9 @@
-// Esqueleto do boneco: medidas, malhas, uniforme e a cinemática das pernas.
-// Tudo aqui é geometria pura (não sabe de gestos nem da simulação).
+// Esqueleto do boneco: medidas, juntas, uniforme e a cinemática das pernas.
+// Tudo aqui é geometria pura (não sabe de gestos nem da simulação). O corpo
+// visível (malha com pele presa às juntas) fica em body/.
 import * as THREE from 'three';
 import { clamp } from '../../sim/util.js';
+import { buildBody, setBodyKit, updateBody } from './body/index.js';
 
 export const HIP = 0.93, THIGH = 0.44, SHIN = 0.44, FOOT = 0.05;
 export const LEG = THIGH + SHIN, LMAX = LEG - 0.006; // perna quase esticada, nunca travada
@@ -9,6 +11,9 @@ export const TOE = 0.2;                              // tornozelo até a ponta d
 export const TAU = Math.PI * 2;
 export const FS = 1.85;                              // fase (de cada perna) em que o pé pisa
 
+// Chute ou passe em curso. (Segurando o botão do passe correndo, ainda não: a
+// condução segue por baixo, com o corpo armando; kick.js, holdOverlay.)
+export const chutando = (v) => v.p.kickT > 0 && !(v.kk && v.kk.holding);
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const mod1 = (v) => v - Math.floor(v);
@@ -19,9 +24,10 @@ export const mod1 = (v) => v - Math.floor(v);
 // an: inclinação do pé no mundo (positivo = ponta para cima); am: quanto o pé
 // segue a canela em vez do chão (no ar, relaxado). shift: quadril para o lado (m).
 // sway: coluna dobrando para o lado. abA: um braço mais aberto que o outro
-// (positivo = o esquerdo; abd é a abertura comum aos dois).
+// (positivo = o esquerdo; abd é a abertura comum aos dois). twL/twR: braço girando
+// no próprio eixo (positivo = com o cotovelo dobrado, a mão vai para dentro do corpo).
 export const POSE_KEYS = ['thL', 'knL', 'thR', 'knR', 'hxL', 'hxR', 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR',
-  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS'];
+  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS', 'twL', 'twR'];
 
 // Rascunhos compartilhados (evitam criar objetos a cada quadro).
 export const IKO = { th: 0, kn: 0, hx: 0 }, FKO = { f: 0, s: 0 }, ANK = { f: 0, s: 0, y: 0 };
@@ -29,11 +35,18 @@ export const IKO = { th: 0, kn: 0, hx: 0 }, FKO = { f: 0, s: 0 }, ANK = { f: 0, 
 // Cinemática inversa da perna: tornozelo em (fwd à frente, out para fora, y do
 // chão) em relação à articulação do quadril, que está a hipH do chão. tilt e
 // roll são a inclinação do corpo (a perna herda), descontadas aqui.
-export function legIK(o, fwd, out, y, hipH, tilt, roll, right) {
+const IK_SOFT = LMAX - 0.015;
+export function legIK(o, fwd, out, y, hipH, tilt, roll, right, soft = false) {
   const down = Math.max(0.12, hipH - y);
   const hx = Math.atan2(out, down);
   const dv = Math.hypot(down, out);
-  const dist = clamp(Math.hypot(fwd, dv), 0.3, LMAX);
+  // soft (passada da locomoção): perto do alcance máximo a perna estica aos
+  // poucos (curva macia) em vez de bater no limite: com o alvo um pouco além
+  // dele (fim do apoio no pique) o joelho ficava parado esticado e estalava ao
+  // voltar a dobrar. Até ~0,5 cm curto. (Os dribles e toques usam o alvo exato.)
+  let dist = Math.max(0.3, Math.hypot(fwd, dv));
+  if (!soft) dist = Math.min(dist, LMAX);
+  else if (dist > IK_SOFT) dist = IK_SOFT + (LMAX - IK_SOFT) * (1 - Math.exp(-(dist - IK_SOFT) / (LMAX - IK_SOFT)));
   const bend = Math.PI - Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - dist * dist) / (2 * THIGH * SHIN), -1, 1));
   const lift = Math.acos(clamp((THIGH * THIGH + dist * dist - SHIN * SHIN) / (2 * THIGH * dist), -1, 1));
   o.th = Math.atan2(fwd, dv) + lift - tilt;
@@ -75,12 +88,12 @@ export class LegKin {
     this.cr = Math.cos(rr); this.sr = Math.sin(rr); this.cb = Math.cos(yb); this.sb = Math.sin(yb);
     return this;
   }
-  plantIK(i, f, s, y, hipY) {
+  plantIK(i, f, s, y, hipY, soft = false) {
     const c = this.c, sg = i === 1 ? 1 : -1, cr = this.cr, sr = this.sr, cb = this.cb, sb = this.sb;
     const x0 = f - c.fwdS, y0 = y - hipY, z0 = s - c.shift;
     const y1 = y0 * cr + z0 * sr, z1 = -y0 * sr + z0 * cr;     // desfaz a deitada de lado
     const x2 = x0 * cb - z1 * sb, z2 = x0 * sb + z1 * cb;      // desfaz o giro do quadril
-    legIK(IKO, x2, sg * (z2 - sg * 0.1), 0, -y1, this.tl, 0, i === 1);
+    legIK(IKO, x2, sg * (z2 - sg * 0.1), 0, -y1, this.tl, 0, i === 1, soft);
   }
   ankleAt(i, o) {
     const c = this.c, th = this.th, kn = this.kn, hx = this.hx, tl = this.tl;
@@ -103,114 +116,58 @@ export class LegKin {
   }
 }
 
-const GEO = {
-  torso: new THREE.CapsuleGeometry(0.2, 0.3, 4, 12),
-  pelvis: new THREE.CylinderGeometry(0.19, 0.18, 0.22, 12),
-  head: new THREE.SphereGeometry(0.115, 14, 12),
-  hair: new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-  neck: new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8),
-  thigh: new THREE.CapsuleGeometry(0.085, 0.3, 4, 8),
-  shin: new THREE.CapsuleGeometry(0.062, 0.3, 4, 8),
-  boot: new THREE.BoxGeometry(0.26, 0.09, 0.11),
-  upperArm: new THREE.CapsuleGeometry(0.055, 0.2, 4, 8),
-  foreArm: new THREE.CapsuleGeometry(0.045, 0.2, 4, 8),
-  ring: new THREE.RingGeometry(0.55, 0.72, 32),
-};
-const SKINS = [0xf1c7a3, 0xd9a47a, 0xb07a52, 0x7a4f33];
-const HAIRS = [0x1c1612, 0x3b2a1a, 0x6b4a2a, 0x111111];
-const mats = new Map();
-const mat = (color) => {
-  if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color }));
-  return mats.get(color);
-};
+const RING_GEO = new THREE.RingGeometry(0.55, 0.72, 32);
+const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, depthWrite: false });
 
-// Monta o esqueleto em v (root, body, spine, head, braços e pernas).
-// As malhas do uniforme levam userData.kit ('shirt' | 'shorts' | 'socks') para
-// a troca de cores (setKit) e para quem mais quiser reconhecê-las na cena.
-export function buildRig(v, kit, isGK, id) {
-  const shirt = mat(isGK ? kit.gk : kit.shirt);
-  const shorts = mat(kit.shorts);
-  const socks = mat(kit.socks ?? (isGK ? kit.gk : kit.shirt));
-  const skin = mat(SKINS[(id * 7) % SKINS.length]);
-  const hair = mat(HAIRS[(id * 5) % HAIRS.length]);
-  const boot = mat(0x15171c);
-
+// Monta o esqueleto em v (root, body, spine, head, braços e pernas) e veste o
+// corpo (body/: malha contínua presa a essas juntas, uniforme pintado, tecido).
+// As juntas são as mesmas de sempre; a malha do corpo leva userData.kit = 'corpo'.
+// player (opcional): atributos (altura, força), número e nome para o corpo e o uniforme.
+export function buildRig(v, kit, isGK, id, player = null) {
   const group = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  const mesh = (geo, m, parent, x, y, z, part) => {
-    const o = new THREE.Mesh(geo, m);
-    o.position.set(x, y, z);
-    o.castShadow = true;
-    if (part) o.userData.kit = part;
-    parent.add(o);
-    return o;
-  };
 
   v.root = new THREE.Group();
   v.body = group(v.root, 0, HIP, 0); // origem no quadril
-  mesh(GEO.pelvis, shorts, v.body, 0, 0.02, 0, 'shorts').scale.set(0.82, 1, 1);
-
   v.spine = group(v.body, 0, 0.1, 0);
-  mesh(GEO.torso, shirt, v.spine, 0, 0.27, 0, 'shirt').scale.set(0.72, 1, 1.12);
-  mesh(GEO.neck, skin, v.spine, 0, 0.58, 0);
   v.head = group(v.spine, 0, 0.72, 0);
-  mesh(GEO.head, skin, v.head, 0, 0, 0);
-  mesh(GEO.hair, hair, v.head, -0.012, 0.012, 0);
 
   const arm = (side) => {
     const shoulder = group(v.spine, 0, 0.46, side * 0.27);
-    mesh(GEO.upperArm, shirt, shoulder, 0, -0.14, 0, 'shirt');
     const elbow = group(shoulder, 0, -0.28, 0);
-    mesh(GEO.foreArm, skin, elbow, 0, -0.13, 0);
+    shoulder.rotation.order = 'XZY'; // giro do braço (tw) em torno do próprio eixo, antes do balanço
+    elbow.rotation.order = 'ZYX';    // y: antebraço virando a palma (reach.js)
     return { shoulder, elbow, side };
   };
   const leg = (side) => {
     const hip = group(v.body, 0, 0, side * 0.1);
     hip.rotation.order = 'XZY'; // giro da perna (hy) em torno do próprio eixo, antes do balanço
-    mesh(GEO.thigh, skin, hip, 0, -THIGH / 2, 0);
-    mesh(GEO.thigh, shorts, hip, 0, -0.1, 0, 'shorts').scale.set(1.12, 0.55, 1.12); // barra do calção
     const knee = group(hip, 0, -THIGH, 0);
-    mesh(GEO.shin, socks, knee, 0, -SHIN / 2, 0, 'socks'); // meião
     const ankle = group(knee, 0, -SHIN, 0);
-    mesh(GEO.boot, boot, ankle, 0.07, 0, 0);
     return { hip, knee, ankle };
   };
   v.armL = arm(-1); v.armR = arm(1);
   v.legL = leg(-1); v.legR = leg(1);
 
-  v.ring = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, depthWrite: false }));
+  buildBody(v, kit, isGK, id, player, { THIGH, SHIN });
+
+  v.ring = new THREE.Mesh(RING_GEO, RING_MAT);
   v.ring.rotation.x = -Math.PI / 2;
   v.ring.position.y = 0.03;
   v.ring.visible = false;
   v.root.add(v.ring);
 }
 
-// Troca as cores do uniforme de um boneco já criado. O material em uso pode ter
-// sido trocado por outro módulo (iluminação): em vez de supor o tipo, clona o
-// material atual com a cor nova (uma cópia por material de origem e cor, para os
-// jogadores do mesmo time continuarem dividindo materiais).
-const kitMats = new Map();
+// Troca o uniforme de um boneco já criado (kit = { shirt, shorts, socks, gk } e
+// os campos opcionais de src/data/teams.js: padrão, acabamento, escudo...).
+// A textura do jogador é repintada; trocar de goleiro para linha troca a malha
+// (manga longa e luvas).
 export function setKit(v, kit, isGK) {
   if (!kit) return;
-  const col = {
-    shirt: isGK ? (kit.gk ?? kit.shirt) : kit.shirt,
-    shorts: kit.shorts,
-    socks: isGK ? (kit.gk ?? kit.socks ?? kit.shirt) : (kit.socks ?? kit.shirt),
-  };
-  v.root.traverse((o) => {
-    const part = o.userData && o.userData.kit;
-    if (!part || col[part] === undefined || !o.material) return;
-    const src = o.userData.kitSrc || o.material;
-    o.userData.kitSrc = src;
-    const key = src.uuid + ':' + col[part];
-    let m = kitMats.get(key);
-    if (!m) {
-      m = src.clone();
-      if (m.color) m.color.setHex(col[part]);
-      kitMats.set(key, m);
-    }
-    o.material = m;
-  });
+  setBodyKit(v, kit, !!isGK);
 }
+
+// Depois da pose: ossos auxiliares das dobras, tecido e nível de detalhe (body/index.js).
+export { updateBody };
 
 // Escreve a pose final nas articulações. o: desvios da camada de inércia
 // (só da coluna para cima, para não mexer nos pés).
@@ -225,16 +182,17 @@ export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
     const an = i ? c.anR : c.anL, am = i ? c.amR : c.amL;
     const shin = tiltC + th[i] + kn[i];
     let pitch = an + (shin - 0.3 - an) * clamp(am, 0, 1);
-    if (!kicking) pitch += (0.05 - pitch) * rw[i]; // no toque o pé chega reto na bola
-    legs[i].ankle.rotation.z = clamp(pitch - shin, -1.2, 0.5);
+    if (!kicking) pitch += ((v.touchPit ? v.touchPit[i] : 0.05) - pitch) * rw[i]; // no toque o pé chega na inclinação dele (contact.js)
+    // (Joelho no chão, locomotion.js v.kneel: a canela deita e o pé apoia na ponta; ali o limite abre.)
+    legs[i].ankle.rotation.z = clamp(pitch - shin, -1.2, 0.5 + 0.5 * (v.kneel ? v.kneel[i] : 0));
     legs[i].ankle.rotation.x = 0; // o nivelamento lateral (groundBoots) é refeito a cada quadro
   }
   // Braços: a mola joga os dois juntos para a frente/trás e para o lado; na
   // compressão (pisada forte, aterrissagem) eles abrem um pouco, como contrapeso.
   const abdC = -0.5 * o.comp;
   const abA = c.abA || 0;
-  v.armL.shoulder.rotation.set(c.abd + abA + abdC - o.armS, 0, c.shL + o.armF); v.armL.elbow.rotation.z = Math.max(0, c.elL - 0.25 * o.armF);
-  v.armR.shoulder.rotation.set(-(c.abd - abA) - abdC - o.armS, 0, c.shR + o.armF); v.armR.elbow.rotation.z = Math.max(0, c.elR - 0.25 * o.armF);
+  v.armL.shoulder.rotation.set(c.abd + abA + abdC - o.armS, -(c.twL || 0), c.shL + o.armF); v.armL.elbow.rotation.z = Math.max(0, c.elL - 0.25 * o.armF);
+  v.armR.shoulder.rotation.set(-(c.abd - abA) - abdC - o.armS, c.twR || 0, c.shR + o.armF); v.armR.elbow.rotation.z = Math.max(0, c.elR - 0.25 * o.armF);
   v.spine.rotation.set(c.sway + o.roll, c.twist + o.twist, c.lean * 0.6 + o.lean);
   v.body.rotation.set(c.roll, -c.twist * 0.5 + c.yawP, c.lean * 0.4);
   v.body.position.z = c.shift; v.body.position.x = c.fwdS;
