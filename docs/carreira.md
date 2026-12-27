@@ -23,7 +23,7 @@ Em `tools/carreira.html?teste&texto` dá para jogar uma carreira em texto e ver 
 A carreira anda de **parada** em parada. `now(c)` diz qual é a atual; a tela mostra e chama a função que a resolve; aí `now(c)` já é a próxima. Treino, jogos dos outros, contas, propostas e virada do ano acontecem sozinhos entre uma parada e outra.
 
 ```
-jogador:  tryout → offers → [ week → event? → match (qua)? → match (dom)? → offer? ] × 28 → season → retire? → offers? → próximo ano
+jogador:  scene → tryout → offers → [ callup? → week → scene ou event? → match (qua)? → match (dom)? → offer? ] × 28 → season → retire? → offers? → próximo ano
 técnico:                    [ week → event? → match (qua)? → match (dom)? → bids? jobs? ] × 28 → season → fired? jobs? → próximo ano
 ```
 
@@ -34,11 +34,12 @@ técnico:                    [ week → event? → match (qua)? → match (dom)?
 | `week` | A central: treino, escalação, mercado, consultas | `advance` |
 | `callup` | Convocado para a seleção (`first: true` na primeira vez) | `advance` |
 | `event` | Acontecimento com escolha | `choose(c, index)` |
+| `scene` | Cena da história, no lugar do acontecimento, depois de um jogo ou numa visita (`docs/vida.md`) | `playScene(c, index)` |
 | `match` | Dia de jogo | igual a `tryout`, ou a simulação ao vivo |
 | `offer` | Chegaram propostas de clubes na janela | `negotiate`, `signOffer`, `declineOffer`; `advance` segue sem assinar |
 | `bids` | Técnico: propostas pelos seus jogadores | `answerBid`; `advance` segue |
 | `season` | Resumo do ano | `advance` |
-| `retire` | 34 anos ou mais: parar ou seguir (`forced: true` = é o fim) | `answerRetire(c, true / false)` |
+| `retire` | Dos 33 anos em diante: parar ou seguir (`forced: true` = é o fim). Quem para vive o epílogo (`scene`) antes de `over` | `answerRetire(c, true / false)` |
 | `fired` | Técnico demitido | `advance` |
 | `jobs` | Convites de clubes. `must: true` = está sem clube e tem de escolher | `takeJob(c, id)`; `advance` se `must` for falso |
 | `over` | Carreira de jogador encerrada: retrospectiva | `becomeManager(c)` ou voltar ao menu |
@@ -55,7 +56,7 @@ function step() {
 }
 ```
 
-**Pular:** `skipTo(c, 'jogo' | 'semana' | 'temporada')` anda sozinho com escolhas sensatas e para no ponto pedido, ou antes, se aparecer algo que só o usuário decide (`offers`, `fired`, `jobs`, `retire`, `season`, `over`). Devolve `{ stop, log }`, com `stop` = `now(c)`.
+**Pular:** `skipTo(c, 'jogo' | 'semana' | 'temporada')` anda sozinho com escolhas sensatas e para no ponto pedido, ou antes, se aparecer algo que só o usuário decide (`offers`, `fired`, `jobs`, `retire`, `season`, `over`; em `'jogo'` e `'semana'`, também `scene`). Devolve `{ stop, log }`, com `stop` = `now(c)`.
 
 ---
 
@@ -70,7 +71,7 @@ function step() {
 | `nameAllowed(first, last, nick)` | `false` se for nome de craque famoso |
 | `worldPreview(seed)` | `{ seed, clubs: [...] }`: os vinte clubes para o técnico escolher (abaixo) |
 | `newCareer({ mode, seed, player \| manager, clubId, options })` | `c` |
-| `setOptions(c, { difficulty, duration, control })` | as opções em vigor. `control`: `'jogador'` (só o personagem) ou `'time'` |
+| `setOptions(c, { difficulty, duration, control, scenes })` | as opções em vigor. `control`: `'jogador'` (só o personagem) ou `'time'`. `scenes`: `'completas'` ou `'resumo'` |
 
 `player`: `{ first, last, nick, number, pos, style, foot: 'L'|'R', height, celebration, look }`. `manager`: `{ first, last, nick, look }`. Aceitam o personagem salvo inteiro; o que sobra é ignorado. `celebration` vai para o `squad` da partida. O nome na camisa é o apelido; sem ele, nome e sobrenome.
 
@@ -125,6 +126,8 @@ Posições: `GOL ZAG LD LE VOL MC MEI PD PE ATA`; nomes em `POS[id].label`. Nota
   curve: [[ano, semana, nota], ...] }                                                                          // gráfico da evolução
 ```
 
+A vida fora de campo (cidade, casa, carro, celular, roupa, história) tem consultas próprias, a começar por `lifeView(c)`: `docs/vida.md`.
+
 Mostre a evolução com `report.changes`: `from` e `to` têm casas decimais; a parte inteira é a nota e a fração é a barra. `up` diz quantos pontos inteiros subiu.
 
 | Função | Para quê |
@@ -135,7 +138,7 @@ Mostre a evolução com `report.changes`: `from` e `to` têm casas decimais; a p
 | `marksView(c)` | características a conquistar: `{ id, kind: 'drible' \| 'pe' \| 'especialidade', label, desc, req: [{ label, have, need }], progress, ready, blocked: null \| 'motivo' }` |
 | `claimMark(c, id)` | libera a que estiver `ready`. Muda o jogador em campo (estrelas, pé ruim, especialidade) |
 | `hiresView(c)` / `setHire(c, id, on)` | equipe pessoal, paga por mês: `{ id, label, desc, cost, on, afford }` |
-| `assetsView(c)` / `buyAsset(c, id)` | o que o dinheiro compra, uma vez só: `{ id, label, desc, effect, cost, owned, afford }` |
+| `assetsView(c)` / `buyAsset(c, id)` | projetos (quadra, academia, escolinha...), uma vez só cada um: `{ id, label, desc, effect, cost, owned, afford }` |
 | `askRenewal(c)` | pede renovação; se topam, a proposta entra em `myOffers` |
 | `askOut(c, 'transferencia' \| 'emprestimo' \| null)` | pede para sair, ou retira o pedido (`null`) |
 | `myOffers(c)` | propostas abertas (formato abaixo), inclusive renovação |
@@ -275,6 +278,17 @@ A evolução por atributo aparece no treino seguinte (`meView().report`), que ju
 
 Tudo é uma conta só: dá para trocar luvas por salário, multa menor por salário menor, papel por dinheiro. A paciência (`patience`, começa em 3) acaba em três pedidos ruins. `askWeight(c, id, termos)` diz o peso do pedido perto da proposta na mesa (1 = igual), para o diretor reagir enquanto a pessoa mexe nas cláusulas. `signOffer(c, id)` e `declineOffer(c, id)` devolvem `{ ok, message }`. Em `offers`, assinar já segue para a próxima parada.
 
+### `scene`
+
+```js
+{ type: 'scene', id: 'cafe', titulo: '5h40', sub: 'Dia da peneira', resumo, breve: false, paisagem, capitulo: null | { n, rotulo, titulo, linha }, fio: null | { id, nome, titulo, passo },
+  gente: { mate: id, joia: id, ... }, nomes: { agente, coach },                        // quem é do mundo da carreira, para o rosto
+  falas: [{ lugar, hora, gente, p } | { quem, nome, t, de } | { t }], depois: [...],     // enquadramento, fala, narração
+  opcoes: [{ index, label, can, why, hints }] }
+```
+
+`breve: true`: comece na pergunta, com `resumo`. `playScene(c, index)` → `{ ok, falas, changes }`: as falas que a resposta destrava (depois delas vêm as de `depois`) e o que mudou, no formato dos acontecimentos.
+
 ### `callup`
 
 `{ first, fixture, list: [{ id, name, pos, ovr, clubName, me }] }`, 23 nomes. O jogo da seleção vem depois, no domingo, como `match` com `comp.id: 'NAT'`.
@@ -293,7 +307,7 @@ Premiado: `{ id, name, club, clubName, pos, age, ovr, me, value }`. Rótulos em 
 ### `retire`, `over`, `fired`, `jobs`
 
 - `retire`: `{ age, forced, text, player: ficha }`.
-- `over`: `{ name, age, pos, text, totals: { apps, goals, assists }, clubs: [{ id, name, from, to, apps, goals, assists }], titles, awards, assets, caps, best: melhor ano, peak, cash, past }`. `becomeManager(c)` leva o mesmo mundo para a carreira de técnico e a próxima parada é `jobs`.
+- `over`: `{ name, age, pos, text, totals: { apps, goals, assists }, clubs: [{ id, name, from, to, apps, goals, assists }], titles, awards, assets, caps, best: melhor ano, peak, cash, past, life }`. `life`: `{ home: { id, nome }, car: { id, nome, cor } | null, cars, fol, scenes: [vividas, todas] }`. `becomeManager(c)` leva o mesmo mundo para a carreira de técnico e a próxima parada é `jobs`.
 - `fired`: `{ club: { id, name }, text }`.
 - `jobs`: `{ must, jobs: [clube da prévia + { pos, pitch }] }`.
 

@@ -134,6 +134,7 @@ const MW = 256, MH = 256;
 let CANON = null, SHAVE = null; // SHAVE: sombra de quem fez a barba hoje, na área da barba cheia
 function canonGrid() {
   if (CANON) return CANON;
+  baseGrid(52, 56); // (a malha de perto parte desta: sai já aqui, que é quadro de carregamento)
   const G = baseGrid(96, 96), o = [0, 0, 0], C = new Float32Array(MW * MH * 3);
   for (let j = 0; j < MH; j++) for (let i = 0; i < MW; i++) { canonAt(G, (i + 0.5) / MW, (j + 0.5) / MH, o); C.set(o, (j * MW + i) * 3); }
   return (CANON = C);
@@ -145,15 +146,16 @@ export function makeMask() {
 }
 // L: { hairStyle, beardStyle, browStyle, browW }. what: [cabelo, barba, sobrancelha],
 // o que mudou.
-export function bakeMask(tex, L, [hair, beard, brow]) {
+export function bakeMask(tex, L, [hair, beard, brow], de = 0, ate = 1) { // de, ate: só uma faixa
   const C = canonGrid(), D = tex.image.data;
-  if (!SHAVE) { SHAVE = new Uint8Array(MW * MH); for (let i = 0; i < MW * MH; i++) SHAVE[i] = beardMask('cheia', C[i * 3], C[i * 3 + 1], C[i * 3 + 2]) * 255; }
-  for (let i = 0, n = MW * MH; i < n; i++) {
+  if (!SHAVE) SHAVE = new Int16Array(MW * MH).fill(-1);
+  for (let i = Math.round(MH * de) * MW, n = Math.round(MH * ate) * MW; i < n; i++) {
     const x = C[i * 3], y = C[i * 3 + 1], z = C[i * 3 + 2], k = i * 4;
     if (y < -0.13) { D[k] = D[k + 1] = D[k + 2] = D[k + 3] = 0; continue; }
     if (hair) D[k] = y > -0.085 ? hairDensity(L.hairStyle, x, y, z) * 255 : 0;
     if (beard) D[k + 1] = beardMask(L.beardStyle, x, y, z) * 255;
     if (brow) D[k + 2] = browMask(L.browStyle, L.browW, x, y, z) * 255;
+    if (SHAVE[i] < 0) SHAVE[i] = beardMask('cheia', x, y, z) * 255;
     D[k + 3] = SHAVE[i];
   }
   tex.needsUpdate = true;
@@ -161,10 +163,16 @@ export function bakeMask(tex, L, [hair, beard, brow]) {
 
 // ---------- pintura de longe ----------
 // O rosto na textura do uniforme, para a malha simples: pele, cabelo, barba e a
-// sombra dos olhos, da boca e do nariz, em poucos pontos.
-const px = [0, 0, 0];
+// sombra dos olhos, da boca e do nariz, em poucos pontos. São uns 10 ms de conta: a fila de
+// index.js adianta, aos pedaços, a de quem ainda vai entrar.
+const px = [0, 0, 0], prontas = new Map();
 export function paintHead(g, rect, L, margin) {
-  const [x0, y0, w, h] = rect, img = g.createImageData(w, h), D = img.data, C = canonGrid();
+  const S = headSteps(rect, L, margin); let r; do r = S.next(); while (!r.done);
+  g.putImageData(r.value, rect[0], rect[1]);
+}
+export function* headSteps([, , w, h], L, margin) {
+  const key = [w, h, margin, L.skin, L.hair, L.beardColor, L.hairStyle, L.beardStyle, L.browStyle, L.browW].join('|'), ja = prontas.get(key); if (ja) return ja;
+  const img = new ImageData(w, h), D = img.data, C = canonGrid();
   const c = (v) => [(v >> 16) & 255, (v >> 8) & 255, v & 255], sk = c(L.skin), hc = c(L.hair), bc = c(L.beardColor);
   const cover = L.hairStyle === 'raspado' ? 0.75 : 1;
   for (let j = 0; j < h; j++) {
@@ -180,8 +188,10 @@ export function paintHead(g, rect, L, margin) {
       for (let n = 0; n < 3; n++) { let p = px[n]; p += (hc[n] * 0.85 - p) * hd; p += (bc[n] * 0.85 - p) * Math.max(bd, br); D[q + n] = p; }
       D[q + 3] = 255;
     }
+    if (j % 32 === 31) yield;
   }
-  g.putImageData(img, x0, y0);
+  prontas.set(key, img); if (prontas.size > 48) prontas.delete(prontas.keys().next().value);
+  return img;
 }
 
 // ---------- sombreador ----------

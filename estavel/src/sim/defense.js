@@ -1,8 +1,10 @@
 // Defesa: bote, carrinho, mergulho do goleiro e troca de jogador (manual,
 // por direção e automática). Métodos da partida.
 import { PITCH, PLAYER } from '../config.js';
-import { clamp, turnToward } from './util.js';
+import { angleDiff, clamp, turnToward } from './util.js';
 import { attackDir } from './sides.js';
+import { tempoAte } from './motion.js';
+import { footAt, lungeFrom, lungeReach, lungeSpeed, lungeStep, lungeTime, lungeTurn } from './lunge.js';
 
 export const defenseMethods = {
   // kind: 'tackle' (bote em pé) | 'slide' (carrinho). style do bote em pé:
@@ -16,21 +18,28 @@ export const defenseMethods = {
     const b = this.ball;
     let dx = b.x - p.x, dz = b.z - p.z;
     let d = Math.hypot(dx, dz);
-    // Bote do jogador humano: mira onde a bola vai estar quando o pé chegar, não
-    // onde ela está no aperto (quem conduz saía da linha em um décimo de segundo).
+    // Mira onde a bola vai estar quando o pé chegar, não onde ela está agora (quem
+    // conduz saía da linha em um décimo de segundo).
     const o = this.owner;
-    if (this.humanTackle(p) && o && o.team !== p.team && d < 6) {
-      const t = Math.min(d / PLAYER.tackleSpeed, 0.3);
+    if (o && o.team !== p.team && d < 6) {
+      const t = Math.min(this.tackleTimeTo(p, kind === 'slide' ? 'poke' : style), lungeTime(style));
       dx += o.vx * t; dz += o.vz * t; d = Math.hypot(dx, dz);
     }
     if (d > 6 || d < 0.01) { dx = Math.cos(p.facing); dz = Math.sin(p.facing); } else { dx /= d; dz /= d; }
     p.action = kind;
     p.tackleKind = kind === 'tackle' ? style : '';
-    p.actionT = kind === 'slide' ? PLAYER.slideTime : style === 'block' ? PLAYER.blockTime : PLAYER.tackleTime;
+    p.actionT = kind === 'slide' ? PLAYER.slideTime : lungeTime(style);
     p.adx = dx; p.adz = dz; p.hit = false; p.tackleWon = false;
-    p.facing = Math.atan2(dz, dx);
+    lungeFrom(p); p.fresh = true;
     p.tackleCd = 0.5;
     if (p.jockey) p.jockeyT = 0.35; // a vantagem de quem cercava vale durante o bote
+  },
+
+  // Em quanto tempo o pé de p chega na bola se ele der o bote agora (s; Infinity:
+  // não chega). A bola segue com quem a conduz.
+  tackleTimeTo(p, style) {
+    const b = this.ball, o = this.owner;
+    return lungeReach(p, style, b.x, b.z, o ? o.vx : b.vx, o ? o.vz : b.vz);
   },
 
   // A bola é do goleiro adversário de p (ele só a tem nas mãos ou parada no
@@ -74,22 +83,35 @@ export const defenseMethods = {
     return Math.cos(o.facing) * (p.x - o.x) + Math.sin(o.facing) * (p.z - o.z) < -0.2;
   },
 
+  // Decidiu o bote depois de andar neste passo: o corpo não anda duas vezes.
+  lungeWait(p, dt) {
+    const wait = p.fresh && (p.x !== p.px || p.z !== p.pz);
+    p.fresh = false;
+    if (wait) p.actionT += dt;
+    return wait;
+  },
+
   updateTackle(p, dt) {
-    const b = this.ball, block = p.tackleKind === 'block';
-    const el = (block ? PLAYER.blockTime : PLAYER.tackleTime) - p.actionT;
-    // O bloqueio arma devagar (corpo baixando) e só então entra.
-    const sp = block ? (el < PLAYER.blockWind ? PLAYER.blockSpeed * 0.45 : PLAYER.blockSpeed) : PLAYER.tackleSpeed;
-    if (!p.hit && this.humanTackle(p)) {
-      // O pé acompanha a bola durante o bote (giro limitado), em vez de ir reto.
-      const a = turnToward(Math.atan2(p.adz, p.adx), Math.atan2(b.z - p.z, b.x - p.x), PLAYER.tackleHoming * dt);
-      p.adx = Math.cos(a); p.adz = Math.sin(a); p.facing = a;
+    if (this.lungeWait(p, dt)) return;
+    const b = this.ball, block = p.tackleKind === 'block', o = this.owner;
+    const el = lungeTime(p.tackleKind) - p.actionT;
+    const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz) || 1e-3;
+    // O pé acompanha a bola durante o bote (giro limitado): mais o do humano.
+    if (!p.hit && d < 4) {
+      const a = turnToward(Math.atan2(p.adz, p.adx), Math.atan2(dz, dx), PLAYER.tackleHoming * (this.humanTackle(p) ? 1 : 0.4) * dt);
+      p.adx = Math.cos(a); p.adz = Math.sin(a);
     }
-    p.vx = p.adx * sp; p.vz = p.adz * sp;
-    p.x += p.vx * dt; p.z += p.vz * dt;
-    const o = this.owner;
-    const active = !block || el >= PLAYER.blockWind;
-    const reach = block ? PLAYER.blockReach : PLAYER.pokeReach;
-    const inReach = active && !p.hit && o && o.team !== p.team && o.role !== 'GK' && Math.hypot(b.x - p.x, b.z - p.z) < reach;
+    // Prepara (o corpo baixa e vira), estica: o impulso é só o que falta para o pé chegar.
+    const vo = o ? o.vx * p.adx + o.vz * p.adz : 0;
+    let sp = lungeSpeed(p.tackleKind, el, d, vo);
+    // Encostou no corpo do outro: o pé chega, o corpo não atravessa.
+    if (o && Math.hypot(o.x - p.x, o.z - p.z) < PLAYER.radius * 2 && (o.x - p.x) * p.adx + (o.z - p.z) * p.adz > 0) sp = Math.min(sp, Math.max(0, vo) + 1.2);
+    lungeStep(p, p.adx * sp, p.adz * sp, dt);
+    lungeTurn(p, Math.atan2(p.adz, p.adx), dt);
+    const bd = Math.hypot(b.x - p.x, b.z - p.z);
+    // (O pé só chega aonde o corpo já se virou.)
+    const inReach = !p.hit && o && o.team !== p.team && o.role !== 'GK' && bd < footAt(p.tackleKind, el)
+      && Math.abs(angleDiff(p.facing, Math.atan2(b.z - p.z, b.x - p.x))) < 1.35;
     // Drible em curso: a janela do drible no instante do bote (skills.js,
     // janelaEm/efeitoNoBote) decide. Protegida: passa direto. Vulnerável: o pé
     // está longe da bola e a chance sobe. Fora das duas: a conta normal.
@@ -117,11 +139,12 @@ export const defenseMethods = {
       // Ajuda ao jogador humano, menor nos níveis mais altos (DIFFICULTY hu*).
       const H = this.humanTackle(p) ? this.levelOf(1 - p.team) : null;
       if (H) chance = Math.min(0.95, chance + H.huTackle);
+      if (o === this.controlled && !this.demo) chance = Math.max(0.05, chance - this.levelOf(p.team).huKeep);
       // Entre dois da IA, a nota decide mais: quem desarma bem contra quem protege mal.
       if (this.demo || (p !== this.controlled && o !== this.controlled)) chance = clamp(chance + (this.attr(p, 'tackling') - this.attr(o, 'dribbling')) * PLAYER.duelSway, 0.06, 0.95);
       if (ef) chance = Math.min(0.95, chance + ef.bonus);
       const won = this.rng() < chance;
-      if (this.tackleLog) this.tackleLog.push({ dO, W, won, kind: p.tackleKind, jockey: p.jockeyT > 0, behind, justTouched, shield: o.shield, team: p.team, skill: ef ? o.skill : null, skillT: ef ? o.skillT : null, janela: ef ? (ef.bonus > 0 ? 'vulneravel' : 'normal') : null });
+      if (this.tackleLog) this.tackleLog.push({ dO, W, chance, won, kind: p.tackleKind, jockey: p.jockeyT > 0, behind, justTouched, shield: o.shield, team: p.team, skill: ef ? o.skill : null, skillT: ef ? o.skillT : null, janela: ef ? (ef.bonus > 0 ? 'vulneravel' : 'normal') : null });
       if (won) {
         p.tackleWon = true;
         o.action = 'stun'; o.actionT = block ? 0.5 : 0.4;
@@ -147,7 +170,7 @@ export const defenseMethods = {
         p.action = 'recover'; p.actionT = 0.12;
         this.events.push({ type: 'tackle', team: p.team, id: p.id, kind: p.tackleKind, won: true, loose: !clean });
       } else if (this.rng() < (behind ? (block ? PLAYER.foulChanceBlockBehind : PLAYER.foulChanceBehind)
-        : block ? PLAYER.foulChanceBlockMiss : justTouched ? PLAYER.foulChanceLate : 0)) {
+        : block ? PLAYER.foulChanceBlockMiss : justTouched ? PLAYER.foulChanceLate : 0) * (H ? PLAYER.foulHuman : 1)) {
         // Fora de hora: por trás, atrasado ou com o corpo, o bote pega o jogador.
         p.tackleWon = false;
         this.foul(p, o, behind ? 'behind' : block ? 'block' : 'late');
@@ -161,6 +184,16 @@ export const defenseMethods = {
         this.events.push({ type: 'tackleMiss', team: p.team, id: p.id, kind: p.tackleKind, early: !justTouched && dO < W, late: justTouched });
       }
     } else if (p.actionT <= 0) { p.action = 'recover'; p.actionT = 0.3; }
+  },
+
+  // Depois do bote: quem errou (ou passou do ponto) freia, já se virando para o lance,
+  // e volta a correr antes de poder disputar de novo; quem ganhou sai com a bola.
+  recoverTackle(p, dt) {
+    const b = this.ball, T = p.actionDur || 0.3, u = 1 - p.actionT / T;
+    if (p.tackleWon || u < 0.45) this.steer(p, 0, 0, 0, dt);
+    else if (p === this.controlled && !this.demo) this.steer(p, p.wishX, p.wishZ, PLAYER.jogSpeed * Math.min(1, Math.hypot(p.wishX, p.wishZ)), dt);
+    else this.steer(p, b.x + b.vx * 0.3 - p.x, b.z + b.vz * 0.3 - p.z, PLAYER.jogSpeed, dt);
+    if (!p.tackleWon) this.face(p, b.x, b.z, dt, 0.7);
   },
 
   // Adversário cercando quem tem a bola: perto, de frente para ele e na frente do corpo dele.
@@ -183,27 +216,30 @@ export const defenseMethods = {
   },
 
   // Movimento de quem cerca: velocidade pedida (wx, wz em m/s) mais a ajuda que
-  // puxa para o ponto de cerco, corpo sempre de frente para a bola.
-  jockeyMove(p, o, wx, wz, dt, assist = 1) {
+  // puxa para o ponto de cerco, corpo de frente para a bola (turn: quanto abre para o lado).
+  jockeyMove(p, o, wx, wz, dt, assist = 1, turn = 0) {
     const s = this.jockeySpot(p, o);
     let ex = (s.x - p.x) * PLAYER.jockeyGain, ez = (s.z - p.z) * PLAYER.jockeyGain;
     const el = Math.hypot(ex, ez), cap = PLAYER.jockeyAssist * assist;
     if (el > cap) { ex *= cap / el; ez *= cap / el; }
-    let vx = wx + ex * assist, vz = wz + ez * assist;
-    const top = PLAYER.jockeySpeed * (0.94 + 0.12 * this.attr(p, 'pace'));
-    const vl = Math.hypot(vx, vz);
-    if (vl > top) { vx *= top / vl; vz *= top / vl; }
+    this.guardMove(p, wx + ex * assist, wz + ez * assist, Math.atan2(this.ball.z - p.z, this.ball.x - p.x) + turn, dt);
+  },
+
+  // Passo de quem cerca: base baixa, anda para qualquer lado com o corpo virado para ang.
+  guardMove(p, vx, vz, ang, dt) {
     p.jockey = true; p.jockeyT = 0.35;
-    const f = p.facing;
-    this.steer(p, vx, vz, Math.hypot(vx, vz), dt);
-    p.facing = turnToward(f, Math.atan2(this.ball.z - p.z, this.ball.x - p.x), PLAYER.turnRate * 1.2 * dt);
+    this.steer(p, vx, vz, Math.min(PLAYER.jockeySpeed, Math.hypot(vx, vz)), dt);
+    this.faceAng(p, ang, dt, 1.2);
   },
 
   // Ombro a ombro: dois adversários correndo lado a lado, no mesmo rumo. O mais
   // forte (e mais embalado) empurra o outro para o lado e o faz perder passo; se
   // quem defende ganha a disputa com a bola mais perto do pé dele, fica com ela.
   updateDuels(dt) {
-    for (const p of this.players) { if (!p.duel) p.duelWin = 0; p.duel = false; p.duelSide = 0; }
+    // duelWin: há quanto tempo ele vem ganhando o corpo; some aos poucos depois da
+    // disputa, porque quem ganhou o ombro ainda está entrando na frente.
+    for (const p of this.players) { if (!p.duel && p.duelWin > 0) p.duelWin = Math.max(0, p.duelWin - 0.5 * dt); p.duel = false; p.duelSide = 0; }
+    this.shoulderWin();
     const ps = this.players;
     for (let i = 0; i < 11; i++) {
       const a = ps[i];
@@ -229,7 +265,7 @@ export const defenseMethods = {
         const fa = str(a, sa), fc = str(c, sc);
         const win = fa >= fc ? a : c, lose = win === a ? c : a;
         // Quem vai ganhando a disputa acumula; perder um passo zera.
-        win.duelWin = (win.duelWin || 0) + dt; lose.duelWin = 0;
+        win.duelWin = Math.min(0.6, (win.duelWin || 0) + dt); lose.duelWin = Math.max(0, (lose.duelWin || 0) - 2 * dt);
         const k = Math.min(1, Math.abs(fa - fc) * 4 + 0.3) * PLAYER.duelPush;
         const nx = (lose.x - win.x) / d, nz = (lose.z - win.z) / d;
         // Empurrão só na velocidade (o corpo anda pela física, sem salto): quem
@@ -237,28 +273,40 @@ export const defenseMethods = {
         lose.vx += nx * k * dt * 8; lose.vz += nz * k * dt * 8;
         win.vx += nx * k * dt * 3; win.vz += nz * k * dt * 3;
         lose.vx *= 1 - 1.5 * dt; lose.vz *= 1 - 1.5 * dt; // perde o passo
-        const o = this.owner;
-        if (o === lose && this.protectT <= 0) {
-          // Depois de ganhar o corpo por um tempo, quem defende entra na frente e
-          // fica com a bola se ela estiver ao alcance dele (ou mais perto dele).
-          const b = this.ball, dw = Math.hypot(b.x - win.x, b.z - win.z), dl = Math.hypot(b.x - o.x, b.z - o.z);
-          // (Sempre com a bola ao alcance do pé dele: ganhar o corpo não traz a bola.)
-          if ((dw < 0.75 && dw < dl) || (win.duelWin > 0.3 && dw <= PLAYER.footReach)) {
-            this.setOwner(win);
-            this.protectT = 0.5;
-            this.events.push({ type: 'tackle', team: win.team, id: win.id, kind: 'shoulder', won: true });
-          }
-        }
       }
     }
   },
 
+  // Quem ganhou o corpo entra na frente e fica com a bola quando o pé chega nela.
+  // (Ganhar o ombro não traz a bola: ele tem de ir buscar, ai-duel.js, chase.)
+  shoulderWin() {
+    const o = this.owner, b = this.ball;
+    if (!o || o.role === 'GK' || this.protectT > 0) return;
+    const dl = Math.hypot(b.x - o.x, b.z - o.z);
+    for (const p of this.players) {
+      if (p.team === o.team || !(p.duelWin > 0.12) || p.busy) continue;
+      const dw = Math.hypot(b.x - p.x, b.z - p.z);
+      if (dw > PLAYER.footReach || (dw > dl && p.duelWin < 0.3)) continue;
+      // Ganhou o corpo, falta tirar a bola: nem sempre sai; aí disputa de novo.
+      p.duelWin = 0;
+      if (this.rng() > PLAYER.duelTake + (this.attr(p, 'strength') - this.attr(o, 'strength')) * PLAYER.duelTakeStr) continue;
+      this.setOwner(p);
+      this.protectT = 0.5;
+      this.events.push({ type: 'tackle', team: p.team, id: p.id, kind: 'shoulder', won: true });
+      return;
+    }
+  },
+
   updateSlide(p, dt) {
+    if (this.lungeWait(p, dt)) return;
     const b = this.ball;
-    const sp = 4 + 8 * Math.max(0, p.actionT / PLAYER.slideTime);
-    p.vx = p.adx * sp; p.vz = p.adz * sp;
-    p.x += p.vx * dt; p.z += p.vz * dt;
-    if (!p.hit && b.y < 0.8 && Math.hypot(b.x - p.x, b.z - p.z) < PLAYER.slideReach) {
+    // Se joga com o embalo que tem e mais um impulso; depois a grama vai freando.
+    const el = PLAYER.slideTime - p.actionT;
+    if (el <= PLAYER.slideWind) p.slideV = Math.max(PLAYER.slideMin, Math.min(PLAYER.slideTop, p.vx * p.adx + p.vz * p.adz + PLAYER.slidePush));
+    else p.slideV = Math.max(1.5, p.slideV - PLAYER.slideDecel * dt);
+    lungeStep(p, p.adx * p.slideV, p.adz * p.slideV, dt);
+    lungeTurn(p, Math.atan2(p.adz, p.adx), dt);
+    if (!p.hit && el > PLAYER.slideWind * 0.6 && b.y < 0.8 && Math.hypot(b.x - p.x, b.z - p.z) < PLAYER.slideReach) {
       const o = this.owner;
       if (!o || (o.team !== p.team && o.role !== 'GK')) { // bola nas mãos do goleiro: o carrinho passa
         p.hit = true;
@@ -309,7 +357,7 @@ export const defenseMethods = {
     let tx, tz;
     if (o && o.team !== p.team) { tx = o.x + o.vx * 0.6; tz = o.z + o.vz * 0.6; }
     else { const t = this.intercept(p); tx = t.x; tz = t.z; }
-    let s = Math.hypot(tx - p.x, tz - p.z) / PLAYER.sprintSpeed;
+    let s = tempoAte(p, tx, tz, PLAYER.sprintSpeed);
     const behind = (p.x - tx) * dir; // > 0: mais longe do próprio gol que o lance
     if (behind > 1) s += 1.2 + behind * 0.08; else s -= 0.3;
     if (o && o.team !== p.team) {

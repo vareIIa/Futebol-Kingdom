@@ -92,9 +92,15 @@
     // Fase 3 pontos 5 e 6 (goleiro com leitura em keeper.js, tática de time em tactics.js) e bote por chance:
     // {"ia11":"2-0 359ev fbc569e6","ia12":"1-2 398ev 18c10e37","ia13":"2-3 326ev 827c3de","ia14":"2-1 297ev 5a3d8d72",
     // "ia15":"1-0 336ev 653f25be","ia16":"0-1 312ev be3afaaf","humano21":"0-2 317ev 5d2ca3ac","humano22":"0-2 303ev ac10ef8e"}.
-    // Atual: funções e comandos LB/RB (tactics.js, ai.js), bola com alcance de 0,7 m e posse que cai,
-    // IA gira antes de chutar de costas, níveis recalibrados (DIFFICULTY hu*, huOwnGk).
-    const DET_REF = {"ia11":"1-2 428ev dc0a28d7","ia12":"4-1 412ev e38d3070","ia13":"2-2 416ev 6b5868a0","ia14":"1-0 434ev f3353832","ia15":"1-2 412ev 7b49e264","ia16":"3-5 448ev 42b3b72d","humano21":"0-2 305ev 75a8ed02","humano22":"0-2 367ev 207f7393"};
+    // Funções e comandos LB/RB, bola com alcance de 0,7 m e posse que cai (10 de dezembro) até os menus e a carreira:
+    // {"ia11":"1-2 428ev dc0a28d7","ia12":"4-1 412ev e38d3070","ia13":"2-2 416ev 6b5868a0","ia14":"1-0 434ev f3353832","ia15":"1-2 412ev 7b49e264",
+    // "ia16":"3-5 448ev 42b3b72d","humano21":"0-2 305ev 75a8ed02","humano22":"0-2 367ev 207f7393"}.
+    // Movimento com peso (motion.js), corpo com corpo, dribles, IA de ataque e de defesa refeitas (22 de dezembro):
+    // {"ia11":"1-2 530ev 1a44cf28","ia12":"2-2 508ev 67647baf","ia13":"0-0 448ev 751283d1","ia14":"2-2 487ev f26dd8c5","ia15":"0-3 511ev d15d6d90",
+    // "ia16":"3-2 482ev 2adf3dc9","humano21":"0-3 332ev 8be3fe2e","humano22":"0-1 392ev aa132132"}.
+    // Atual: o corpo depois do toque, famílias de passe, tabela, cruzamento, finalização no ar, domínio com o pé de trás e leitura da bola com
+    // o efeito e o quique (24 de dezembro).
+    const DET_REF = {"ia11":"2-2 496ev 10d0c591","ia12":"2-1 477ev c08776db","ia13":"1-2 497ev ac6d32b9","ia14":"3-1 546ev 564ec6ef","ia15":"1-2 487ev 69d4f956","ia16":"1-1 489ev e8ae6f89","humano21":"0-3 333ev 244536e9","humano22":"0-3 287ev 68232b94"};
     // ?only=tune: não roda nada; só deixa à mão (window.tune) um medidor de
     // partidas livres para calibrar no console: tune.run(sementes, n, {t, k}) troca
     // por um instante números de TACTICS (t) e KEEPER_AI (k) e devolve gols,
@@ -268,7 +274,7 @@
             let r0 = seed * 2654435761 >>> 0;
             const rnd = () => { r0 = (Math.imul(r0, 1103515245) + 12345) >>> 0; return (r0 >>> 8) / 16777216; };
             let charge = 0, hold = 0, tackleCd = 0, dribCd = 0, skillDir = null, aimZ = 0;
-            for (let i = 0; i < 60 * (dur + 120) && m.phase !== 'fulltime'; i++) {
+            for (let i = 0; i < 60 * (dur + 160) && m.phase !== 'fulltime'; i++) {
               const c = m.controlled, b = m.ball, inp = { ...IDLE_INPUT };
               if (tackleCd > 0) tackleCd--; if (dribCd > 0) dribCd--;
               if (c && m.phase === 'play') {
@@ -361,21 +367,24 @@
     const only = q.get('only') || '';
 
     // ---------- Frente C2: defesa e regras (cenários montados) ----------
-    // Sementes 5000+ (diferentes das de ajuste). ?only=c2 roda só esta parte.
+    // Sementes 5000+ (diferentes das de ajuste). ?only=c2 roda só esta parte (&nv=0: sem as
+    // partidas de nível e de time, que são o que demora).
     const c2 = {};
     if (!only || only === 'c2') {
+      const { janelaEm } = await import('../src/sim/skills.js');
       const place = (p, x, z, f = 0) => { p.resetState(); p.x = x; p.z = z; p.facing = f; p.vx = 0; p.vz = 0; p.savePrev(); };
       // Tira todos do lance: time 0 encostado na lateral de cima, time 1 na de baixo.
       const park = (m) => m.players.forEach((p, i) => place(p, -40 + (i % 11) * 7, p.team === 0 ? 32 : -32));
-      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); park(m); m.phase = 'play'; return m; };
+      const setup = (seed, opts = {}) => { const m = new Match({ seed, ...opts }); if (m.endSetPiece) m.endSetPiece(); m.deadBall = null; park(m); m.phase = 'play'; return m; }; // sem a saída de bola: ela prendia quem ia cobrar
       const pct = (a, n) => `${a}/${n}`;
 
       // 1) Bote por tempo. Atacante humano em pique com a bola; o defensor é posto
-      //    ao lado da bola (já ao alcance) e dá o bote num instante escolhido:
-      //    bola colada (cedo), bola longe do pé (no tempo), logo depois de um toque
-      //    (tarde), no meio de um corte (drible). O bote agora é por chance
-      //    (defense.js: 50% com a bola a tackleWindow do pé, sobe com a margem, cai
-      //    logo após um toque): o instante tem de mudar bem a proporção, não decidir sozinho.
+      //    ao lado da bola (já ao alcance) e dá o bote num instante escolhido, contado
+      //    desde o último toque de quem conduz: bola voltando para o pé (cedo), bola
+      //    saindo (no tempo), no próprio toque (tarde), ou no meio de um corte. O pé leva
+      //    uns passos para chegar, então a hora boa é logo depois do toque. O bote é por
+      //    chance (defense.js: 50% com a bola a tackleWindow do pé, sobe com a margem, cai
+      //    logo após um toque): o instante tem de mudar bem a chance, não decidir sozinho.
       const tackleCase = (seed, cond, opt = {}) => {
         const m = setup(seed);
         const a = m.players[9], d = m.players[13];
@@ -383,18 +392,20 @@
         m.ball.place(a.x + 0.45, a.z); m.setOwner(a); m.controlled = a; m.autoSwitchPending = false;
         const inp = { ...IDLE_INPUT, moveX: 1, sprint: !opt.close, closeHeld: !!opt.close };
         m.tackleLog = [];
+        let desde = 0; // passos desde o último toque
         for (let i = 0; i < 300; i++) {
           d.tackleCd = 9;
-          const b = m.ball;
-          if (i > 30 && cond(m, a)) {
+          const b = m.ball, tt = a.touchT;
+          if (i > 30 && cond(m, a, desde)) {
             place(d, b.x + 0.3, b.z + 0.75, Math.atan2(-0.75, -0.3));
             d.tackleCd = 0; d.jockey = !!opt.jockey;
             m.startTackle(d, 'tackle', opt.style || 'poke');
             m.events.length = 0;
-            m.step(1 / 60, inp);
-            const e = m.events.find((x) => ['tackle', 'tackleMiss', 'beaten', 'foul'].includes(x.type));
+            // (O pé leva uns passos para chegar: espera o bote acabar.)
+            let e = null;
+            for (let k = 0; k < 24 && !e; k++) { m.step(1 / 60, inp); e = m.events.find((x) => ['tackle', 'tackleMiss', 'beaten', 'foul'].includes(x.type)); m.events.length = 0; }
             const lg = m.tackleLog[0];
-            return { r: !e ? 'nada' : e.type === 'tackle' ? 'ganhou' : e.type === 'beaten' ? 'driblado' : e.type === 'foul' ? 'falta' : 'perdeu', dO: lg ? lg.dO : 0, W: lg ? lg.W : 0 };
+            return { r: !e ? 'nada' : e.type === 'tackle' ? 'ganhou' : e.type === 'beaten' ? 'driblado' : e.type === 'foul' ? 'falta' : 'perdeu', dO: lg ? lg.dO : 0, W: lg ? lg.W : 0, c: lg ? lg.chance : 0 };
           }
           // Toque longo: a bola sai mais à frente que o normal (só velocidade) e
           // fica exposta até o pé alcançá-la de novo.
@@ -403,23 +414,27 @@
           const sk = opt.skillAt !== undefined && i >= opt.skillAt && i < opt.skillAt + 8;
           m.step(1 / 60, sk ? { ...inp, moveX: 0, moveZ: 1, skillPressed: i === opt.skillAt } : inp);
           m.events.length = 0;
+          desde = a.touchT > tt ? 0 : desde + 1;
         }
         return { r: 'semGatilho' };
       };
       const tally = (cond, opt, n = 20) => {
-        const t = {}; let dsum = 0, wsum = 0, k = 0;
-        for (let s = 0; s < n; s++) { const r = tackleCase(5000 + s, cond, opt); t[r.r] = (t[r.r] || 0) + 1; if (r.dO) { dsum += r.dO; wsum += r.W; k++; } }
-        // dO: distância bola–adversário no contato; W: janela (acima dela o bote ganha).
-        return { ...t, dOmedio: +(dsum / Math.max(1, k)).toFixed(2), janelaMedia: +(wsum / Math.max(1, k)).toFixed(2) };
+        const t = {}; let dsum = 0, wsum = 0, csum = 0, k = 0;
+        for (let s = 0; s < n; s++) { const r = tackleCase(5000 + s, cond, opt); t[r.r] = (t[r.r] || 0) + 1; if (r.dO) { dsum += r.dO; wsum += r.W; csum += r.c; k++; } }
+        // dO: distância bola–adversário no contato; W: janela (acima dela a chance passa de 50%).
+        return { ...t, chance: +(csum / Math.max(1, k)).toFixed(2), dOmedio: +(dsum / Math.max(1, k)).toFixed(2), janelaMedia: +(wsum / Math.max(1, k)).toFixed(2) };
       };
       // Distância bola–adversário no instante do contato (ele anda antes da bola no passo).
       const dOf = (m, a) => Math.hypot(m.ball.x - a.x - a.vx / 60, m.ball.z - a.z - a.vz / 60);
       const TA = PLAYER.touchAnim;
       c2.bote = {
-        cedo_bolaColada: tally((m, a) => dOf(m, a) < 0.42 && a.touchT < TA - 0.1),
-        noTempo_bolaLonge: tally((m, a) => dOf(m, a) > 0.84 && a.touchT <= 0, { push: true }),
-        tarde_logoAposToque: tally((m, a) => a.touchT >= TA - 0.001),
-        noMeioDoDrible: tally((m, a) => (a.action === 'skill' && a.actionT < a.skillDur - 0.05) || a.feintT > 0.1, { skillAt: 40 }),
+        cedo_bolaVoltando: tally((m, a, n) => n >= 17 && a.touchT <= 0),
+        noTempo_bolaSaindo: tally((m, a, n) => n >= 6 && n <= 9),
+        tarde_noToque: tally((m, a) => a.touchT >= TA - 0.001),
+        // Drible: na preparação e na saída o bote pode ganhar; no meio (janela protegida) quase nunca.
+        noComecoDoDrible: tally((m, a) => a.action === 'skill' && a.skillT > 0.02, { skillAt: 40 }),
+        noMeioDoDrible: tally((m, a) => a.action === 'skill' && a.skillT > 0.4 * a.skillDur, { skillAt: 40 }),
+        noFimDoDrible: tally((m, a) => a.action === 'skill' && a.skillT > 0.85 * a.skillDur, { skillAt: 40 }),
         // Mesma distância da bola, perto da janela (0,42 a 0,50 m): cercando a chance
         // fica acima de 50%, sem cercar abaixo (com a bola mais longe os dois ganham quase sempre).
         cercando_mesmaDistancia: tally((m, a) => { const d = dOf(m, a); return d > 0.42 && d < 0.5 && a.touchT <= 0; }, { jockey: true, push: true }, 40),
@@ -456,11 +471,18 @@
         const m = setup(5150), o = m.players[11 + 9], c = m.players[3];
         place(o, -12, 0, Math.PI); m.ball.place(o.x - 0.45, 0); m.setOwner(o);
         place(c, -14.5, 0, 0); c.jockey = true;
-        m.protectT = 0; m.startSkill(o, 'cut', 1); const withJ = +m.protectT.toFixed(2), spJ = +o.skillSpeed.toFixed(2);
         const m2 = setup(5150), o2 = m2.players[11 + 9];
         place(o2, -12, 0, Math.PI); m2.ball.place(o2.x - 0.45, 0); m2.setOwner(o2);
-        m2.protectT = 0; m2.startSkill(o2, 'cut', 1);
-        c2.cercar.corteContraCerco = `proteção ${withJ} s e saída ${spJ} m/s cercado; ${+m2.protectT.toFixed(2)} s e ${+o2.skillSpeed.toFixed(2)} m/s livre`;
+        // Tempo protegido do corte (o drible espera a bola servir antes de começar).
+        const protegido = (mm, p) => {
+          mm.startSkill(p, 'cut', 1);
+          for (let i = 0; i < 40 && !p.sk; i++) { c.jockey = true; mm.step(1 / 60, IDLE_INPUT); mm.events.length = 0; }
+          if (!p.sk) return 'não saiu';
+          let n = 0;
+          for (let t = 0; t < p.skillDur; t += 1 / 60) if (janelaEm(p.sk.def, t, { tempo: p.sk.opts.tempo, protecao: p.sk.prot }) === 'protegido') n++;
+          return `${(n / 60).toFixed(2)} s de ${p.skillDur.toFixed(2)}`;
+        };
+        c2.cercar.corteContraCerco = `protegido ${protegido(m, o)} cercado; ${protegido(m2, o2)} livre`;
       }
 
       // 3) Proteção de bola: humano parado com a bola, marcador da IA colado por
@@ -542,13 +564,13 @@
           place(a, x, 0, 0); m.ball.place(x + 0.45, 0); m.setOwner(a); m.controlled = a; m.autoSwitchPending = false;
           place(d, x - 1, 0.3, 0);
           m.events.length = 0;
-          m.foul(d, a, 'behind');
+          m.foul(d, a, 'behind', false); // de pé
           const out = { vantagem: m.events.some((e) => e.type === 'advantage'), voltou: false, seguiu: false, local: null };
           for (let i = 0; i < 200; i++) {
             if (loseAfter && i === loseAfter) { place(t, m.ball.x + 0.5, m.ball.z, Math.PI); m.setOwner(t); }
             m.step(1 / 60, { ...IDLE_INPUT, moveX: 1 });
             for (const e of m.events) {
-              if (e.type === 'out' && e.kind === 'foul') { out.voltou = true; out.local = +m.ball.x.toFixed(1); }
+              if (e.type === 'out' && e.kind === 'foul') { out.voltou = true; out.local = +(m.parada || m.ball).x.toFixed(1); }
               if (e.type === 'advantageOver' && !e.called) out.seguiu = true;
             }
             m.events.length = 0;
@@ -616,7 +638,7 @@
 
       // 9) Bola parada: pênalti, escanteio e falta com barreira (IA contra IA).
       {
-        const pen = { n: 0, gol: 0, defesa: 0, fora: 0, cantoDoGoleiroCerto: 0 };
+        const pen = { n: 0, gol: 0, defesa: 0, fora: 0 };
         for (let s = 0; s < 40; s++) {
           const m = new Match({ seed: 5700 + s, demo: true }); m.phase = 'play';
           m.restart(0, HL - PITCH.penaltySpot, 0, 'penalty', m.players[9]);
@@ -683,7 +705,7 @@
         for (let s = 0; s < n; s++) {
           const side = s % 2; // o time testado alterna entre 0 e 1
           const m = new Match({ seed: seed0 + s, demo: true, duration: dur, ...mk(side) });
-          for (let i = 0; i < 60 * (dur + 80) && m.phase !== 'fulltime'; i++) {
+          for (let i = 0; i < 60 * (dur + 160) && m.phase !== 'fulltime'; i++) {
             m.step(1 / 60);
             for (const e of m.events) if (e.type === 'shot') { if (e.team === side) r.sf++; else r.sa++; }
             m.events.length = 0;
@@ -760,19 +782,19 @@
           // Três atacantes no ponto (desmarque em curso para ficarem lá, senão a IA os leva embora).
           if (crowd) for (const [k, ox, oz] of [[10, -0.8, 1.4], [7, 1, -1.5]]) { const q = m.players[k]; place(q, spot[0] + ox, spot[1] + oz); q.runT = 3; q.runX = q.x; q.runZ = q.z; }
           place(m.players[11 + 2], HL - 14, -10, Math.PI); place(m.players[11 + 3], HL - 14, 10, Math.PI); // linha de impedimento
-          // Bola lançada direto para cair no ponto na altura da cabeça (a mira do
-          // crossTo depende de kicks.js, que outro agente está mudando): acerta a
-          // velocidade pela trajetória prevista da própria partida.
+          // Bola lançada direto para cair no ponto na altura da cabeça (sem a mira de
+          // crosses.js, que escolheria outro lugar): acerta a velocidade pela
+          // trajetória prevista da própria partida.
           const b = m.ball; b.place(w.x + 0.5, w.z); m.owner = null; m.lastTouch = w; m.lastHow = 'foot';
           const tx = fw.x, tz = fw.z; let k = 1;
           for (let it = 0; it < 6; it++) {
             const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz), T = 1.3, h = d / T * k;
             b.x = w.x + 0.5; b.z = w.z; b.y = 0.11; b.vx = dx / d * h; b.vz = dz / d * h; b.vy = 1.5 / T + 4.9 * T; b.spinY = 0; b.topSpin = 0;
-            m.path.tick = -1; const P = m.ballPath();
+            const P = m.ballPath();
             let land = null; for (let i = 1; i < P.n; i++) if (P.y[i] < 1.7 && P.y[i] < P.y[i - 1]) { land = Math.hypot(P.x[i] - b.x, P.z[i] - b.z); break; }
             k = Math.max(0.7, Math.min(1.4, land ? k * d / land : k * 0.92));
           }
-          m.path.tick = -1; m.kickSeq = (m.kickSeq || 0) + 1; m.crossAim = { x: tx, z: tz, id: fw.id };
+          m.kickSeq = (m.kickSeq || 0) + 1; m.crossAim = { x: tx, z: tz, id: fw.id };
           let res = '';
           stepN(m, 60 * 3, null, (mm, evs) => {
             if (evs.some((e) => e.type === 'punch')) res = 'socou';

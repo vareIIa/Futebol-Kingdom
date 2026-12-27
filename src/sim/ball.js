@@ -5,6 +5,7 @@ export class Ball {
     this.x = 0; this.y = BALL.radius; this.z = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.spinY = 0; // efeito lateral (rad/s)
+    this.topSpin = 0; // para a frente (+) ou para trás (-)
     this.decel = BALL.rollDecel; // a partida aumenta durante a condução
     this.px = 0; this.py = BALL.radius; this.pz = 0;
   }
@@ -28,8 +29,8 @@ export class Ball {
     if (sp > 0.001) {
       const k = BALL.airDrag * sp * dt;
       this.vx -= this.vx * k; this.vy -= this.vy * k; this.vz -= this.vz * k;
-      if (airborne && this.spinY !== 0) {
-        const m = BALL.magnus * this.spinY * dt;
+      if (this.spinY !== 0) {
+        const m = (airborne ? BALL.magnus : BALL.curl) * this.spinY * dt;
         const vx = this.vx, vz = this.vz;
         this.vx += -vz * m;
         this.vz += vx * m;
@@ -43,8 +44,9 @@ export class Ball {
       this.y = r;
       if (this.vy < 0) {
         if (-this.vy > BALL.minBounce) {
+          const k = Math.max(BALL.bounceFriction, 1 + BALL.graze * this.vy / (Math.hypot(this.vx, this.vz) || 1));
           this.vy = -this.vy * BALL.restitution;
-          this.vx *= BALL.bounceFriction; this.vz *= BALL.bounceFriction;
+          this.vx *= k; this.vz *= k;
         } else {
           this.vy = 0;
         }

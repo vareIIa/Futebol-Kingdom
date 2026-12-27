@@ -12,6 +12,8 @@ import { nextFixture } from './agenda.js';
 import { derbyOf, hurtCap } from './match.js';
 import { payroll, book } from './finance.js';
 import { injure } from './growth.js';
+import { lifeFx, nameOf } from './vida.js';
+import { lanca } from './conta.js';
 
 const poolOf = (c) => (c.mode === 'player' ? PLAYER_EVENTS : MANAGER_EVENTS);
 export const eventById = (id) => PLAYER_EVENTS.find((e) => e.id === id) || MANAGER_EVENTS.find((e) => e.id === id);
@@ -19,7 +21,7 @@ export const absWeek = (c) => (c.year - c.startYear) * LAST_WEEK + c.week;
 const meOf = (c) => (c.mode === 'player' ? c.players[c.me.id] : null);
 
 // O que as condições dos modelos enxergam.
-function contextOf(c) {
+export function contextOf(c) {
   const p = meOf(c), who = c.mode === 'player' ? c.me : c.boss, next = nextFixture(c);
   const x = { c, p, next, me: c.me, boss: c.boss, club: c.clubs[c.clubId], last: who.last || null, win: windowOf(c.week), derby: !!next && next.w === c.week && !!derbyOf(next), home: !!next && next.h === c.clubId };
   x.since = (flag) => absWeek(c) - (who.flags[flag] || absWeek(c));
@@ -66,13 +68,15 @@ export function rollEvent(c, odds = 0.62) {
 const FX_LABEL = {
   trust: 'Confiança do técnico', morale: 'Moral', fans: 'Torcida', energy: 'Fôlego', squad: 'Clima do elenco', wage: 'Dinheiro', cash: 'Dinheiro', agent: 'Empresário',
   board: 'Paciência da diretoria', rest: 'Fôlego do elenco', pay: 'Caixa do clube', gem: 'Base', hurt: 'Risco de lesão', attr: 'Atributos', star: 'Jogador', alt: 'Posição nova', captain: 'Faixa de capitão', number: 'Camisa nova',
+  fol: 'Seguidores', foco: 'Treino', cache: 'Cachê', cura: 'Recuperação',
 };
-const SIZE = { trust: 4, morale: 6, fans: 5, energy: 7, squad: 4, wage: 1.5, agent: 2, board: 5, rest: 8, pay: 0.4, gem: 1, hurt: 0.1 };
+const SIZE = { trust: 4, morale: 6, fans: 5, energy: 7, squad: 4, wage: 1.5, agent: 2, board: 5, rest: 8, pay: 0.4, gem: 1, hurt: 0.1, fol: 5, bond: 7 };
 // Efeito no jogador citado, num número só: moral e fôlego valem um; fase e atributo, dez.
 const starSum = (s) => (s.morale || 0) + (s.energy || 0) + (s.form || 0) * 10 + (s.attr || 0) * 10;
 // Resumo do efeito para a tela mostrar antes da escolha: [{ key, label, dir, size 1..2 }].
-function hints(fx, who) {
+export function hints(c, fx, who) {
   const out = [];
+  for (const k in (fx && fx.bond) || {}) if (fx.bond[k]) out.push({ key: 'bond', label: nameOf(c, k), dir: Math.sign(fx.bond[k]), size: Math.abs(fx.bond[k]) >= SIZE.bond ? 2 : 1 });
   for (const k in fx || {}) {
     if (!FX_LABEL[k] || k === 'agent') continue;
     const v = typeof fx[k] === 'number' ? fx[k] : k === 'attr' ? Object.values(fx[k]).reduce((s, n) => s + n, 0) : k === 'star' ? starSum(fx[k]) : 1;
@@ -88,7 +92,7 @@ export function eventView(c, stop) {
     playerId: mate ? mate.id : null, title: fill(e.title, stop.v), text: fill(e.text, stop.v),
     choices: e.ch.map((ch, i) => {
       const o = ch.odds == null ? null : clamp(oddsOf(ch, x), 0.02, 0.98);
-      return { index: i, label: fill(ch.t, stop.v), gamble: o != null, odds: o == null ? null : o >= 0.75 ? 'Quase certo' : o >= 0.55 ? 'Boa chance' : o >= 0.4 ? 'Meio a meio' : o >= 0.2 ? 'Arriscado' : 'Loucura', hints: hints(o == null ? ch.fx : ch.ok.fx, stop.v), badHints: o == null ? [] : hints(ch.no.fx, stop.v) };
+      return { index: i, label: fill(ch.t, stop.v), gamble: o != null, odds: o == null ? null : o >= 0.75 ? 'Quase certo' : o >= 0.55 ? 'Boa chance' : o >= 0.4 ? 'Meio a meio' : o >= 0.2 ? 'Arriscado' : 'Loucura', hints: hints(c, o == null ? ch.fx : ch.ok.fx, stop.v), badHints: o == null ? [] : hints(c, ch.no.fx, stop.v) };
     }),
   };
 }
@@ -98,12 +102,13 @@ export function applyChoice(c, stop, index) {
   const e = eventById(stop.ev), ch = e.ch[index] || e.ch[0], r = rngOf(c);
   let side = ch, good = null;
   if (ch.odds != null) { good = chance(r, clamp(oddsOf(ch, contextOf(c)), 0.02, 0.98)); side = good ? ch.ok : ch.no; }
-  const changes = applyFx(c, r, side.fx || {}, stop.v);
+  const changes = applyFx(c, r, side.fx || {}, stop.v, fill(e.title, stop.v));
   return { text: fill(side.r, stop.v), good, changes };
 }
 
 const step = (o, k, d, a = 0, b = 100) => { const v = o[k]; o[k] = round(clamp(v + d, a, b), 1); return round(o[k] - v, 1); };
-function applyFx(c, r, fx, v) {
+// label: o nome da linha no extrato, quando há dinheiro no meio.
+export function applyFx(c, r, fx, v, label) {
   const out = [], me = c.me, boss = c.boss, p = meOf(c), who = me || boss, club = c.clubs[c.clubId];
   const note = (key, delta, text = null) => { if (delta) out.push({ key, label: FX_LABEL[key], delta, text }); };
   if (fx.trust && me) note('trust', step(me, 'trust', fx.trust * (fx.trust > 0 ? ease(me.trust) * (me.persona.humilde >= 8 ? 1.15 : 1) : 1)));
@@ -112,7 +117,8 @@ function applyFx(c, r, fx, v) {
   if (fx.fans) note('fans', me ? step(me, 'fans', fx.fans * (fx.fans > 0 ? ease(me.fans) : 1) * (me.persona.provocador >= 8 ? 1.25 : 1)) : step(club, 'fans', fx.fans, 5, 98));
   if (fx.squad) { for (const q of squadOf(c, c.clubId)) if (q !== p) q.morale = clamp(q.morale + fx.squad * 0.8, 5, 99); note('squad', fx.squad); }
   const cash = (fx.cash || 0) + (fx.wage ? nice(Math.max(p ? p.wage : 0, p ? marketWage(p.ovr) * 0.6 : 0) * Math.abs(fx.wage)) * Math.sign(fx.wage) : 0);
-  if (cash && me) { const real = Math.max(cash, -me.cash); me.cash += real; note('cash', real, money(real)); }
+  if (cash && me) { const real = lanca(c, label, cash); note('cash', real, money(real)); }
+  if (me) lifeFx(c, fx, (key, name, delta, text) => out.push({ key, label: name, delta, text }));
   if (fx.attr && p) for (const k in fx.attr) { p.attrs[k] = cent(clamp(p.attrs[k] + fx.attr[k], 1, 99)); }
   if (fx.attr && p) { refresh(p); out.push({ key: 'attr', label: 'Atributos', delta: 1, attrs: fx.attr }); }
   if (fx.agent && me) { me.agent.xp = Math.max(0, me.agent.xp + fx.agent * 0.34); note('agent', fx.agent); }
@@ -138,7 +144,7 @@ function applyFx(c, r, fx, v) {
       out.push({ key: 'star', label: q.name, delta: starSum(fx.star), text: said.join(' e ') });
     }
   }
-  if (fx.flag) who.flags[fx.flag] = absWeek(c);
+  if (fx.flag) who.flags[fx.flag] = Math.max(1, absWeek(c)); // o prólogo é a semana zero
   if (fx.unflag) delete who.flags[fx.unflag];
   return out;
 }

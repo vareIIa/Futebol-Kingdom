@@ -8,20 +8,26 @@
 // quando a animação ou a simulação ganharem campos novos.
 
 const primitive = (v) => v === null || (typeof v !== 'object' && typeof v !== 'function');
+// Planos do jogador que o desenho também lê (sem eles, na repetição o pé não se
+// prepara para o toque e o drible sai sem o seu caminho): o próximo toque da
+// condução, que a simulação vai mudando (cópia por tick), o drible em curso, o
+// pedido à espera da bola e quem ele marca (a referência basta).
+const PLANOS = { tp: (v) => ({ ...v }), sk: (v) => v, sklEsp: (v) => v, mark: (v) => v };
 
 class Track {
   // keepAll: guarda também objetos (cópia do estado ao vivo, para restaurar tudo).
   constructor(obj, size, keepAll = false) {
     this.obj = obj;
     this.keepAll = keepAll;
-    this.keys = Object.keys(obj).filter((k) => keepAll || primitive(obj[k]));
+    this.keys = Object.keys(obj).filter((k) => keepAll || primitive(obj[k]) || PLANOS[k]);
+    this.copia = this.keys.map((k) => PLANOS[k] || null);
     this.ring = Array.from({ length: size }, () => new Array(this.keys.length));
   }
 
   save(slot) {
     const row = this.ring[slot], o = this.obj, K = this.keys;
     // Campo que virou objeto (ex.: chute armado) não é gravado: fica o valor ao vivo.
-    for (let i = 0; i < K.length; i++) { const v = o[K[i]]; row[i] = this.keepAll || primitive(v) ? v : undefined; }
+    for (let i = 0; i < K.length; i++) { const v = o[K[i]]; row[i] = this.keepAll || primitive(v) ? v : this.copia[i] ? this.copia[i](v) : undefined; }
   }
 
   load(slot) {
@@ -102,7 +108,7 @@ export class ReplayPlayer {
     this.from = Math.max(this.rec.oldest + 1, from);
     this.to = Math.min(this.rec.count - 1, to);
     this.cursor = this.from;
-    this.speed = speed;
+    this.speed = speed; this.rate = speed;
     this.active = true;
     this.elapsed = 0;
   }
@@ -112,7 +118,8 @@ export class ReplayPlayer {
     if (!this.active) return -1;
     this.elapsed += dt;
     // Câmera lenta com "rampa": começa um pouco mais rápido e desacelera no lance.
-    this.cursor += (dt * this.speed) / tickDt;
+    this.rate = this.speed * (1 + 0.7 * Math.max(0, 1 - this.elapsed / 0.9) ** 2);
+    this.cursor += (dt * this.rate) / tickDt;
     if (this.cursor >= this.to) { this.stop(); return -1; }
     const n = Math.floor(this.cursor);
     this.rec.apply(n);

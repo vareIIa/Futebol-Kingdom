@@ -3,16 +3,18 @@
 //
 // Estado novo da simulação (pode ainda não existir: ausente = falso/neutro):
 // p.tackleKind ('poke' | 'block'), p.tackleWon, p.duel/p.duelSide, p.jockey, p.shield.
+import { PLAYER } from '../../../config.js';
 import { clamp } from '../../../sim/util.js';
 import { lerp, smooth } from '../rig.js';
 import { applyGesture } from '../timeline.js';
 import { REG } from './celebrate.js';
+import { tropeco } from './react.js';
 
-// Botes, escritos para a perna direita; contato em t = 0 (0,12 s depois do início).
+// Botes, escritos para a perna direita; contato em t = 0 (perna toda esticada).
 const TACKLES = {
   // Cutucada: rápida, a perna estica e a ponta do pé tira a bola; o corpo fica
   // mais alto e o quadril gira para alcançar mais longe.
-  poke: { at: 0.12, lag: { legs: 0, hips: -0.02, torso: 0.02, arms: 0.05, head: -0.03 },
+  poke: { lag: { legs: 0, hips: -0.02, torso: 0.02, arms: 0.05, head: -0.03 },
     set: {
       thR: [[-0.12, 0.15], [-0.02, 1.0], [0.04, 1.05], [0.12, 0.7]],
       knR: [[-0.12, -0.7], [-0.03, -0.25], [0.02, -0.08], [0.12, -0.3]],
@@ -32,7 +34,7 @@ const TACKLES = {
     } },
   // Bloqueio: o jogador se planta, abaixa e põe a parte de dentro do pé na
   // frente da bola; ombros de frente, os dois braços abertos para segurar o choque.
-  block: { at: 0.12, lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.05, head: -0.02 },
+  block: { lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.05, head: -0.02 },
     set: {
       thR: [[-0.12, 0.1], [-0.02, 0.62], [0.12, 0.55]],
       knR: [[-0.12, -0.6], [0, -0.4], [0.12, -0.45]],
@@ -75,20 +77,25 @@ const GETUP_SLIDE = { lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.02, head: 0.
   },
   add: { roll: [[0, -0.22], [0.15, -0.16], [0.3, -0.04], [0.55, 0]] } };
 
-// Bote em curso: escolhe a forma e a perna (a do lado da bola) no começo. O
-// contato da linha do tempo acompanha a distância até a bola (a simulação
-// resolve o bote assim que a bola entra no alcance, às vezes no primeiro tick).
-function tacklePose(v, t, hasBall, ball) {
+const PRESSA = 2.2; // o gesto pode se adiantar para alcançar o contato, até isso vezes o tempo real
+
+// Bote em curso: escolhe a forma e a perna (a do lado da bola) no começo. A linha
+// do tempo segue o pé da simulação (lunge.js): prepara, estica até o alcance todo e
+// segura esticado até tocar ou acabar. Com a bola perto o contato vem antes, e o
+// gesto se apressa sem saltar.
+function tacklePose(v, t, ka, ball) {
   const p = v.p;
   if (!v.tk || v.tk.id !== v.actStart) {
     const side = Math.cos(p.facing) * (ball.z - p.z) - Math.sin(p.facing) * (ball.x - p.x);
-    v.tk = { id: v.actStart, kind: p.tackleKind === 'block' ? 'block' : 'poke', dir: side < -0.05 ? -1 : 1, tr: -0.12 };
+    v.tk = { id: v.actStart, kind: p.tackleKind === 'block' ? 'block' : 'poke', dir: side < -0.05 ? -1 : 1, tr: -0.12, el: 0 };
   }
   // A simulação pode mudar a forma logo depois do começo (campo escrito no mesmo tick).
   if (p.tackleKind === 'block' || p.tackleKind === 'poke') v.tk.kind = p.tackleKind;
-  const G = TACKLES[v.tk.kind];
+  const G = TACKLES[v.tk.kind], block = v.tk.kind === 'block', el = ka * (v.actT0 || 0.3);
   const d = Math.hypot(ball.x - p.x, ball.z - p.z);
-  v.tk.tr = Math.max(v.tk.tr, clamp(-(d - 0.95) / 9.5, -0.12, 0));
+  const to = clamp(Math.max(el - (block ? PLAYER.blockWind : PLAYER.pokeFull), -(d - 0.95) / 9.5), -0.12, 0.03);
+  v.tk.tr += clamp(to - v.tk.tr, 0, PRESSA * Math.max(0, el - v.tk.el));
+  v.tk.el = el;
   applyGesture(t, G, v.tk.tr, v.tk.dir, 1, v.style.lag);
   v.tackleLeg = v.tk.dir > 0 ? 1 : 0;
 }
@@ -101,7 +108,7 @@ function tackleRecover(v, t, ka, hasBall) {
   if (v.tk) {
     const el = ka * (v.actT0 || 0.3), G = TACKLES[v.tk.kind];
     const w = 1 - smooth(0.06, 0.2, el);
-    if (w > 0) applyGesture(t, G, Math.max(v.tk.tr, 0) + el, v.tk.dir, w, v.style.lag);
+    if (w > 0) applyGesture(t, G, Math.min(v.tk.tr + PRESSA * el, Math.max(v.tk.tr, 0) + el), v.tk.dir, w, v.style.lag);
   }
   const won = p.tackleWon !== undefined ? !!p.tackleWon : hasBall;
   const b = Math.sin(Math.PI * Math.min(1, ka * 1.3)) * smooth(0.02, 0.15, ka * (v.actT0 || 0.3));
@@ -127,7 +134,7 @@ export function defensePose(v, t, ka, hasBall, ball) {
   const p = v.p;
   if (p.mood === 'caiu') return; // no chão pela falta: react.js (fallPose)
   if (p.action === 'tackle') {
-    tacklePose(v, t, hasBall, ball);
+    tacklePose(v, t, ka, ball);
   } else if (p.action === 'slide') {
     // Carrinho: o corpo desce de lado ao entrar, desliza deitado e a perna de
     // baixo dobra; os braços apoiam para trás.
@@ -167,13 +174,7 @@ export function defensePose(v, t, ka, hasBall, ball) {
     if (!S.P && d > 0.2 && v.standing && v.plant) S.P = v.plant.map((q) => ({ x: q.x, z: q.z }));
     if (S.P) for (let i = 0; i < 2; i++) { v.plant[i].x = S.P[i].x; v.plant[i].z = S.P[i].z; }
   } else if (p.action === 'stun') {
-    // Levou o desarme: tropeça — o corpo vai para a frente, uma perna cede, os
-    // braços se abrem para não cair, e ele se recompõe.
-    const b = Math.sin(Math.PI * ka), side = (p.id & 1) ? 1 : -1;
-    t.lean = lerp(t.lean, -0.45, b); t.roll += side * 0.18 * b; t.twist += side * 0.25 * b;
-    t.shL = 0.9 * b + 0.3 * Math.sin(ka * 9); t.shR = 0.7 * b - 0.3 * Math.sin(ka * 9 + 1); t.abd = 0.25 + 0.55 * b;
-    t.elL = t.elR = 0.5; t.drop = 0.12 * b; t.nod = 0.2 * b;
-    if (side > 0) t.knR -= 0.5 * b; else t.knL -= 0.5 * b;
+    tropeco(v, t, ka);
   } else if (p.action === 'recover') {
     if (v.actFrom === 'slide') {
       // A linha do tempo é de 0,55 s: esticada ou encolhida para a duração real.

@@ -101,7 +101,7 @@ export const benchMethods = {
   setTactics(team, t) { this.teams[team].tactics = { mentality: 0, press: 0.5, line: 0.5, width: 0.5, ...this.teams[team].tactics, ...t }; },
 
   // Bola parada: a hora em que a troca pode ser feita (a comemoração não conta).
-  ballStopped() { return this.phase === 'kickoff' || this.phase === 'restart' || !!this.deadBall; },
+  ballStopped() { return !this.parada && (this.phase === 'kickoff' || this.phase === 'restart' || !!this.deadBall); },
 
   subsLeft(team) { return BENCH.subs - this.subsMade[team] - this.subQueue.filter((s) => s.team === team).length; },
 

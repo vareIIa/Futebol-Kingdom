@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Corpo — medidas</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #dfe6f0; font: 12px ui-monospace, Consolas, monospace; }
+    pre { margin: 8px; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <pre id="txt"></pre>
+  <!--
+    Ferramenta de desenvolvimento: da cintura para cima nas viradas. Muitas viradas em
+    momentos diferentes da passada, somadas e alinhadas no comando (o balanço da passada
+    se cancela na média). Sem WebGL. ?raiz=/estavel/src mede outra cópia; ?id=9 o jogador.
+      reage   ms do comando até cada parte ter virado 3 graus: olhar / ombros / quadril
+      pico    ms do comando até a maior velocidade de giro de cada uma, no mundo
+      deita   correlação entre a inclinação do tronco e a aceleração, os dois como vetor
+              no mundo (e com que atraso, ms, ela é maior) · maior inclinação (graus)
+      braço   ângulo do braço no mundo, menor / maior (graus) · % do tempo com o cotovelo
+              atrás do tronco
+    Resultado em window.res e no texto; o título vira "pronto".
+  -->
+  <script type="module">
+    import * as THREE from 'three';
+    const q = new URLSearchParams(location.search), raiz = q.get('raiz') || new URL('../src', location.href).pathname;
+    const { Match, IDLE_INPUT } = await import(raiz + '/sim/match.js');
+    const { PlayerView } = await import(raiz + '/render/actors.js');
+    const DT = 1 / 60, SUB = 2, H = DT / SUB, N = 24, DEPOIS = 60;
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), g = (x) => +(x * 180 / Math.PI).toFixed(1), ms = (i) => Math.round(i * H * 1000);
+    const media = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    // ang: quanto vira · pique · bola: conduzindo
+    const CENAS = { vira90: [Math.PI / 2, 0, 0], vira90pique: [Math.PI / 2, 1, 0], vira180: [Math.PI, 0, 0], vira180pique: [Math.PI, 1, 0], bola90: [Math.PI / 2, 0, 1], bola180: [Math.PI, 0, 1] };
+    const rumo = (o) => { const e = o.matrixWorld.elements; return Math.atan2(e[2], e[0]); }; // para onde a frente da junta aponta
+
+    function mede([ang, sprint, bola]) {
+      const m = new Match({ seed: 7 }); m.duration = 1e6;
+      const p = m.players[+(q.get('id') || 9)], b = m.ball;
+      const longe = () => { for (const o of m.players) if (o !== p) { o.x = -48 + o.slot * 0.5; o.z = o.team ? 33 : -33; o.vx = o.vz = 0; } };
+      for (let i = 0; i < 70; i++) m.step(DT, IDLE_INPUT);
+      m.phase = 'play'; m.phaseT = 0; m.deadBall = null; m.deadBallT = 0; if (m.endSetPiece) m.endSetPiece();
+      for (const o of m.players) o.kick = null;
+      p.resetState(); p.x = -10; p.z = 0; p.facing = 0; p.savePrev(); b.place(-9.65, 0); m.setOwner(p); m.controlled = p; m.buf = null; m.charge = 0;
+      const pv = new PlayerView(new THREE.Scene(), p); PlayerView.match = m;
+      // Quantos subquadros em cada comando; antes dele (4 passos) sai o "parado" da média.
+      const ANTES = 4 * SUB, L = ANTES + DEPOIS * SUB, soma = [0, 1, 2].map(() => new Float64Array(L));
+      const ac = [], inc = [], bracos = []; let atras = 0, nb = 0, maior = 0, h = 0, lado = 1;
+      const v = new THREE.Vector3(), w = new THREE.Vector3();
+      const passo = (e, faz) => {
+        p.stamina = 1; if (!bola) { m.controlled = p; m.owner = null; m.passTarget = null; b.place(p.x + 14 * Math.cos(h), p.z + 14 * Math.sin(h)); }
+        m.step(DT, { ...IDLE_INPUT, ...e }); m.events.length = 0; longe();
+        for (let s = 1; s <= SUB; s++) { pv.update(s / SUB, H, false, m.owner === p, b); pv.root.updateMatrixWorld(true); if (faz) faz(s); }
+      };
+      const vai = () => ({ moveX: Math.cos(h), moveZ: Math.sin(h), sprint: !!sprint });
+      const olha = () => [rumo(pv.head), rumo(pv.spine), rumo(pv.body)];
+      for (let k = 0; k < N; k++) {
+        for (let i = 0; i < 50 + (k * 7) % 23; i++) passo(vai());
+        const C = [[], [], []]; let ant = olha(), ac0 = [0, 0, 0], r0 = null;
+        const guarda = (s) => {
+          const r = olha(); r.forEach((x, j) => { ac0[j] += wrap(x - ant[j]); C[j].push(ac0[j]); }); ant = r;
+          if (s !== SUB) return;
+          pv.head.getWorldPosition(v); pv.body.getWorldPosition(w); v.sub(w); const t = Math.hypot(v.x, v.y, v.z);
+          inc.push([v.x / t, v.z / t, p.vx, p.vz]); ac.push([p.ax, p.az]); maior = Math.max(maior, Math.acos(v.y / t));
+          for (const a of [pv.armL, pv.armR]) {
+            a.shoulder.getWorldPosition(v); a.elbow.getWorldPosition(w); const f = (w.x - v.x) * Math.cos(p.facing) + (w.z - v.z) * Math.sin(p.facing);
+            bracos.push(Math.atan2(f, v.y - w.y)); nb++; if (pv.spine.worldToLocal(w).x < -0.03) atras++;
+          }
+        };
+        for (let i = 0; i < 4; i++) passo(vai(), guarda);
+        lado = k < N / 2 ? 1 : -1; h += lado * ang; // (sempre para o mesmo lado: anda em quadrado e não sai do campo)
+        for (let i = 0; i < DEPOIS; i++) passo(vai(), guarda);
+        const fim = Math.sign(C[2][L - 1] - C[2][ANTES]) || 1; // (meia-volta: pelo lado que ele escolheu)
+        for (let j = 0; j < 3; j++) for (let i = 0; i < L; i++) soma[j][i] += fim * (C[j][i] - C[j][ANTES - 1]) / N;
+      }
+      PlayerView.match = null;
+      const T = soma.map((a) => {
+        // (Velocidade de giro em ±2 subquadros.)
+        let pico = 0, qual = 0, reage = null;
+        for (let i = ANTES; i < L - 2; i++) { const x = a[i + 2] - a[i - 2]; if (x > pico) { pico = x; qual = i; } if (reage === null && a[i] > 0.052) reage = i; }
+        return { reage: ms((reage ?? L) - ANTES + 1), pico: ms(qual - ANTES + 1), v: Math.round(pico / (4 * H) * 180 / Math.PI) };
+      });
+      // Inclinação sem a parte que é só da corrida (proporcional à velocidade).
+      let sv = 0, si = 0; for (const [x, z, vx, vz] of inc) { sv += vx * vx + vz * vz; si += x * vx + z * vz; }
+      const I = inc.map(([x, z, vx, vz]) => [x - vx * si / sv, z - vz * si / sv]);
+      const corr = (d) => { let a = 0, b2 = 0, c = 0; for (let i = d; i < I.length; i++) { const A = ac[i - d], B = I[i]; a += A[0] * B[0] + A[1] * B[1]; b2 += A[0] ** 2 + A[1] ** 2; c += B[0] ** 2 + B[1] ** 2; } return a / Math.sqrt(b2 * c); };
+      let melhor = [0, corr(0)]; for (let d = 1; d < 10; d++) if (corr(d) > melhor[1]) melhor = [d, corr(d)];
+      window.bruto = { ac, I };
+      return { T, corr0: +corr(0).toFixed(2), corr: +melhor[1].toFixed(2), atraso: Math.round(melhor[0] * DT * 1000), maior: g(maior), braco: [g(Math.min(...bracos)), g(Math.max(...bracos))], atras: Math.round(100 * atras / nb) };
+    }
+    const L = []; window.res = {};
+    for (const n of (q.get('cenas') || Object.keys(CENAS).join()).split(',')) {
+      const R = window.res[n] = mede(CENAS[n]), c = (k) => R.T.map((t) => t[k]).join(' / ');
+      L.push(`${n.padEnd(13)} reage ${c('reage')} · pico ${c('pico')} ms (${c('v')} °/s) · deita ${R.corr0} (${R.corr} com ${R.atraso} ms) até ${R.maior}° · braço ${R.braco.join(' a ')}° atrás ${R.atras}%`);
+      document.getElementById('txt').textContent = L.join('\n'); await new Promise((r) => setTimeout(r));
+    }
+    window.linhas = L; document.title = 'pronto';
+  </script>
+</body>
+</html>

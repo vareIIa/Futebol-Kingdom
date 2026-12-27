@@ -12,8 +12,9 @@
 // As mãos encostam por reach.js (aim: palma num ponto da camisa, do braço, da bola);
 // os pés ficam plantados no mundo e só saem do lugar dando passo.
 //
-// Campos opcionais do jogador: menuEye = { x, y, z } (onde está a câmera: ele olha para
-// ela de vez em quando) e menuSide (+1 ou -1: lado para onde 'apresenta' aponta).
+// Campos opcionais do jogador: menuEye = { x, y, z } (onde está a câmera, ou com quem ele
+// conversa: olha para lá de vez em quando), menuSide (+1 ou -1: lado para onde 'apresenta'
+// aponta) e menuFala (está falando: a boca mexe e a cabeça marca as palavras).
 import * as THREE from 'three';
 import { BALL } from '../../../config.js';
 import { angleDiff, clamp } from '../../../sim/util.js';
@@ -182,9 +183,12 @@ const POSES = {
     if (L) { S.ab[1] = 0.6; S.el[1] = 1.3; S.sh[1] = -0.3; S.tw[1] = 1; onHip(v, 1, 1, Math.sin(M.br + 0.3)); } else { S.sh[1] += 0.12; S.el[1] += 0.1; }
   } },
 
+  conversa: { fid: [], f: converse },
   embaixadinha: { fid: [], free: true, f: juggle },
   apresenta: { fid: [], f: present },
   comemora: { fid: [], f: cheer },
+  taca: { fid: [], f: trophy },
+  mesa: { fid: [], fixWs: 0, f: desk },
   luvas: { fid: [], f: gloves },
   perfilado: { fid: [], calm: true, f: lineUp },
 };
@@ -292,6 +296,32 @@ function present(v, M) {
   S.head += sg * 0.12 * w; S.nod += 0.03; M.expr.smile = 0.45;
 }
 
+// ---------- conversa ----------
+// Em pé com alguém ao lado: quem fala explica com uma das mãos, solta, muda de mão; quem ouve
+// fica de braços soltos e concorda com a cabeça de vez em quando.
+function converse(v, M) {
+  const A = M.act && M.act.kind === 'papo' ? M.act : (M.act = { kind: 'papo', w: 0, on: 0, i: 1, duas: false, next: 0.15, sim: 1 + M.rnd() * 3 }), fala = !!v.p.menuFala;
+  if (!fala) { if (A.on) { A.on = 0; A.next = 0.1; } } else if ((A.next -= M.dt) <= 0) { A.on = 1 - A.on; A.next = A.on ? 1.1 + M.rnd() * 1.7 : 0.4 + M.rnd() * 1.1; if (A.on) { A.i = M.rnd() < 0.62 ? 1 : 0; A.duas = M.rnd() < 0.28; } }
+  A.w += (A.on - A.w) * (1 - Math.exp(-5.5 * M.dt));
+  const w = smooth(0, 1, A.w), t = M.clock;
+  S.nom[0].s = -0.14; S.nom[1].s = 0.14; S.gazeCam = 0.9; S.headK = 0.72; S.sh[0] += 0.04; S.sh[1] += 0.04; S.el[0] += 0.12; S.el[1] += 0.12;
+  for (let i = 0; i < 2; i++) {
+    const g = w * (i === A.i || A.duas ? 1 : 0.06), sg = SG(i), m = 0.024 * Math.sin(t * 4.6 + i * 1.7) + 0.013 * Math.sin(t * 7.7);
+    if (g < 0.01) continue;
+    // Palma meio aberta para cima, na altura da barriga.
+    aim(v, i, g, v.spine, set3([0, 0, 0], 0.31 + m * 0.4, 0.02 + m, sg * 0.19), set3(F3, 0.9, 0.34 + m * 5, -sg * 0.1), set3(N3, 0.05, 0.72, -sg * 0.72), set3(E3, -0.45, -1, sg * 0.5), 0.05, 0.14);
+    S.sh[i] += 0.42 * g; S.el[i] += 0.95 * g; S.fist[i] = lerp(S.fist[i], 0.02, g);
+  }
+  if (!fala && (A.sim -= M.dt) <= 0) { if (A.sim < -0.75) A.sim = 2.5 + M.rnd() * 4.5; else S.nod -= 0.1 * bell(-A.sim / 0.75) * (0.6 + 0.4 * Math.cos(A.sim * 17)); }
+}
+// A boca e a cabeça de quem fala, em qualquer pose.
+function talk(v, M) {
+  M.voz = (M.voz || 0) + ((v.p.menuFala ? 1 : 0) - (M.voz || 0)) * (1 - Math.exp(-10 * M.dt)); if (M.voz < 0.01) return;
+  const t = M.clock, w = M.voz;
+  M.expr.open = Math.max(M.expr.open, w * 0.46 * Math.max(0, 0.55 * Math.sin(t * 12.7) + 0.45 * Math.sin(t * 7.9 + 1) + 0.12)); M.expr.raise = Math.max(M.expr.raise, w * (0.16 + 0.2 * Math.max(0, Math.sin(t * 1.9))));
+  S.nod += w * (0.022 * Math.sin(t * 6.1) + 0.02 * Math.sin(t * 2.3)); S.head += w * 0.035 * Math.sin(t * 1.4); S.tilt += w * 0.03 * Math.sin(t * 1.1 + 2);
+}
+
 // ---------- comemora ----------
 // Vibra sem parar igual: punho, peito aberto gritando, dedo para o céu, escudo, palmas no alto.
 const CHEERS = {
@@ -366,6 +396,49 @@ function cheer(v, M) {
   // Quica de leve o tempo todo (joelhos), mais forte no gesto.
   S.drop += 0.012 + 0.008 * Math.sin(M.clock * 6.1); for (let j = 0; j < 2; j++) { S.el[j] = 0.55; S.ab[j] = 0.2; S.fist[j] = 0.6; }
   if (A.t <= C.d) { const D = CHEERS[A.name].d, w = smooth(0, 0.28, A.t) * (1 - smooth(D - 0.38, D, A.t)); CHEERS[A.name].f(v, M, w, A.t / D, A.t, A.i); }
+}
+
+// ---------- taça ----------
+// v.menuProp é um nó preso à coluna (x à frente, y para cima, z para a direita) onde a vitrine
+// pendura a taça, com a base em y = 0. As mãos seguram a base pelos dois lados: do peito ao
+// alto, sacode, e volta ao peito para ser olhada.
+const TACA = { sobe: 0.8, alto: 4.4, desce: 1.0, baixo: 3.4, raio: 0.136, h: 0.058 };
+function trophy(v, M) {
+  const P = v.menuProp || (v.menuProp = new THREE.Group()), C = TACA, A = M.act && M.act.kind === 'taca' ? M.act : (M.act = { kind: 'taca', t: -0.3 });
+  if (P.parent !== v.spine) v.spine.add(P);
+  A.t += M.dt; if (A.t > C.sobe + C.alto + C.desce + C.baixo) A.t = -0.3;
+  const t = A.t, up = smooth(0, C.sobe, t) * (1 - smooth(C.sobe + C.alto, C.sobe + C.alto + C.desce, t)), k = bell((t - 0.6) / 2.9), sh = Math.sin(t * 11.5) * k, sw = Math.sin(M.clock * 1.7), br = 0.004 * Math.sin(M.br);
+  // Sobe por fora do rosto, não através dele.
+  P.position.set(lerp(0.325, 0.07, up) + 0.17 * bell(up), lerp(-0.15, 0.875, up) + br + 0.022 * Math.abs(sh), 0.012 * sh);
+  P.rotation.set(0.07 * sh + 0.02 * sw * up, 0, lerp(-0.14, 0.04, up));
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i);
+    aim(v, i, 1, P, set3([0, 0, 0], 0, C.h, sg * C.raio), set3(F3, lerp(1, 0.35, up), lerp(0.25, 1, up), -sg * 0.12), set3(N3, 0, 0, -sg), set3(E3, lerp(-0.7, -0.05, up), lerp(-1, -0.4, up), sg * lerp(0.6, 1, up)), 0.24, 0.34);
+    S.sh[i] = lerp(0.6, 2.7, up); S.el[i] = lerp(1.4, 0.4, up); S.ab[i] = 0.25;
+  }
+  const olha = bell((t - 0.4) / 1.6), baixo = (1 - up) * bell((t - C.sobe - C.alto - C.desce - 0.2) / 2.4);
+  S.nom[0].s = -0.17; S.nom[1].s = 0.17; S.nom[0].f = 0.05; S.nom[1].f = -0.05; S.gazeCam = 0.85;
+  S.drop += 0.05 * bell((t + 0.3) / 0.55) + 0.010 * (1 - Math.cos(t * 11.5)) * k; S.lean += 0.06 * up - 0.02 * (1 - up) - 0.06 * bell((t + 0.3) / 0.55); S.nod += 0.3 * olha;
+  M.gzDown = 0.75 * baixo; M.expr.smile = 0.9; M.expr.open = 0.75 * k; M.expr.raise = 0.35;
+}
+
+// ---------- mesa (entrevista) ----------
+// Sentado atrás da mesa da vitrine (assento a 0,56 m, tampo a 0,81 m, que começa 0,2 m à frente do
+// quadril), com os antebraços no tampo. Ouve um pouco, fala um pouco; falando, uma das mãos se abre.
+const MESA = { quadril: 0.66, tampo: 0.815, pes: 0.33 };
+function desk(v, M) {
+  const C = MESA, A = M.act && M.act.kind === 'mesa' ? M.act : (M.act = { kind: 'mesa', fala: 0, w: 0, i: 1, next: 1.1, o: [{}, {}] });
+  if ((A.next -= M.dt) <= 0) { A.fala = 1 - A.fala; A.next = A.fala ? 3.5 + M.rnd() * 4 : 1.6 + M.rnd() * 2.8; if (A.fala) A.i = M.rnd() < 0.6 ? 1 : 0; }
+  A.w += (A.fala - A.w) * (1 - Math.exp(-4.5 * M.dt));
+  const w = smooth(0, 1, A.w), t = M.clock, b = 0.003 * Math.sin(M.br);
+  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.35; S.gazeCam = 0.75; S.lean -= 0.13 + 0.05 * w; S.nod += 0.05 + 0.03 * Math.sin(t * 2.3) * w; S.head += 0.05 * Math.sin(t * 1.3) * w;
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i), g = w * (i === A.i ? 1 : 0.12), m = 0.022 * Math.sin(t * 4.3 + i * 2) + 0.014 * Math.sin(t * 7.1), o = A.o[i];
+    o.f = C.pes + (i ? 0.04 : -0.03); o.s = sg * 0.16; o.y = FOOT; o.pitch = 0; o.yaw = 0.18; S.over[i] = o;
+    aim(v, i, 1, v.root, set3([0, 0, 0], lerp(0.44, 0.47, g), C.tampo + b + g * (0.125 + m), sg * lerp(0.095, 0.2, g)), set3(F3, lerp(0.5, 0.85, g), 0.38 * g, -sg * lerp(0.85, 0.12, g)), set3(N3, 0.1 * g, lerp(-1, 0.55, g), -sg * 0.75 * g), set3(E3, -0.5, -0.55, sg), lerp(0.2, 0.08, g), lerp(0.26, 0.14, g));
+    S.sh[i] = 0.55; S.el[i] = 1.2; S.ab[i] = 0.3;
+  }
+  M.expr.open = w * 0.4 * Math.max(0, 0.55 * Math.sin(t * 12.7) + 0.45 * Math.sin(t * 7.9 + 1) + 0.12); M.expr.raise = 0.22 * w; M.expr.smile = 0.15;
 }
 
 // ---------- luvas (goleiro) ----------
@@ -450,6 +523,8 @@ function weight(v, M, P, dt) {
 
 function gaze(v, M, dt) {
   const g = M.gz, B = M.watch;
+  // Trocou para onde olhar (corte de câmera, outra pessoa): vira logo.
+  if (g.eye !== v.p.menuEye) { g.eye = v.p.menuEye; g.next = 0; g.ja = true; }
   g.next -= dt;
   if (B) {
     v.head.getWorldPosition(_a); toRoot(v, _a, _a);
@@ -457,14 +532,16 @@ function gaze(v, M, dt) {
     g.ty = clamp(Math.atan2(wz, Math.max(0.12, wx)), -0.8, 0.8); g.tp = clamp(Math.atan2(B.y - _a.y, Math.max(0.2, Math.hypot(wx, wz))), -1.0, 0.75); g.next = 0;
   } else if (g.next <= 0) {
     const r = M.rnd(), E = v.p.menuEye;
-    if (r < S.gazeCam) {
+    if (r < S.gazeCam || g.ja) {
+      g.ja = false;
       g.ty = 0; g.tp = 0.02; g.cam = true;
-      if (E) { _a.set(E.x, E.y, E.z); toRoot(v, _a, _a); g.ty = clamp(Math.atan2(_a.z, _a.x), -1.1, 1.1); g.tp = clamp(Math.atan2(_a.y - 1.66, Math.hypot(_a.x, _a.z)), -0.4, 0.4); }
+      // (No primeiro quadro a matriz ainda é a de antes de ele ir para o lugar.)
+      if (E) { v.root.updateWorldMatrix(false, false); _a.set(E.x, E.y, E.z); toRoot(v, _a, _a); g.ty = clamp(Math.atan2(_a.z, _a.x), -1.1, 1.1); g.tp = clamp(Math.atan2(_a.y - 1.66, Math.hypot(_a.x, _a.z)), -0.4, 0.4); }
       g.next = 1.8 + M.rnd() * 3.4;
     } else {
       // Um lado, o outro, o chão à frente; longe quase sempre na horizontal.
       const q = M.rnd(); g.cam = false;
-      g.ty = (M.rnd() < 0.5 ? -1 : 1) * (0.25 + 0.65 * M.rnd()) * (M.calm ? 0.4 : 1); g.tp = q < 0.25 ? -0.55 : q < 0.4 ? 0.16 : 0.0 - 0.1 * M.rnd();
+      g.ty = (v.p.menuLado || (M.rnd() < 0.5 ? -1 : 1)) * (0.25 + 0.65 * M.rnd()) * (M.calm ? 0.4 : 1); g.tp = q < 0.25 ? -0.55 : q < 0.4 ? 0.16 : 0.0 - 0.1 * M.rnd();
       if (M.calm) g.tp *= 0.3;
       g.next = 0.9 + M.rnd() * 2.2;
     }
@@ -587,7 +664,7 @@ export function menuUpdate(v, dt) {
   if (name !== M.pose || (Number.isFinite(p.menuT) && p.menuT < M.seenT - 0.5 && p.menuT < 0.3)) {
     if (!first) takeSnap(v);
     M.from = first || !M.ball.on ? null : M.at.clone();
-    M.pose = name; M.t = 0; M.act = null; M.fid = null; M.fidNext = 3 + M.rnd() * 5; M.alt = undefined; M.wsNext = 0; M.calm = false; M.step = null; M.jit = null;
+    M.pose = name; M.t = 0; M.act = null; M.fid = null; M.fidNext = 3 + M.rnd() * 5; M.alt = undefined; M.wsNext = 0; M.calm = false; M.gzDown = 0; M.step = null; M.jit = null;
   }
   M.seenT = Number.isFinite(p.menuT) ? p.menuT : M.t;
   const P = POSES[name], X = M.expr;
@@ -602,7 +679,7 @@ export function menuUpdate(v, dt) {
     M.fidNext = (6 + M.rnd() * 10) * (P.every || 1);
   }
   weight(v, M, P, dt);
-  P.f(v, M, dt);
+  P.f(v, M, dt); talk(v, M);
   if (M.fid) {
     const F = FID[M.fid.n], t = (M.fid.t += dt), u = t / F.d;
     if (u >= 1) M.fid = null; else F.f(v, M, smooth(0, 0.38, t) * (1 - smooth(F.d - 0.42, F.d, t)), u, t, M.fid.i);

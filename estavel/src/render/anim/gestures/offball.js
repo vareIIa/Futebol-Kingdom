@@ -108,7 +108,9 @@ function idles(v, t, dt, calm, stopped, opp) {
     v.idleCd = (0.8 + v.rand() * 3.2) * (1 - 0.5 * tired);
   }
   const G = v.idleG;
-  v.idleW += ((calm && G && (G.walk || v.sp < 0.9) ? 1 : 0) - v.idleW) * k(calm ? 6 : 12);
+  // (O que se faz parado acaba na hora em que ele resolve correr, não quando já está correndo.)
+  const fica = calm && G && (G.walk || (v.sp < 0.9 && Math.hypot(p.tvx, p.tvz) < 1.2));
+  v.idleW += ((fica ? 1 : 0) - v.idleW) * k(fica ? 6 : 14);
   if (!G) return 0;
   v.idleClock += dt;
   if (v.idleClock > v.idleEnd || (v.idleW < 0.01 && v.idleClock > 0.2)) { v.idleG = null; v.idleName = ''; return 0; }
@@ -147,9 +149,10 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
 
   // ---- ombros virados para a bola (o quadril já vem aberto da simulação) ----
   const tb = free && v.toBall !== undefined ? clamp(v.toBall, -1.7, 1.7) : 0;
-  const want = clamp(tb * 0.3, -0.38, 0.38) * smooth(0.6, 2, v.sp) * (1 - 0.6 * smooth(5.5, 8, v.sp));
+  const want = clamp(tb * 0.3, -0.38, 0.38) * smooth(0.6, 2, v.sp) * (1 - 0.6 * smooth(5.5, 8, v.sp)) * (1 - smooth(0.3, 0.8, Math.abs(v.up.q)));
   v.trkY = (v.trkY || 0) + (want - (v.trkY || 0)) * k(3.5);
-  t.twist += v.trkY;
+  // (Só os ombros: o quadril e a cabeça ficam onde estão.)
+  t.twist -= v.trkY; t.yawP -= 0.5 * v.trkY; t.head -= 0.5 * v.trkY;
 
   // ---- olhar: a bola; de vez em quando, rápido, o adversário, o espaço, o gol ----
   const opp = nearOpp(p, 9);
@@ -188,13 +191,18 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
   }
 
   // ---- pedir a bola: braço para cima, ou apontando onde quer (desmarque) ----
-  const asks = !!(p.call || p.callShort || p.runCue);
+  // (No desmarque é por instantes, cada vez de um jeito: quem corre precisa do braço. Quem
+  // acabou de tocar já mostrou onde quer: after.js.)
+  const run = p.runT > 0 || p.runCue, rt = p.runDur - p.runT + 0.13 * (p.id % 5), n = Math.floor(rt / 1.7);
+  const asks = run ? !(p.depT >= 0) && rt - 1.7 * n < 0.8 : !!(p.call || p.callShort);
+  if (asks && v.callW < 0.05) v.callK = run && v.sp > 4 ? (p.id * 5 + n * 3) % 4 : 3;
   v.callW += ((free && asks && !p.mood ? 1 : 0) - v.callW) * k(9);
   if (v.callW > 0.01) {
     const w = v.callW, i = st.hand > 0 ? 1 : 0;
-    if ((p.runT > 0 || p.runCue) && v.sp > 4) {
-      const a = Math.atan2(p.vz, p.vx); arm(t, i, w, 1.3, 0.3);
-      pointTo(v, i, w, Math.cos(a), 0.05 + 0.08 * Math.sin(v.clock * 8), Math.sin(a));
+    if (v.callK < 3) {
+      const a = Math.atan2(p.vz, p.vx), baixo = v.callK === 1, mao = v.callK === 2;
+      arm(t, i, w, baixo ? 1.05 : 1.3, 0.3);
+      pointTo(v, i, w, Math.cos(a), (baixo ? -0.6 : mao ? -0.3 : 0.02) + 0.08 * Math.sin(v.clock * 9), Math.sin(a), mao ? 1 : -1);
     } else { const wv = Math.sin(v.clock * 7) * 0.05; arm(t, i, w, 2.6, 0.2); raised(v, i, w, 1.02, 0.12 + wv, 0.36 + wv); }
     t.nod += 0.08 * w;
   }

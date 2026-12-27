@@ -2,6 +2,7 @@
 import { store } from '../core/store.js';
 import { VERSION } from './flow.js';
 import { setCaps } from './finance.js';
+import { adoptLife, lifeRecap } from './vida.js';
 import { ageOf } from './players.js';
 import { WEEKS, positionOf, roundsPlayed } from './calendar.js';
 
@@ -48,6 +49,7 @@ export function deleteSave(slot) {
 // flow.js e escreva aqui como levar o salvamento anterior até ela.
 const STEPS = {
   1: (c) => { setCaps(c); return c; }, // o teto da folha passou a ser guardado no clube (clubs[id].cap)
+  2: (c) => { c.options.scenes = 'completas'; if (c.me) { adoptLife(c); if (c.over) c.over.life = lifeRecap(c); } return c; }, // a vida fora de campo (me.life)
 };
 export function migrate(raw) {
   if (!raw || typeof raw !== 'object' || !raw.v || !raw.clubs || !raw.players) return { ok: false, message: 'Esse arquivo não é uma carreira do Futebol Arcade.' };

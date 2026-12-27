@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Lance de partida</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 12px system-ui, sans-serif; }
+    canvas { display: block; }
+    p { margin: 4px 6px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <!--
+    Tira de quadros de um lance de uma partida da IA: roda a partida da semente até lá e desenha
+    um jogador de perto. É o par das medidas que devolvem semente, jogador e passo (estalos.js,
+    pernas.js, toque.js).
+      tools/lance.html?teste&seed=2&id=18&de=3676&ate=3722&every=2
+      l=2,18,3676,3722   uma tira por l (várias na mesma página), no lugar de seed, id, de e ate
+      cam=3.2,-2.4,1.4   de onde se olha, em metros a partir dele (x, z do campo e altura)
+      gira=1             a câmera acompanha o rumo do corpo (cam vira frente, lado e altura)
+      todos=1            desenha os 22
+      raiz=/estavel/src  a outra versão do jogo
+    O título da página vira 'pronto' no fim.
+  -->
+  <script type="module">
+    import * as THREE from 'three';
+    const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d), raiz = q.get('raiz') || '/src';
+    const { Match } = await import(raiz + '/sim/match.js'), { PlayerView, BallView } = await import(raiz + '/render/actors.js');
+    const every = num('every', 2), cols = num('cols', 8), TW = num('tw', 156), TH = Math.round(TW * 1.35), todos = q.get('todos') === '1', gira = q.get('gira') === '1';
+    const cam = (q.get('cam') || '3.2,-2.4,1.4').split(',').map(Number);
+    const lances = q.has('l') ? q.getAll('l').map((x) => x.split(',').map(Number)) : [[num('seed', 1), num('id', 9), num('de', 600), num('ate', 640)]];
+
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    r.setSize(TW * 2, TH * 2);
+    const camera = new THREE.PerspectiveCamera(32, TW / TH, 0.05, 200);
+    for (const [seed, id, de, ate] of lances) {
+      const cena = new THREE.Scene(), sol = new THREE.DirectionalLight(0xffffff, 1.8), grade = new THREE.GridHelper(120, 120, 0x3b7d35, 0x3b7d35);
+      cena.background = new THREE.Color(0x9fcbe8); sol.position.set(4, 8, 3); grade.position.y = 0.004;
+      const chao = new THREE.Mesh(new THREE.PlaneGeometry(140, 100), new THREE.MeshLambertMaterial({ color: 0x4f9a45 }));
+      chao.rotation.x = -Math.PI / 2;
+      cena.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 1.6), sol, chao, grade);
+      const m = new Match({ seed, demo: true }), p = m.players[id];
+      const vs = m.players.filter((o) => todos || o === p).map((o) => new PlayerView(cena, o)), bv = new BallView(cena, m.ball);
+      PlayerView.match = m;
+      const n = Math.floor((ate - de) / every) + 1, c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = cols * TW * 2; c.height = Math.ceil(n / cols) * TH * 2; c.style.width = cols * TW + 'px';
+      let k = 0;
+      for (let i = 0; i <= ate; i++) {
+        m.step(1 / 60); m.events.length = 0;
+        if (i < de - 120) continue; // (dois segundos antes, para as misturas já estarem no lugar)
+        for (const v of vs) v.update(1, 1 / 60, false, m.owner === v.p, m.ball);
+        bv.update(1, 1 / 60);
+        if (i < de || (i - de) % every) continue;
+        const cy = gira ? Math.cos(p.facing) : 1, sy = gira ? Math.sin(p.facing) : 0;
+        camera.position.set(p.x + cam[0] * cy - cam[1] * sy, cam[2], p.z + cam[0] * sy + cam[1] * cy);
+        camera.lookAt(p.x, 0.85, p.z);
+        r.render(cena, camera);
+        const X = (k % cols) * TW * 2, Y = Math.floor(k / cols) * TH * 2;
+        g.drawImage(r.domElement, X, Y);
+        g.fillStyle = '#000'; g.font = '20px sans-serif';
+        g.fillText(`${i} ${p.speed.toFixed(1)} m/s${p.kickT > 0 ? ' ' + (p.kickErra ? 'furou' : p.kickStyle || p.kickFam || p.kickKind) : p.action !== 'none' ? ' ' + p.action : ''}`, X + 6, Y + 22);
+        k++;
+      }
+      PlayerView.match = null;
+      const t = document.createElement('p');
+      t.textContent = `semente ${seed} · jogador ${id} · passos ${de} a ${ate}`;
+      document.body.append(t, c);
+      await new Promise((ok) => setTimeout(ok, 0));
+    }
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

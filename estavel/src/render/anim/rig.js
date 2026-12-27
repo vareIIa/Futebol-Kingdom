@@ -6,6 +6,7 @@ import { clamp } from '../../sim/util.js';
 import { buildBody, setBodyKit, updateBody } from './body/index.js';
 
 export const HIP = 0.93, THIGH = 0.44, SHIN = 0.44, FOOT = 0.05;
+export const ALTO = 0.04; // folga do pé que vai no ar até a grama (m)
 export const LEG = THIGH + SHIN, LMAX = LEG - 0.006; // perna quase esticada, nunca travada
 export const TOE = 0.2;                              // tornozelo até a ponta da chuteira
 export const TAU = Math.PI * 2;
@@ -26,8 +27,12 @@ export const mod1 = (v) => v - Math.floor(v);
 // sway: coluna dobrando para o lado. abA: um braço mais aberto que o outro
 // (positivo = o esquerdo; abd é a abertura comum aos dois). twL/twR: braço girando
 // no próprio eixo (positivo = com o cotovelo dobrado, a mão vai para dentro do corpo).
+// pitch: o corpo inteiro virando no ar (positivo = de costas para o chão), só nas
+// finalizações acrobáticas (gestures/acro.js) e no que vem delas.
 export const POSE_KEYS = ['thL', 'knL', 'thR', 'knR', 'hxL', 'hxR', 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR',
-  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS', 'twL', 'twR'];
+  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS', 'twL', 'twR', 'pitch'];
+// Inclinação do quadril para trás na pose c: a parte dele na do tronco e a do corpo virando.
+export const inclina = (c) => c.lean * 0.4 + (c.pitch || 0);
 
 // Rascunhos compartilhados (evitam criar objetos a cada quadro).
 export const IKO = { th: 0, kn: 0, hx: 0 }, FKO = { f: 0, s: 0 }, ANK = { f: 0, s: 0, y: 0 };
@@ -35,18 +40,21 @@ export const IKO = { th: 0, kn: 0, hx: 0 }, FKO = { f: 0, s: 0 }, ANK = { f: 0, 
 // Cinemática inversa da perna: tornozelo em (fwd à frente, out para fora, y do
 // chão) em relação à articulação do quadril, que está a hipH do chão. tilt e
 // roll são a inclinação do corpo (a perna herda), descontadas aqui.
-const IK_SOFT = LMAX - 0.015;
+// soft (passada da locomoção): perto do alcance máximo a perna estica aos
+// poucos (curva macia) em vez de bater no limite: com o alvo um pouco além
+// dele (fim do apoio no pique) o joelho ficava parado esticado e estalava ao
+// voltar a dobrar. (Os dribles e toques usam o alvo exato.) soft: em quantos metros
+// do fim a curva começa (true: 1,5 cm, que deixa o pé até 0,5 cm curto).
+function alcanca(d, soft) {
+  if (!soft) return clamp(d, 0.3, LMAX);
+  const m = soft === true ? 0.015 : soft, a = LMAX - m;
+  return d > a ? a + m * (1 - Math.exp((a - d) / m)) : Math.max(0.3, d);
+}
 export function legIK(o, fwd, out, y, hipH, tilt, roll, right, soft = false) {
   const down = Math.max(0.12, hipH - y);
   const hx = Math.atan2(out, down);
   const dv = Math.hypot(down, out);
-  // soft (passada da locomoção): perto do alcance máximo a perna estica aos
-  // poucos (curva macia) em vez de bater no limite: com o alvo um pouco além
-  // dele (fim do apoio no pique) o joelho ficava parado esticado e estalava ao
-  // voltar a dobrar. Até ~0,5 cm curto. (Os dribles e toques usam o alvo exato.)
-  let dist = Math.max(0.3, Math.hypot(fwd, dv));
-  if (!soft) dist = Math.min(dist, LMAX);
-  else if (dist > IK_SOFT) dist = IK_SOFT + (LMAX - IK_SOFT) * (1 - Math.exp(-(dist - IK_SOFT) / (LMAX - IK_SOFT)));
+  const dist = alcanca(Math.hypot(fwd, dv), soft);
   const bend = Math.PI - Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - dist * dist) / (2 * THIGH * SHIN), -1, 1));
   const lift = Math.acos(clamp((THIGH * THIGH + dist * dist - SHIN * SHIN) / (2 * THIGH * dist), -1, 1));
   o.th = Math.atan2(fwd, dv) + lift - tilt;
@@ -59,7 +67,7 @@ export function legIK(o, fwd, out, y, hipH, tilt, roll, right, soft = false) {
 // (cinemática direta com a mesma ordem de rotações do esqueleto).
 export function footDrop(o, i) {
   const K = i ? 'R' : 'L', sg = i ? 1 : -1;
-  const th = o['th' + K], kn = o['kn' + K], tl = o.lean * 0.4;
+  const th = o['th' + K], kn = o['kn' + K], tl = inclina(o);
   const h = i ? -o.hyR : o.hyL, sk = SHIN * Math.sin(kn);
   const xs = sk * Math.cos(h), zs = -sk * Math.sin(h), ys = -THIGH - SHIN * Math.cos(kn);
   const x = xs * Math.cos(th) - ys * Math.sin(th);
@@ -83,7 +91,7 @@ export class LegKin {
   set(c) {
     this.c = c;
     this.th[0] = c.thL; this.th[1] = c.thR; this.kn[0] = c.knL; this.kn[1] = c.knR; this.hx[0] = c.hxL; this.hx[1] = c.hxR;
-    this.tl = c.lean * 0.4;
+    this.tl = inclina(c);
     const rr = c.roll, yb = -c.twist * 0.5 + c.yawP;
     this.cr = Math.cos(rr); this.sr = Math.sin(rr); this.cb = Math.cos(yb); this.sb = Math.sin(yb);
     return this;
@@ -94,6 +102,21 @@ export class LegKin {
     const y1 = y0 * cr + z0 * sr, z1 = -y0 * sr + z0 * cr;     // desfaz a deitada de lado
     const x2 = x0 * cb - z1 * sb, z2 = x0 * sb + z1 * cb;      // desfaz o giro do quadril
     legIK(IKO, x2, sg * (z2 - sg * 0.1), 0, -y1, this.tl, 0, i === 1, soft);
+  }
+  // O mesmo, exato e de uma vez, contando a perna girada (hy): com o corpo virado por cima do
+  // pé plantado e o joelho dobrado, a conta de cima levava o tornozelo para longe do alvo.
+  exact(i, f, s, y, hipY, soft = false) {
+    const c = this.c, cr = this.cr, sr = this.sr, cb = this.cb, sb = this.sb, ct = Math.cos(this.tl), st = Math.sin(this.tl);
+    const x0 = f - c.fwdS, y0 = y - hipY, z0 = s - c.shift, y1 = y0 * cr + z0 * sr, z1 = -y0 * sr + z0 * cr, x2 = x0 * cb - z1 * sb;
+    let x = x2 * ct + y1 * st, v = -x2 * st + y1 * ct, z = x0 * sb + z1 * cb - (i === 1 ? 0.1 : -0.1);
+    const d0 = Math.max(1e-4, Math.hypot(x, v, z)), d = alcanca(d0, soft), k = d / d0;
+    x *= k; v *= k; z *= k;
+    const kn = -Math.acos(clamp((d * d - THIGH * THIGH - SHIN * SHIN) / (2 * THIGH * SHIN), -1, 1));
+    // Quadril → tornozelo no referencial da coxa, já girada; a abertura (a) e a coxa (th) levam ao alvo.
+    const h = i === 1 ? -c.hyR : c.hyL, sk = SHIN * Math.sin(kn), ux = sk * Math.cos(h), uy = -THIGH - SHIN * Math.cos(kn), uz = -sk * Math.sin(h);
+    const r = Math.max(1e-6, Math.hypot(v, z)), ph = Math.atan2(v, z), q = Math.acos(clamp(uz / r, -1, 1));
+    const w = (a) => (a > Math.PI ? a - TAU : a < -Math.PI ? a + TAU : a), a1 = w(q - ph), a2 = w(-q - ph), a = Math.abs(a1) <= Math.abs(a2) ? a1 : a2;
+    IKO.kn = kn; IKO.hx = i === 1 ? -a : a; IKO.th = w(Math.atan2(v * Math.cos(a) + z * Math.sin(a), x) - Math.atan2(uy, ux));
   }
   ankleAt(i, o) {
     const c = this.c, th = this.th, kn = this.kn, hx = this.hx, tl = this.tl;
@@ -173,7 +196,7 @@ export { updateBody };
 // (só da coluna para cima, para não mexer nos pés).
 const NO_INERTIA = { lean: 0, roll: 0, twist: 0, nod: 0, headRoll: 0, armF: 0, armS: 0, comp: 0 };
 export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
-  const th = K.th, kn = K.kn, hx = K.hx, tiltC = c.lean * 0.4;
+  const th = K.th, kn = K.kn, hx = K.hx, tiltC = inclina(c);
   v.legL.hip.rotation.set(hx[0], c.hyL, th[0]); v.legL.knee.rotation.z = kn[0];
   v.legR.hip.rotation.set(-hx[1], -c.hyR, th[1]); v.legR.knee.rotation.z = kn[1];
   // Pé: segue o chão no apoio e relaxa junto da canela no ar.
@@ -194,7 +217,7 @@ export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
   v.armL.shoulder.rotation.set(c.abd + abA + abdC - o.armS, -(c.twL || 0), c.shL + o.armF); v.armL.elbow.rotation.z = Math.max(0, c.elL - 0.25 * o.armF);
   v.armR.shoulder.rotation.set(-(c.abd - abA) - abdC - o.armS, c.twR || 0, c.shR + o.armF); v.armR.elbow.rotation.z = Math.max(0, c.elR - 0.25 * o.armF);
   v.spine.rotation.set(c.sway + o.roll, c.twist + o.twist, c.lean * 0.6 + o.lean);
-  v.body.rotation.set(c.roll, -c.twist * 0.5 + c.yawP, c.lean * 0.4);
+  v.body.rotation.set(c.roll, -c.twist * 0.5 + c.yawP, tiltC);
   v.body.position.z = c.shift; v.body.position.x = c.fwdS;
   v.head.rotation.set(-c.sway * 0.5 + o.headRoll, -c.head - c.twist * 0.5 - 0.5 * o.twist, c.nod + o.nod);
 }
@@ -217,10 +240,12 @@ export function groundBoots(v) {
     const an = legs[i].ankle;
     let y = bootYs(an);
     const lo0 = Math.min(y[0], y[1], y[2], y[3]);
-    if (lo0 > 0.05) continue; // pé no ar: fica como a pose quis
+    // (Em 18 cm: em 3, o tornozelo virava 40 graus num quadro. O pé que despenca no fim do voleio, desde mais alto.)
+    const alto = 0.18 + clamp(v.ankV ? -0.045 * v.ankV[i].y - 0.15 : 0, 0, 0.3);
+    if (lo0 > alto) continue; // pé no ar: fica como a pose quis
     // Perto do chão, a sola fica nivelada de lado (com a perna aberta ou o corpo
     // deitado, a quina da chuteira entrava na grama).
-    const wl = smooth(0.05, 0.015, lo0);
+    const wl = smooth(alto, 0.015, lo0);
     const dy = (y[0] + y[2] - y[1] - y[3]) / 2;
     const th = Math.asin(clamp(dy / 0.11, -0.8, 0.8)) * wl;
     if (Math.abs(th) > 1e-4) {

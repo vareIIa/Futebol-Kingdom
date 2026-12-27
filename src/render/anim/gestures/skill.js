@@ -6,45 +6,42 @@
 //  1. Tempo e espelho. A duração pedida dá o multiplicador de tempo (e a espera
 //     das fases "segura"); o lado e o pé dizem se é a versão canônica (pé
 //     direito) ou o espelho, e se o toque vai pela variante (alt).
-//  2. Previsão. O caminho do corpo (corpoNoInstante, integrado) e o da bola
-//     (bolaNoInstante) no referencial de entrada. A diferença entre o previsto e
-//     o real (raiz e bola desenhadas) é corrigida a cada quadro.
-//  3. Pés. Cada pé tem uma linha do tempo vinda do plano da família
-//     (skillplans.js): apoios (o pé fica parado no MUNDO; pode girar sobre a
-//     ponta nos giros), pontos de passagem (a perna que contorna a bola) e os
-//     toques (toquesDe), em que a face do pé da ficha (dentro, fora, sola,
-//     peito, bico, calcanhar) fica tangente à bola real. Entre um apoio e outro o
-//     pé faz uma curva que passa pelos toques com a velocidade da bola: o pé
-//     empurra a bola e segue com ela, em vez de bater e voltar.
-//  4. Quadril. A altura sai das pernas de apoio (o quadril só desce o que a
-//     perna plantada pede, mais o agachamento previsto na ficha).
-//  5. Tronco, braços e cabeça. Saem da própria cinemática (freada joga o tronco
-//     para trás, curva deita o corpo para dentro, ombros giram antes da bacia,
-//     braços contrários às pernas, braço oposto ao toque abre) mais as fintas
-//     dos dados (ombro e bacia para o lado da finta, cabeça junto) e os acentos
-//     de cada plano. Cada parte com o seu atraso.
-//  6. Entrada e saída. Os pés começam de onde estão (tornozelos no mundo) e o
-//     resto do corpo da pose em que estava. Na saída, a passada (locomotion.js)
-//     é posta em fase com o último apoio: o pé plantado vira o pé de apoio da
-//     corrida e o drible se desfaz sem tranco.
+//  2. Previsão. O caminho do corpo é o da simulação, passo a passo (p.sk.cam,
+//     skills.js), e o da bola, o da ficha. O que o corpo e a bola fizerem de
+//     diferente é corrigido a cada quadro.
+//  3. Pés. Cada pé tem uma linha do tempo vinda do plano (skillplans.js): apoios
+//     (o pé fica parado no MUNDO; pode girar sobre a ponta), pontos de passagem (a
+//     perna que contorna a bola) e os toques (toquesDe), em que a face do pé da
+//     ficha fica tangente à bola real. O lugar do apoio sai da força que ele faz: do
+//     lado contrário ao da aceleração, longe do quadril. Entre um apoio e outro o pé
+//     passa pelos toques com a velocidade da bola: empurra e segue com ela.
+//  4. Quadril. Desce o que o plano pede (8 a 14 cm) e o que as pernas plantadas
+//     mandam: é o joelho dobrado que deixa o pé pisar longe.
+//  5. Tronco, braços e cabeça. O corpo deita para o lado da aceleração, na mesma
+//     regra da corrida (upper.js); por cima, as fintas dos dados, que seguram um
+//     instante no ponto mais aberto, e os acentos de cada plano. O olhar sai antes
+//     dos ombros, e eles antes do quadril.
+//  6. Entrada e saída. Os pés começam de onde estão e o resto do corpo da pose em
+//     que estava. No fim a corrida recebe os pés onde estão, em fase com o que está
+//     no chão, e o tronco já vem na inclinação dela.
 // Qualidade baixa (p.skillQ) = gesto mais largo e mais atrasado; o estilo do
 // jogador (style.js) muda atrasos, base e braços.
 import { BALL, SIM_DT } from '../../../config.js';
 import { angleDiff, clamp } from '../../../sim/util.js';
-import { skillPorId, corpoNoInstante, bolaNoInstante, toquesDe } from '../../../sim/skills.js';
+import { skillPorId, bolaNoInstante, caminhoDoDrible, corpoDoDrible, toquesDe } from '../../../sim/skills.js';
 import { ANK, FOOT, IKO, LMAX, LegKin, TOE, lerp, smooth } from '../rig.js';
 import { KICK_KEYS, footPt, legTo } from './kick.js';
+import { pesDaqui } from '../passos.js';
 import { sample } from '../timeline.js';
 import { PLANOS } from './skillplans.js';
 import * as THREE from 'three';
 
 const R = BALL.radius;
-const HZ = 240, TAIL = 0.8;
+const HZ = 1 / SIM_DT, TAIL = 0.8;
 // Chaves que o drible controla (a mistura de camadas não as suaviza de novo):
 // no modo cheio todas; no modo "sobre a corrida" só as de cima.
 export const SKILL_KEYS = [...KICK_KEYS, 'head', 'drop'];
 export const SKILL_UPPER = ['shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'nod', 'fwdS', 'shift', 'head', 'drop'];
-const LEG_KEYS = ['thL', 'knL', 'thR', 'knR', 'hxL', 'hxR'];
 
 // Drible do catálogo novo? (os ids antigos 'cut', 'spin' seguem em dribble.js)
 export const isCatalogSkill = (p) => p.action === 'skill' && !!skillPorId(p.skill) && !!PLANOS[p.skill];
@@ -116,39 +113,42 @@ function canonT(sk, tr) {
 }
 
 // ---------- previsão ----------
-// Corpo (deslocamento, rumo, giro, velocidade) e bola em relação ao corpo, no
-// referencial de entrada, amostrados a 240 Hz.
+// Corpo no mundo (posição, giro G e rumo Ru em relação ao de entrada, velocidade V e
+// aceleração) e bola em relação a ele, um valor por passo da simulação. O caminho novo
+// só troca do instante em que foi refeito em diante: o que já passou fica.
+const CAMPOS = ['x', 'z', 'G', 'Ru', 'V', 'ax', 'az', 'Bf', 'Bs', 'Bh'];
 function predict(sk) {
-  const n = Math.ceil((sk.T + TAIL) * HZ) + 2;
-  const A = sk.pr && sk.pr.n >= n ? sk.pr : { n, Df: new Float64Array(n), Ds: new Float64Array(n), G: new Float64Array(n), Ru: new Float64Array(n), V: new Float64Array(n), Bf: new Float64Array(n), Bs: new Float64Array(n), Bh: new Float64Array(n) };
-  // Com a partida (p.sk), na velocidade que ela dá ao corpo (carry.js, skillVel): a
-  // da ficha escalada pela de entrada, saindo da que ele tinha.
-  const o = sk.opts, M = sk.M, h0 = M ? M.h0 : 0;
-  const ef = M ? M.fromX * Math.cos(h0) + M.fromZ * Math.sin(h0) : 0, es = M ? M.fromZ * Math.cos(h0) - M.fromX * Math.sin(h0) : 0;
-  let f = 0, s = 0, pf = 0, ps = 0;
-  for (let k = 0; k < n; k++) {
-    const t = k / HZ;
-    const c = corpoNoInstante(sk.S, Math.min(t, sk.T), o);
-    let v = M ? Math.min(c.v * M.k, M.vIn + Math.max(0, c.v - sk.S.vRef)) : c.v, vf = v * Math.cos(c.rumo), vs = v * Math.sin(c.rumo);
-    if (M && t < M.blendB) { const w = smooth(M.blendA, M.blendB, t); vf = ef + (vf - ef) * w; vs = es + (vs - es) * w; v = Math.hypot(vf, vs); }
-    if (k > 0) { f += 0.5 * (pf + vf) / HZ; s += 0.5 * (ps + vs) / HZ; }
-    pf = vf; ps = vs;
-    A.Df[k] = f; A.Ds[k] = s; A.G[k] = c.giro; A.Ru[k] = c.rumo; A.V[k] = v;
-    const b = bolaNoInstante(sk.S, Math.min(t, sk.T), o);
-    A.Bf[k] = b.f; A.Bs[k] = b.s; A.Bh[k] = b.h;
+  const M = sk.M, C = M ? M.cam : sk.cam, n = Math.ceil((sk.T + TAIL) * HZ) + 3, k0 = sk.novo ? 0 : clamp(Math.round(C.t0 * HZ), 0, n - 1);
+  let A = sk.pr;
+  if (!A || A.x.length < n) {
+    const B = {};
+    for (const c of CAMPOS) { B[c] = new Float64Array(n + 40); if (A) B[c].set(A[c].subarray(0, Math.min(k0, A.n))); }
+    A = sk.pr = B;
   }
   A.n = n;
-  sk.pr = A;
+  let ru = k0 > 0 ? A.Ru[k0 - 1] : 0;
+  for (let k = k0; k < n; k++) {
+    const t = k / HZ, i = clamp(Math.round((t - C.t0) * HZ), 0, C.n), r = t - C.t0 - i / HZ, vx = C.vx[i], vz = C.vz[i];
+    A.x[k] = C.x[i] + vx * r; A.z[k] = C.z[i] + vz * r;
+    A.V[k] = Math.hypot(vx, vz); A.G[k] = C.facing[i] - sk.yaw0;
+    if (A.V[k] > 0.5) ru += angleDiff(ru, Math.atan2(vz, vx) - sk.yaw0);
+    A.Ru[k] = ru; A.ax[k] = C.ax[i]; A.az[k] = C.az[i];
+    const b = bolaNoInstante(sk.S, Math.min(t, sk.T), sk.opts);
+    A.Bf[k] = b.f; A.Bs[k] = b.s; A.Bh[k] = b.h;
+  }
+  sk.novo = false; sk.ver = M ? M.ver : 0;
 }
 function at(arr, sk, t) {
   const x = clamp(t * HZ, 0, sk.pr.n - 1.001), k = Math.floor(x), u = x - k;
   return arr[k] + (arr[k + 1] - arr[k]) * u;
 }
-// Ponto (f, s) do referencial de entrada → mundo.
-const WP = { x: 0, z: 0 };
-function toW(sk, f, s, o = WP) { o.x = sk.x0 + f * sk.c - s * sk.s; o.z = sk.z0 + f * sk.s + s * sk.c; return o; }
 // Corpo e bola previstos no mundo (com a correção do quadro).
-function bodyW(sk, t, o) { toW(sk, at(sk.pr.Df, sk, t), at(sk.pr.Ds, sk, t), o); o.x += sk.eBx; o.z += sk.eBz; return o; }
+function bodyW(sk, t, o) { o.x = at(sk.pr.x, sk, t) + sk.eBx; o.z = at(sk.pr.z, sk, t) + sk.eBz; return o; }
+function ballPlan(sk, t, o) {
+  const f = at(sk.pr.Bf, sk, t), s = at(sk.pr.Bs, sk, t);
+  o.x = at(sk.pr.x, sk, t) + f * sk.c - s * sk.s; o.z = at(sk.pr.z, sk, t) + f * sk.s + s * sk.c;
+  return o;
+}
 function ballW(sk, t, o) {
   // Até o próximo toque ela rola (ou voa) como vai agora; depois, a simulação a
   // manda para o caminho do drible.
@@ -158,18 +158,15 @@ function ballW(sk, t, o) {
     o.x = sk.bx + L.vx * u; o.z = sk.bz + L.vz * u; o.y = Math.max(R, sk.by + L.vy * d - 0.5 * BALL.gravity * d * d * (L.ar ? 1 : 0));
     return o;
   }
-  const f = at(sk.pr.Df, sk, t) + at(sk.pr.Bf, sk, t), s = at(sk.pr.Ds, sk, t) + at(sk.pr.Bs, sk, t);
-  toW(sk, f, s, o); o.x += L ? sk.eBx : sk.eLx; o.z += L ? sk.eBz : sk.eLz; o.y = at(sk.pr.Bh, sk, t);
+  ballPlan(sk, t, o); o.x += L ? sk.eBx : sk.eLx; o.z += L ? sk.eBz : sk.eLz; o.y = at(sk.pr.Bh, sk, t);
   return o;
 }
 const headingAt = (sk, t, giro) => sk.yaw0 + (giro ? at(sk.pr.G, sk, t) : at(sk.pr.Ru, sk, t));
+const _p0 = { x: 0, z: 0 }, _p1 = { x: 0, z: 0 };
 // Rumo (no mundo) da bola logo depois do instante t: para onde o toque a empurra.
 function pushHeading(sk, t) {
-  const t1 = t + 0.035;
-  const df = at(sk.pr.Df, sk, t1) + at(sk.pr.Bf, sk, t1) - at(sk.pr.Df, sk, t) - at(sk.pr.Bf, sk, t);
-  const ds = at(sk.pr.Ds, sk, t1) + at(sk.pr.Bs, sk, t1) - at(sk.pr.Ds, sk, t) - at(sk.pr.Bs, sk, t);
-  const sp = Math.hypot(df, ds) / 0.035;
-  return { h: sk.yaw0 + Math.atan2(ds, df), sp };
+  const t1 = t + 0.035, a = ballPlan(sk, t, _p0), b = ballPlan(sk, t1, _p1), df = b.x - a.x, ds = b.z - a.z;
+  return { h: Math.atan2(ds, df), sp: Math.hypot(df, ds) / 0.035 };
 }
 
 // ---------- plano dos pés ----------
@@ -183,7 +180,7 @@ function compile(v, sk) {
   for (const e of PL.pes || []) {
     const i = peIdx(e.pe), side = i ? 1 : -1;
     if (e.tipo === 'apoio') {
-      F[i].push({ type: 'plant', a: e.a, b: e.b, ref: e.ref, f: e.f, s: sg * e.s + (e.ref === 'bola' ? side * wide : 0), tRef: e.at ?? e.a,
+      F[i].push({ type: 'plant', a: e.a, b: e.b, ref: e.ref, f: e.f, s: sg * e.s + (e.ref === 'bola' ? side * wide : 0), tRef: e.at ?? (e.ref === 'forca' ? (e.a + e.b) / 2 : e.a), k: e.k ?? 1,
         yaw: e.yaw == null ? null : sg * e.yaw, yaw1: e.yaw1 == null ? null : sg * e.yaw1, fixed: null, side });
     } else {
       F[i].push({ type: 'key', a: e.t, b: e.t, ref: e.ref, f: e.f, s: sg * e.s, h: e.h, tRef: e.at ?? e.t, side,
@@ -277,7 +274,8 @@ function plantTrim(sk, e) {
 function plantLive(sk, e, o) {
   // Posição do apoio no mundo (antes de pousar: prevista, com a correção do quadro).
   const tr = realT(sk, e.tRef);
-  if (e.ref === 'bola') {
+  if (e.ref === 'forca') pisaForca(sk, e, tr, o);
+  else if (e.ref === 'bola') {
     ballW(sk, tr, o);
     o.x += e.f * sk.c - e.s * sk.s; o.z += e.f * sk.s + e.s * sk.c;
   } else if (e.ref === 'corpo') {
@@ -294,6 +292,27 @@ function plantLive(sk, e, o) {
   return o;
 }
 
+// Onde o pé pisa para dar ao corpo a aceleração que ele tem durante o apoio: do lado
+// contrário ao dela, como o cabo de um pêndulo de cabeça para baixo (a regra da corrida,
+// passos.js, com a perna mais dobrada). f, s: ajuste do plano; k: quanto da abertura.
+const LONGE = 0.47, MOLE = 7, PERTO = 0.5, FUNDO = 0.6;
+const _q0 = { x: 0, z: 0 }, _q1 = { x: 0, z: 0 };
+function pisaForca(sk, e, tr, o) {
+  const ta = realT(sk, e.a), tb = realT(sk, e.b), T = Math.max(0.05, tb - ta), h = headingAt(sk, tr, true), ch = Math.cos(h), sh = Math.sin(h);
+  const vx = (t) => at(sk.pr.V, sk, t) * Math.cos(sk.yaw0 + at(sk.pr.Ru, sk, t)), vz = (t) => at(sk.pr.V, sk, t) * Math.sin(sk.yaw0 + at(sk.pr.Ru, sk, t));
+  const ax = (vx(tb) - vx(ta)) / T, az = (vz(tb) - vz(ta)) / T, am = Math.hypot(ax, az), d = am > 0.3 ? LONGE * e.k * (1 - Math.exp(-am / MOLE)) / am : 0;
+  let f = -(ax * ch + az * sh) * d + e.f, s = e.side * (ax * sh - az * ch) * d;
+  // (Quem abre é o pé de fora; o de dentro quase não cruza por baixo do corpo.)
+  if (s < 0) s = Math.max(0.5 * s, -0.12);
+  s = e.side * (s + 0.11) + e.s;
+  bodyW(sk, tr, o);
+  o.x += f * ch - s * sh; o.z += f * sh + s * ch;
+  // No alcance da perna ao pisar e ao sair.
+  bodyW(sk, ta, _q0); bodyW(sk, tb, _q1);
+  for (let k = 0; k < 2; k++) { puxa(o, _q1, FUNDO); puxa(o, _q0, PERTO); }
+}
+function puxa(o, q, r) { const dx = o.x - q.x, dz = o.z - q.z, d = Math.hypot(dx, dz); if (d > r) { o.x = q.x + dx * r / d; o.z = q.z + dz * r / d; } }
+
 const TMP = { x: 0, z: 0, y: 0 }, TMP2 = { x: 0, z: 0, y: 0 };
 function splitLong(sk, i) {
   const L = sk.F[i];
@@ -305,7 +324,7 @@ function splitLong(sk, i) {
     let cut = -1;
     for (let t = ta + 0.02; t < tb; t += 0.01) {
       bodyW(sk, t, TMP2);
-      if (Math.hypot(TMP.x - TMP2.x, TMP.z - TMP2.z) > 0.46) { cut = t; break; }
+      if (Math.hypot(TMP.x - TMP2.x, TMP.z - TMP2.z) > FUNDO + 0.02) { cut = t; break; }
     }
     if (cut < 0 || cut - ta < 0.07 || tb - cut < 0.06) continue;
     // Pulinho: o apoio termina e recomeça um pouco à frente (no mesmo lado do corpo).
@@ -330,7 +349,7 @@ function entryFix(v, sk) {
     const L = sk.F[i];
     const aw = v.ankW && v.ankW[i], av = v.ankV && v.ankV[i];
     const pos = aw ? { x: aw.x, y: aw.y, z: aw.z } : null;
-    const st = sk.start[i] = { x: pos ? pos.x : 0, y: pos ? pos.y : FOOT, z: pos ? pos.z : 0, vx: av ? clamp(av.x, -9, 9) : 0, vy: av ? clamp(av.y, -4, 4) : 0, vz: av ? clamp(av.z, -9, 9) : 0, ok: !!pos };
+    const st = sk.start[i] = { x: pos ? pos.x : 0, y: pos ? pos.y : FOOT, z: pos ? pos.z : 0, vx: av ? clamp(av.x, -9, 9) : 0, vy: av ? clamp(av.y, -4, 1) : 0, vz: av ? clamp(av.z, -9, 9) : 0, ok: !!pos };
     // Saindo de um toque, o pé não segue mais rápido que a bola que acabou de tocar.
     if (pos && sk.M && sk.M.toca) {
       const dx = sk.bx - pos.x, dz = sk.bz - pos.z, n = Math.hypot(dx, dz) || 1, r = ((st.vx - sk.bvx) * dx + (st.vz - sk.bvz) * dz) / n;
@@ -350,7 +369,7 @@ function entryFix(v, sk) {
     let need = 0.05;
     if (first && first.type === 'plant') {
       plantLive(sk, first, TMP);
-      const d = Math.hypot(TMP.x - pos.x, TMP.z - pos.z), vsw = Math.max(5.5, 1.8 * (sk.opts.vEntrada || 0));
+      const d = Math.hypot(TMP.x - pos.x, TMP.z - pos.z), vsw = Math.max(5.5, 1.8 * sk.vEnt);
       need = d < 0.32 && planted ? 0 : (planted ? 0.07 : 0.03) + d / vsw;
       const ta = realT(sk, first.a), tb = realT(sk, first.b);
       if (need > 0 && ta < el + need) {
@@ -382,7 +401,7 @@ function entryFix(v, sk) {
     const tFirst = first ? realT(sk, first.a) : el + 0.15;
     // Sai do chão antes que o corpo passe longe dele (perna esticada para trás).
     let tReach = el + 0.18;
-    for (let t = el; t < el + 0.18; t += 0.01) { bodyW(sk, t, TMP2); if (Math.hypot(TMP2.x - pos.x, TMP2.z - pos.z) > 0.42) { tReach = t; break; } }
+    for (let t = el; t < el + 0.18; t += 0.01) { bodyW(sk, t, TMP2); if (Math.hypot(TMP2.x - pos.x, TMP2.z - pos.z) > 0.5) { tReach = t; break; } }
     const lift = Math.min(tFirst - 0.075, tReach);
     if (lift > el + 0.015) L.unshift({ type: 'plant', a: tc0, b: canonT(sk, lift), ref: 'fixo', f: 0, s: 0, tRef: tc0, yaw: yaw0 - sk.yaw0, yaw1: null, fixed: { x: pos.x, z: pos.z }, side: i ? 1 : -1, entry: true });
   }
@@ -391,6 +410,7 @@ function entryFix(v, sk) {
 // ---------- pé num instante ----------
 // Posição do tornozelo (mundo), rumo da ponta, inclinação e se está plantado.
 function makeFoot() { return { x: 0, y: FOOT, z: 0, psi: 0, pitch: 0, planted: false, w: 0, touch: null, wT: 0 }; }
+const SAI = 0.65; // quanto o calcanhar está alto quando o pé sai do chão (rad)
 const NODES = [];
 for (let k = 0; k < 12; k++) NODES.push({ t: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, hasV: false, psi: 0, pitch: 0, touch: false });
 
@@ -449,6 +469,14 @@ function keyNode(sk, e, N) {
   return N;
 }
 
+// Quanto a ponta está alta quando o pé pisa (rad). Guardado ao pousar.
+function calcanhar(sk, e, P, ta) {
+  if (e.calc != null) return e.calc;
+  const h = headingAt(sk, ta, true); bodyW(sk, ta, _q0);
+  const c = e.entry ? 0 : 0.08 + 0.24 * smooth(0.2, 0.45, (P.x - _q0.x) * Math.cos(h) + (P.z - _q0.z) * Math.sin(h));
+  if (e.fixed) e.calc = c;
+  return c;
+}
 function footAt(v, sk, i, tr, out) {
   const L = sk.F[i];
   out.planted = false; out.touch = null; out.wT = 0; out.solto = 0;
@@ -461,9 +489,10 @@ function footAt(v, sk, i, tr, out) {
     if (tr >= ta && tr <= tb) {
       const P = e.fixed || plantLive(sk, e, TMP);
       out.x = P.x; out.z = P.z;
-      // Pisa com o calcanhar, assenta e, no fim, o calcanhar sobe (a ponta empurra).
-      const toe = L[k + 1] || tb < sk.tA ? smooth(tb - Math.min(0.07, 0.45 * (tb - ta)), tb, tr) : 0;
-      out.pitch = 0.1 * (1 - smooth(ta, ta + 0.04, tr)) - 0.5 * toe;
+      // Pisa com o calcanhar (mais, quanto mais à frente do corpo), assenta e, no fim, o
+      // calcanhar sobe: a ponta empurra.
+      const TT = Math.min(0.09, 0.5 * (tb - ta)), toe = L[k + 1] || tb < sk.tA ? smooth(tb - TT, tb, tr) : 0;
+      out.pitch = calcanhar(sk, e, P, ta) * (1 - smooth(ta, ta + 0.05, tr)) - SAI * toe;
       out.y = FOOT + TOE * Math.sin(Math.max(0, -out.pitch));
       out.psi = plantYaw(sk, e, tr);
       out.planted = toe < 0.6;
@@ -479,7 +508,7 @@ function footAt(v, sk, i, tr, out) {
   const add = () => NODES[n++];
   if (prevP) {
     const N = add(), P = prevP.fixed || plantLive(sk, prevP, TMP);
-    N.t = realT(sk, prevP.b); N.x = P.x; N.z = P.z; N.y = FOOT + TOE * Math.sin(0.5); N.psi = plantYaw(sk, prevP, N.t); N.pitch = -0.5;
+    N.t = realT(sk, prevP.b); N.x = P.x; N.z = P.z; N.y = FOOT + TOE * Math.sin(SAI); N.psi = plantYaw(sk, prevP, N.t); N.pitch = -SAI;
     N.vx = N.vz = 0; N.vy = 0.3; N.hasV = true; N.touch = false;
   } else {
     const N = add();
@@ -507,7 +536,7 @@ function footAt(v, sk, i, tr, out) {
   }
   if (nextP) {
     const N = add(), P = nextP.fixed || plantLive(sk, nextP, TMP);
-    N.t = t1; N.x = P.x; N.z = P.z; N.y = FOOT + 0.004; N.psi = plantYaw(sk, nextP, t1); N.pitch = 0.12;
+    N.t = t1; N.x = P.x; N.z = P.z; N.y = FOOT + 0.004; N.psi = plantYaw(sk, nextP, t1); N.pitch = calcanhar(sk, nextP, P, t1);
     // Pousa vindo de cima e acompanhando o chão (velocidade zero no mundo).
     N.vx = 0; N.vz = 0; N.vy = -0.35; N.hasV = true; N.touch = false;
   } else if (n === 1) {
@@ -574,17 +603,26 @@ function porCima(sk, a, b, tan, k, t, out) {
     const d = Math.hypot(h0 * a.x + h1 * ax + (1 - h0) * b.x + h3 * bx + 0.07 * Math.cos(psi) - PB.x, h0 * a.z + h1 * az + (1 - h0) * b.z + h3 * bz + 0.07 * Math.sin(psi) - PB.z);
     if (d < dm) { dm = d; tc = tj; }
   }
-  const w = (1 - smooth(0.16, 0.27, dm)) * (1 - smooth(0.02, 0.13, Math.abs(t - tc))) * smooth(0, 0.04, t - a.t) * smooth(0, 0.04, b.t - t);
+  const w = (1 - smooth(0.16, 0.27, dm)) * (1 - smooth(0.02, 0.13, Math.abs(t - tc))) * smooth(0, 0.05, t - a.t) * smooth(0, 0.09, b.t - t);
   if (w > 0) out.y = Math.max(out.y, lerp(out.y, 0.32, w));
 }
 const PB = { x: 0, y: 0, z: 0 };
 
 // ---------- começo ----------
+// Durações deste drible (multiplicador de tempo e espera), a tabela das fases, os toques
+// e a hora em que as pernas voltam para a corrida.
+function tempos(sk, p) {
+  const S = sk.S, tm = sk.M ? sk.M.opts : timing(S, p.skillDur > 0 ? p.skillDur : S.fases.reduce((a, f) => a + f.dur, 0), sk.q);
+  sk.tempo = sk.opts.tempo = tm.tempo; sk.segura = sk.opts.segura = tm.segura ?? undefined;
+  phaseTable(sk);
+  sk.tq = toquesDe(S, { ...sk.opts, alt: sk.alt });
+  sk.tA = realT(sk, sk.plan.fim ?? sk.Tc);
+  sk.lastT = null;
+}
 function start(v, p, S, ball, el) {
   const sk = v.sk || (v.sk = {});
   const emenda = !!(sk.on && !sk.done && sk.sp); // um drible emendado no outro: a mola segue com a velocidade que tinha
-  const plan = PLANOS[S.id];
-  sk.on = true; sk.id = S.id; sk.S = S; sk.plan = plan; sk.cheio = plan.modo !== 'sobre';
+  sk.on = true; sk.id = S.id; sk.S = S; sk.plan = PLANOS[S.id]; sk.cheio = sk.plan.modo !== 'sobre';
   sk.q = clamp(Number.isFinite(p.skillQ) ? p.skillQ : 0.7, 0, 1);
   const foot = p.skillFoot ?? p.kickFoot ?? 1;
   const pePrinc = S.pePrincipal || 'R';
@@ -592,32 +630,25 @@ function start(v, p, S, ball, el) {
   sk.esp = Number.isFinite(p.skillDir) && p.skillDir !== 0 ? p.skillDir < 0 : (foot === 1) !== (pePrinc === 'R');
   const peDec = sk.esp ? (pePrinc === 'R' ? 'L' : 'R') : pePrinc;
   sk.alt = !!S.alt && peDec !== (foot === 1 ? 'R' : 'L');
+  if (sk.alt && sk.plan.alt) sk.plan = sk.plan.alt; // (toque com o outro pé: os apoios trocam)
   sk.sg = sk.esp ? -1 : 1;
-  sk.dur = p.skillDur > 0 ? p.skillDur : null;
-  const tm = timing(S, sk.dur || S.fases.reduce((a, f) => a + f.dur, 0), sk.q);
-  sk.tempo = tm.tempo; sk.segura = tm.segura;
-  phaseTable(sk);
-  const vEnt = Math.hypot(p.vx, p.vz);
-  sk.opts = { espelho: sk.esp, tempo: sk.tempo, segura: sk.segura, vEntrada: vEnt };
   sk.M = p.sk && p.sk.def === S ? p.sk : null;
-  sk.tq = toquesDe(S, { ...sk.opts, alt: sk.alt });
-  predict(sk);
-  // Referencial de entrada: rumo do corpo e raiz no começo do drible.
-  const alpha = v.alpha ?? 1;
-  const fac = p.pFacing + angleDiff(p.pFacing, p.facing) * alpha;
-  // Eixos do drible: o rumo de entrada da simulação (p.skillH0); sem ele, o
-  // tronco de agora menos o giro previsto até aqui.
-  sk.yaw0 = Number.isFinite(p.skillH0) ? p.skillH0 : fac - at(sk.pr.G, sk, el);
+  // Referencial de entrada: rumo do corpo no começo do drible. Os eixos são os da
+  // simulação (p.skillH0).
+  const alpha = v.alpha ?? 1, rx = v.root.position.x, rz = v.root.position.z;
+  sk.yaw0 = Number.isFinite(p.skillH0) ? p.skillH0 : p.pFacing + angleDiff(p.pFacing, p.facing) * alpha;
   sk.c = Math.cos(sk.yaw0); sk.s = Math.sin(sk.yaw0);
-  const rx = v.root.position.x, rz = v.root.position.z;
-  const df = at(sk.pr.Df, sk, el), ds = at(sk.pr.Ds, sk, el);
-  sk.x0 = rx - (df * sk.c - ds * sk.s); sk.z0 = rz - (df * sk.s + ds * sk.c);
+  sk.vEnt = Math.hypot(p.vx, p.vz);
+  sk.opts = { espelho: sk.esp };
+  tempos(sk, p);
+  if (!sk.M) sk.cam = caminhoDoDrible({ x: rx, z: rz, vx: p.vx, vz: p.vz, ax: 0, az: 0, facing: sk.yaw0, w: 0 }, corpoDoDrible(S, sk.opts, sk.yaw0, sk.vEnt), 0);
+  sk.novo = true;
+  predict(sk);
   sk.eBx = sk.eBz = sk.eLx = sk.eLz = 0;
   sk.bx = ball.px + (ball.x - ball.px) * alpha; sk.bz = ball.pz + (ball.z - ball.pz) * alpha; sk.by = ball.py + (ball.y - ball.py) * alpha;
   sk.bvx = ball.vx; sk.bvz = ball.vz;
   sk.el = el; sk.el0 = el; sk.lastSkillT = p.skillT;
-  sk.tA = realT(sk, plan.fim ?? sk.Tc);
-  sk.hand = false; sk.wOut = 0; sk.done = false; sk.lastT = null; sk.wl = [0, 0]; sk.hb = null; sk.hbT = null; sk.fm = [{ ok: false }, { ok: false }];
+  sk.hand = false; sk.wOut = 0; sk.done = false; sk.hb = null; sk.hbT = null; sk.rel = null; sk.pousa = [null, null]; sk.hy0 = v.cur ? [v.cur.hyL, v.cur.hyR] : null; sk.fm = [{ ok: false }, { ok: false }];
   sk.start = [{}, {}];
   sk.H0 = v.hRef;
   sk.lagK = (v.style.lag || 1) * (1 + 0.6 * (1 - sk.q));
@@ -633,33 +664,43 @@ function start(v, p, S, ball, el) {
   compile(v, sk);
 }
 
-// Fim do drible: a locomoção herda os pés onde estão (o pé no chão vira o
-// plantado/travado dela; o do ar só a posição), em vez de puxá-los de uma vez
-// para a passada que ela calculou por baixo. O quadro atual também (ela já rodou).
+// Fim do drible: a corrida herda os pés onde estão (o do chão fica onde está, o do ar
+// segue dali até pisar: passos.js), em vez de puxá-los de uma vez para a passada que ela
+// calculou por baixo. O quadro atual também (ela já rodou).
 export function handFeetToLoco(v) {
   const A = v.ankW;
   if (!A || !v.feet) return;
   const rx = v.root.position.x, rz = v.root.position.z, yaw = -v.root.rotation.y;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const G = v.gaitTmp, LK = v.footLock;
   v.pesDados = 2;
+  pesDaqui(v);
   for (let i = 0; i < 2; i++) {
-    const a = A[i], dx = a.x - rx, dz = a.z - rz, f = dx * cy + dz * sy, s = cy * dz - sy * dx;
-    // (No fim do apoio o calcanhar já subiu, mas a ponta ainda está no chão.)
-    const low = a.y < FOOT + 0.035 || (v.sk && v.sk.foot && v.sk.foot[i].planted && a.y < FOOT + 0.1);
-    if (v.plant && v.plant[i]) { v.plant[i].x = a.x; v.plant[i].z = a.z; }
-    if (LK && LK[i] && G && G[i]) {
-      // Pé no chão: travado ali; a diferença para a passada some como a dela.
-      LK[i].on = low && !!G[i].st; LK[i].x = a.x; LK[i].z = a.z;
-      LK[i].df = f - G[i].f; LK[i].ds = s - G[i].s; LK[i].w = 1; LK[i].air = 0;
-      // Pé no ar: pousa pelo resto de um passinho (locomotion.js, passo de reposicionamento).
-      if (!low) {
-        const w = 1 - smooth(0.1, 0.85, 0.4), W = w * w * (3 - 2 * w);
-        LK[i].on = false; LK[i].air = 0.4; LK[i].airH = clamp(a.y - G[i].y, 0, 0.3) / Math.sin(0.4 * Math.PI); LK[i].df /= W; LK[i].ds /= W;
-      }
-    }
-    const F = v.feet[i];
-    if (F) { F.f = f; F.s = s; if (low) F.y = Math.min(F.y, a.y); }
+    const o = v.plant[i], av = v.ankV && v.ankV[i], d = o.ar && av && v.sk ? v.sk.dt || 0 : 0;
+    // (O pé no ar não para no quadro da troca.)
+    const mx = d ? clamp(av.x, -12, 12) * d : 0, mz = d ? clamp(av.z, -12, 12) * d : 0;
+    if (d) { o.r[0] += mx; o.r[1] += mz; }
+    const dx = A[i].x + mx - rx, dz = A[i].z + mz - rz, F = v.feet[i];
+    F.f = dx * cy + dz * sy; F.s = cy * dz - sy * dx;
+    if (!o.ar) F.y = Math.min(F.y, A[i].y);
+  }
+}
+
+// O drible devolve as pernas: além dos pés, a coxa fica no giro e o pé na inclinação em
+// que estavam, e o quadril na altura dele (contact.js desmancha a diferença aos poucos).
+function entrega(v, sk) {
+  sk.hand = true; sk.wOut = 1; sk.dH = 0;
+  if (!sk.cheio || !v.cur) return;
+  emFase(v, sk);
+  handFeetToLoco(v);
+  sk.dH = null; v.d.drop = v.dv.drop = 0;
+  for (let i = 0; i < 2; i++) {
+    const S = i ? 'R' : 'L', o = v.plant[i];
+    for (const k of ['hy', 'an', 'am']) v.loco[k + S] = v.target[k + S] = v.cur[k + S];
+    for (const k of ['th', 'kn', 'hx', 'hy', 'an', 'am']) v.d[k + S] = v.dv[k + S] = 0;
+    v.plantYaw[i] = v.hipYaw + (i ? 1 : -1) * (v.cur['hy' + S] - v.style.toeOut);
+    const F = v.feet[i], y = v.ankW[i].y;
+    F.wc = o.ar ? 0 : 1; F.y = y;
+    if (o.ar) { o.r[2] = angleDiff(v.hipYaw, v.plantYaw[i]); o.u[3] = clamp(v.ankV[i].y, -2, 2); }
   }
 }
 
@@ -668,7 +709,7 @@ export function handFeetToLoco(v) {
 function livre(sk, ball) {
   sk.livre = null;
   if (!sk.M) return;
-  let te = sk.T;
+  let te = sk.T + TAIL; // (depois do último toque ela segue rolando até a corrida a encontrar)
   for (const c of sk.tq) {
     if (sk.el < c.t - 1e-4) { te = c.t; break; }
     if (sk.el < c.fim - 1e-4) return;
@@ -695,13 +736,10 @@ export function skillPose(v, t, hasBall, ball, dt) {
     if (fresh) start(v, p, S, ball, el);
     sk = v.sk;
     sk.lastSkillT = st;
-    // Duração mudou (espera segurada mais tempo): refaz o tempo e a previsão.
-    if (p.skillDur > 0 && Math.abs(p.skillDur - sk.T) > 0.004) {
-      const tm = timing(S, p.skillDur, sk.q);
-      sk.tempo = tm.tempo; sk.segura = tm.segura; phaseTable(sk);
-      sk.opts.tempo = sk.tempo; sk.opts.segura = sk.segura;
-      predict(sk); sk.tA = realT(sk, sk.plan.fim ?? sk.Tc); sk.lastT = null; sk.tq = toquesDe(S, { ...sk.opts, alt: sk.alt });
-    }
+    // A simulação refez o caminho (espera segurada, saída inclinada, esbarrão) ou a duração mudou.
+    const dur = p.skillDur > 0 && Math.abs(p.skillDur - sk.T) > 0.004;
+    if (dur) tempos(sk, p);
+    if (dur || (sk.M && sk.M.ver !== sk.ver)) predict(sk);
     sk.el = Math.max(sk.el, Math.min(el, sk.T));
   } else if (sk && sk.on) {
     if (!sk.pr || !sk.F) { sk.on = false; sk.done = true; return; }
@@ -709,35 +747,33 @@ export function skillPose(v, t, hasBall, ball, dt) {
     // que outra ação tenha tomado o corpo (chute, bote, queda).
     // Ou que o próximo toque da condução já esteja marcado: o pé dele é da corrida.
     const toca = p.action === 'none' && p.tp && p.tp.n < 13 && ball.y < 0.3;
-    if (toca || p.kickT > 0 || (p.action !== 'none' && p.action !== 'skill') || sk.el > Math.max(sk.tA + 0.3, lastTouch(sk) + 0.1) || sk.el > sk.T + TAIL - 0.05) { sk.on = false; sk.done = true; if (!(p.kickT > 0)) handFeetToLoco(v); return; }
+    if (toca || p.kickT > 0 || (p.action !== 'none' && p.action !== 'skill') || (sk.hand && sk.el > lastTouch(sk) + 0.1) || sk.el > sk.T + TAIL - 0.05) {
+      if (!(p.kickT > 0) && sk.cheio && !sk.hand) entrega(v, sk);
+      sk.on = false; sk.done = true;
+      return;
+    }
     sk.el += dt;
   } else return;
   const el = sk.el;
   // Correções: raiz e bola reais contra as previstas.
   const rx = v.root.position.x, rz = v.root.position.z;
-  toW(sk, at(sk.pr.Df, sk, el), at(sk.pr.Ds, sk, el), _bw);
-  sk.eBx = rx - _bw.x; sk.eBz = rz - _bw.z;
+  sk.eBx = rx - at(sk.pr.x, sk, el); sk.eBz = rz - at(sk.pr.z, sk, el);
   const bx = ball.px + (ball.x - ball.px) * alpha, bz = ball.pz + (ball.z - ball.pz) * alpha, by = ball.py + (ball.y - ball.py) * alpha;
   sk.bx = bx; sk.bz = bz; sk.by = by;
-  const fb = at(sk.pr.Df, sk, el) + at(sk.pr.Bf, sk, el), sb = at(sk.pr.Ds, sk, el) + at(sk.pr.Bs, sk, el);
-  toW(sk, fb, sb, _bw);
+  ballPlan(sk, el, _bw);
   let ex = bx - _bw.x - sk.eBx, ez = bz - _bw.z - sk.eBz;
   if (Math.hypot(ex, ez) > 0.6) { ex = 0; ez = 0; } // bola longe do previsto (perdida): não persegue
   sk.eLx = sk.eBx + ex; sk.eLz = sk.eBz + ez;
   livre(sk, ball);
 
-  // Pesos: entra logo (os pés partem de onde estão) e sai na emenda com a corrida.
-  const wIn = smooth(sk.el0, sk.el0 + 0.05, el);
-  const tH = sk.tA;
-  sk.wOut = smooth(tH, tH + 0.12, el);
-  const w = wIn * (1 - sk.wOut);
-  sk.w = w;
-  // (Não acaba com um pé ainda seguro no apoio: ele saltaria para o da corrida.)
-  const held = sk.wl && (sk.wl[0] > 0.01 || sk.wl[1] > 0.01) && el < sk.T + TAIL - 0.1;
-  if (sk.wOut >= 1 && !active && el > lastTouch(sk) + 0.1 && !held) { sk.on = false; sk.done = true; handFeetToLoco(v); return; }
+  // Peso do tronco: entra logo (parte da pose em que estava). Quem o desfaz na saída é a
+  // mistura das camadas (layers.js), que segue com a velocidade em que ele vinha.
+  const tH = sk.tA, w = smooth(sk.el0, sk.el0 + 0.05, el);
+  sk.w = w; sk.dt = dt;
 
   // Pés: congela os apoios que pousaram e calcula onde cada pé está agora.
-  for (let i = 0; i < 2; i++) {
+  // (Com as pernas já entregues à corrida, só os toques que faltam: skillOverlay.)
+  if (!sk.hand) for (let i = 0; i < 2; i++) {
     for (const e of sk.F[i]) {
       if (e.type !== 'plant') continue;
       // A bola real já saiu do toque: o apoio que vem (ou o que está no chão) se acerta com o
@@ -749,21 +785,29 @@ export function skillPose(v, t, hasBall, ball, dt) {
     footAt(v, sk, i, el, sk.foot[i]);
     sk.dbg.planted[i] = sk.foot[i].planted && sk.cheio;
   }
-  if (!sk.hand && el >= tH) handover(v, sk);
+  // As pernas voltam para a corrida de uma vez, de onde estão.
+  if (!sk.hand && el >= tH) entrega(v, sk);
 
-  // Giro do corpo: a raiz segue o tronco previsto (a bacia um pouco atrás dele).
+  // Giro do corpo: a raiz segue o tronco previsto (a bacia um pouco atrás dele, e já junto no fim).
   const fac = p.pFacing + angleDiff(p.pFacing, p.facing) * alpha;
   const pelvis = sk.yaw0 + at(sk.pr.G, sk, Math.max(0, el - 0.03 * sk.lagK));
-  v.spinYaw = angleDiff(fac, pelvis) * w;
+  v.spinYaw = angleDiff(fac, pelvis) * w * (1 - smooth(tH - 0.12, tH, el));
   sk.rootH = fac + v.spinYaw;
   // O pé que está no ar não entra na bola nem atravessa a outra perna: contorna.
-  if (sk.cheio) {
+  if (sk.cheio && !sk.hand) {
     for (let i = 0; i < 2; i++) avoidBall(sk, sk.foot[i]);
     for (let i = 0; i < 2; i++) avoidLeg(v, sk, i);
+    // E pousa com calma: o que passou por cima da bola caía 25 cm num passo e o joelho estalava.
+    for (let i = 0; i < 2; i++) {
+      const fo = sk.foot[i], y0 = sk.pousa[i];
+      if (y0 != null && !fo.touch) fo.y = Math.max(fo.y, y0 - DESCE * dt);
+      sk.pousa[i] = fo.y;
+    }
   }
-  sk.dt = dt;
-
-  upperBody(v, sk, t, el, w);
+  // Devolvidas as pernas, o tronco é o da corrida com o que o plano ainda põe por cima.
+  if (!sk.hand || !sk.cheio) { upperBody(v, sk, t, el, w); return; }
+  const PD = sk.plan.depois, tc = canonT(sk, el);
+  for (const k in PD) t[k] += sample(PD[k], tc) * (NEG[k] ? sk.sg : 1) * sk.amp;
 }
 
 // ---------- o pé contorna a bola e a outra perna ----------
@@ -773,18 +817,20 @@ const BX0 = -0.07, BX1 = 0.21, BY0 = -0.05, BY1 = 0.04, BZ = 0.06;
 // o que faltar, na direção que sai da bola (nunca para baixo do gramado). O
 // afastamento é contínuo (zero quando a chuteira só encosta): o pé passa rente.
 const entrou = (sk) => smooth(sk.el0, sk.el0 + (sk.M && sk.M.toca ? 0.02 : 0.08), sk.el);
+// Quanto a chuteira ainda pode entrar na bola: nada no ar; um pouco no toque (a face
+// encosta, e a caixa é maior que ela), no pé que apoia (sair dali é patinar) e nos
+// primeiros 80 ms (o pé que chega da corrida pode estar onde a bola está; saindo de um
+// toque, 20 ms). Mais fundo que isso ele sempre sai.
+const quantoEntra = (sk, fo) => 0.045 * Math.max(1 - entrou(sk), fo.touch ? fo.wT : 0, fo.planted ? 1 : 0);
 function avoidBall(sk, fo) {
-  // (Entra em 80 ms: o pé que chega da corrida pode estar onde a bola está. Saindo
-  // de um toque, o pé está encostado nela: vale logo.)
-  const k = (1 - fo.wT) * entrou(sk);
-  if (k <= 0 || fo.planted) return;
+  const folga = quantoEntra(sk, fo);
   const cp = Math.cos(fo.psi), sp = Math.sin(fo.psi), ct = Math.cos(fo.pitch), st = Math.sin(fo.pitch);
   const dx = sk.bx - fo.x, dz = sk.bz - fo.z, dy = sk.by - fo.y;
   const lx = dx * cp + dz * sp, lz = -dx * sp + dz * cp;
   const ux = lx * ct + dy * st, uy = -lx * st + dy * ct;
   const qx = clamp(ux, BX0, BX1), qy = clamp(uy, BY0, BY1), qz = clamp(lz, -BZ, BZ);
   const ex = ux - qx, ey = uy - qy, ez = lz - qz, d = Math.hypot(ex, ey, ez);
-  const need = R + 0.012;
+  const need = R + 0.012 - folga;
   if (d >= need) return;
   // Direção de saída (local): a normal da caixa quando o pé só raspa; quanto mais
   // fundo, mais para cima (o pé passa por cima da bola). Sem isso, quando o
@@ -795,7 +841,7 @@ function avoidBall(sk, fo) {
   let lx0 = -ex / n * hw + st * (1 - hw), ly0 = -ey / n * hw + ct * (1 - hw), lz0 = -ez / n * hw;
   const ln = Math.max(1e-4, Math.hypot(lx0, ly0, lz0));
   lx0 /= ln; ly0 /= ln; lz0 /= ln;
-  const s = shiftOut(ux, uy, lz, lx0, ly0, lz0, need), push = s * k;
+  const push = shiftOut(ux, uy, lz, lx0, ly0, lz0, need);
   const mx = lx0 * push, my = ly0 * push, mz = lz0 * push;
   const wx = mx * ct - my * st, wy = mx * st + my * ct;
   let gx = wx * cp - mz * sp, gz = wx * sp + mz * cp, gy = wy;
@@ -876,47 +922,36 @@ function lastTouch(sk) {
   return sk.lastT;
 }
 
-// Emenda com a corrida: a passada é posta em fase com o pé plantado (ele vira o
-// pé de apoio dela); parado, os pés plantados da espera passam a ser estes.
-function handover(v, sk) {
-  sk.hand = true;
-  const p = v.p;
-  const rx = v.root.position.x, rz = v.root.position.z, fac = p.facing, cy = Math.cos(fac), sy = Math.sin(fac);
+// Emenda com a corrida: a passada é posta em fase com o pé plantado (ele vira o pé de
+// apoio dela).
+function emFase(v, sk) {
+  const rx = v.root.position.x, rz = v.root.position.z, fac = v.p.facing, cy = Math.cos(fac), sy = Math.sin(fac), g = v.gait;
   // Com os dois no chão, o da frente é o que acabou de pousar: ele começa o
   // apoio da passada, e o de trás já sai para o balanço (como na corrida).
-  let pi = -1, best = -9;
+  let pi = -1, f = -9;
   for (let i = 0; i < 2; i++) {
-    const F = sk.foot[i];
-    if (F.planted) { const f = (F.x - rx) * cy + (F.z - rz) * sy; if (f > best) { best = f; pi = i; } }
+    const F = sk.foot[i], d = (F.x - rx) * cy + (F.z - rz) * sy;
+    if (F.planted && d > f) { f = d; pi = i; }
   }
-  for (let i = 0; i < 2; i++) { v.plant[i].x = sk.foot[i].x; v.plant[i].z = sk.foot[i].z; }
-  v.planted = true; v.stepI = -1;
-  const g = v.gait;
   if (pi < 0 || !g || v.sp < 1) return;
-  const f = (sk.foot[pi].x - rx) * cy + (sk.foot[pi].z - rz) * sy;
   const a = clamp((g.front - f) / Math.max(0.05, g.front - g.backX), 0, 0.9);
-  const want = g.FS + 2 * Math.PI * a * g.duty - pi * Math.PI;
-  v.skPh = angleDiff(g.lp, want) + (v.skPh || 0);}
+  v.skPh = angleDiff(g.lp, g.FS + 2 * Math.PI * a * g.duty - pi * Math.PI) + (v.skPh || 0);
+}
 
 // ---------- tronco, braços, cabeça ----------
-const AC = {};
+// lean, roll e sway chegam da corrida já deitados pela aceleração (upper.js): nelas o
+// drible só soma o que é dele. As outras ele escreve inteiras.
+const AC = {}, SOMA = { lean: 1, roll: 1, sway: 1 }, BRACOS = { shL: 1, shR: 1, elL: 1, elR: 1, abd: 1, abA: 1 };
 function upperBody(v, sk, t, el, w) {
   const p = v.p, L = v.loco, sg = sk.sg, lagK = sk.lagK, amp = sk.amp;
   const tc = canonT(sk, el);
-  // Cinemática prevista: aceleração e velocidade de giro do rumo.
-  const acc = (tt) => (at(sk.pr.V, sk, tt + 0.02) - at(sk.pr.V, sk, tt - 0.02)) / 0.04;
-  const om = (tt) => (at(sk.pr.Ru, sk, tt + 0.02) - at(sk.pr.Ru, sk, tt - 0.02)) / 0.04;
-  const tT = el - 0.03 * lagK, tA = el - 0.07 * lagK;
-  const a = clamp(acc(tT), -30, 40), vel = at(sk.pr.V, sk, tT), wr = om(tT);
   // Pés no referencial do corpo desenhado (para braços e ombros contrários às pernas).
   const rh = sk.rootH, cy = Math.cos(rh), sy = Math.sin(rh), rx = v.root.position.x, rz = v.root.position.z;
   const fF = (i) => (sk.foot[i].x - rx) * cy + (sk.foot[i].z - rz) * sy;
-  const fS = (i) => -(sk.foot[i].x - rx) * sy + (sk.foot[i].z - rz) * cy;
-  const legs = sk.cheio ? clamp(fF(1) - fF(0), -0.8, 0.8) : 0;
-  // Apoio: a bacia vai para cima do pé plantado.
-  let sup = 0, ns = 0;
-  for (let i = 0; i < 2; i++) if (sk.foot[i].planted && sk.cheio) { sup += fS(i); ns++; }
-  const shiftA = ns ? clamp(0.35 * sup / ns, -0.07, 0.07) : 0;
+  const legs = sk.cheio && !sk.hand ? clamp(fF(1) - fF(0), -0.8, 0.8) : 0;
+  // Quanto o corpo está deitado pela força (upper.js), à frente e de lado (rad).
+  const F = v.up.F, D = v.up.S;
+  const vira = at(sk.pr.G, sk, el + 0.09) - at(sk.pr.G, sk, el - 0.03 * lagK);
 
   // Acentos do plano e fintas (canônico; espelho no lado).
   for (const k of SKILL_UPPER) AC[k] = 0;
@@ -928,61 +963,66 @@ function upperBody(v, sk, t, el, w) {
       AC[k] += sample(PL.acentos[k], tc - lg) * (NEG[k] ? sg : 1) * (k === 'drop' ? 1 : amp);
     }
   }
+  for (const k in PL.depois) AC[k] += sample(PL.depois[k], tc) * (NEG[k] ? sg : 1) * amp;
   const eng = 0.7 + 0.5 * sk.q;
   for (const fi of sk.S.fintas || []) {
+    // Cresce até pouco antes do pico, segura (é quando o olho lê) e desmancha depressa.
     const [j0, j1] = fi.janela, pk = fi.t;
-    const b = tc < pk ? smooth(j0, pk, tc) : 1 - smooth(pk, j1 + 0.04, tc);
+    const b = tc < pk ? smooth(j0, pk - 0.03, tc) : 1 - smooth(pk + 0.03, j1 + 0.03, tc);
     if (b <= 0) continue;
     const f = fi.forca * eng * b * amp, lado = (fi.lado || 0) * sg;
     if (fi.tipo === 'lado') {
-      // (Venda maior: o quadril e o ombro que caem são o que se lê na câmera do jogo.)
-      AC.shift += lado * 0.09 * f; AC.roll += lado * 0.25 * f; AC.sway += lado * 0.19 * f; AC.head += lado * 0.5 * f;
-      AC.abA += -lado * 0.42 * f; AC.drop += 0.025 * f;
+      // O quadril desliza, o ombro desse lado cai, os ombros e o olhar vão junto.
+      AC.shift += lado * 0.13 * f; AC.roll += lado * 0.2 * f; AC.sway += lado * 0.26 * f; AC.twist -= lado * 0.22 * f; AC.head += lado * 0.4 * f;
+      AC.abA -= lado * 0.5 * f; AC.abd += 0.22 * f; AC.drop += 0.03 * f;
     } else if (fi.tipo === 'chute') {
       const k1 = sk.esp ? -1 : 1; // braço do lado do apoio abre
-      AC.abA += k1 * 0.45 * f; AC.lean -= 0.1 * f; AC.nod -= 0.12 * f; AC.twist += k1 * 0.18 * f;
-    } else if (fi.tipo === 'freio') { AC.lean += 0.12 * f; AC.abd += 0.15 * f; }
+      AC.abA += k1 * 0.5 * f; AC.abd += 0.2 * f; AC.lean -= 0.1 * f; AC.nod -= 0.12 * f; AC.twist -= k1 * 0.3 * f;
+    } else if (fi.tipo === 'freio') { AC.lean += 0.12 * f; AC.abd += 0.35 * f; AC.drop += 0.02 * f; }
     else if (fi.tipo === 'altura') { AC.abd += 0.3 * f; AC.shL += 0.25 * f; AC.shR += 0.25 * f; }
-    else if (fi.tipo === 'velocidade') AC.lean -= 0.06 * f;
+    else if (fi.tipo === 'velocidade') AC.lean -= 0.12 * f;
   }
   // Toques: braço oposto ao pé que toca abre (contrapeso).
   for (let i = 0; i < 2; i++) { const wt = sk.foot[i].wT; if (wt > 0) AC.abA += (i ? 0.22 : -0.22) * wt; }
 
   // Valores gerados.
   const G = UP;
-  G.lean = L.lean + clamp(-0.011 * a, -0.24, 0.2) + AC.lean + (v.style.lean || 0) * 0.3;
-  G.roll = 0.3 * L.roll + clamp(0.009 * wr * vel, -0.34, 0.34) + AC.roll;
-  G.sway = -0.5 * G.roll + AC.sway;
+  // (No drible ele se joga mais do que correndo; freando com a bola no pé, o tronco fica por
+  // cima dela em vez de cair para trás.)
+  G.lean = AC.lean - (F > 0 ? 0.3 : -0.4) * F; G.roll = AC.roll + 0.2 * D; G.sway = AC.sway + 0.2 * D;
   // Ombros antes da bacia no giro; contrários às pernas na passada.
-  const lead = (at(sk.pr.G, sk, el + 0.05 / lagK) - at(sk.pr.G, sk, el - 0.03 * lagK));
-  G.twist = clamp(-0.8 * lead, -0.5, 0.5) - 0.3 * legs + AC.twist;
+  G.twist = clamp(-0.85 * vira, -0.6, 0.6) - 0.3 * legs + AC.twist;
   G.yawP = 0.12 * legs + AC.yawP;
-  G.shift = shiftA + AC.shift;
-  G.fwdS = 0 + AC.fwdS;
-  G.drop = clamp(-0.0015 * a, 0, 0.03) + AC.drop;
+  G.shift = AC.shift;
+  G.fwdS = AC.fwdS;
+  G.drop = AC.drop;
   // Cabeça: na bola; perto da saída, para onde vai. As fintas a levam junto.
   const toBall = Math.atan2(sk.bz - rz, sk.bx - rx);
-  const exitH = headingAt(sk, Math.min(el + 0.15, sk.T + 0.3), false);
-  const kx = smooth(sk.tA - 0.16, sk.tA + 0.05, el);
+  const exitH = headingAt(sk, Math.min(el + 0.2, sk.T + 0.3), false), tU = sk.S.soltaBola ? sk.tA - 0.1 : lastTouch(sk);
+  const kx = smooth(tU - 0.04, tU + 0.1, el);
   // A cabeça gira no máximo ~7 rad/s: com a bola passando por trás (giro) ela
   // vai de um ombro ao outro pela frente, sem salto.
-  const hT = clamp(angleDiff(rh, toBall), -1.2, 1.2) * (1 - kx) + angleDiff(rh, exitH) * kx;
+  let hT = clamp(angleDiff(rh, toBall), -1.2, 1.2) * (1 - kx) + angleDiff(rh, exitH) * kx;
+  // (Volta inteira: a cabeça vai na frente do giro, procurando a saída, até o corpo alcançá-la.)
+  const Gf = at(sk.pr.G, sk, sk.T), Gt = at(sk.pr.G, sk, el);
+  if (Math.abs(Gf) > 4) hT = lerp(hT, Math.sign(Gf) * clamp(Math.abs(Gf) - Math.abs(Gt), 0, 1.1), smooth(0.3, 1.1, Math.abs(Gt)));
   const dH = sk.hbT == null ? 0 : Math.max(0, el - sk.hbT);
   sk.hb = sk.hb == null ? hT : sk.hb + clamp(hT - sk.hb, -7 * dH, 7 * dH);
   sk.hbT = el;
   G.head = clamp(sk.hb, -1.2, 1.2) + AC.head;
   const dB = Math.hypot(sk.bx - rx, sk.bz - rz);
   const nodBall = clamp(-Math.atan2(1.55 - sk.by, Math.max(0.3, dB)) * 0.75, -0.6, 0.45);
-  G.nod = lerp(nodBall, -0.12, kx) - 0.4 * (G.lean - L.lean) + AC.nod;
+  G.nod = lerp(nodBall, -0.12, kx) - 0.6 * (t.lean + G.lean + 0.1) + AC.nod;
   // Braços: contrários às pernas, abertos nas curvas, nas freadas e nos toques.
-  const armK = (v.style.kickArm || 1);
-  const swing = clamp(1.3 * legs, -0.85, 0.85) * armK;
-  const bias = 0.05 + 0.12 * Math.max(0, a) / 20;
+  const armK = (v.style.kickArm || 1), forca = Math.min(1, Math.hypot(F, D) / 0.3);
+  const swing = clamp(1.4 * legs, -0.9, 0.9) * armK, arranca = clamp(F / 0.3, 0, 1), freia = clamp(-F / 0.3, 0, 1), cur = clamp(D / 0.34, -1, 1);
+  const bias = 0.02 - 0.25 * freia;
   G.shL = bias + swing + AC.shL; G.shR = bias - swing + AC.shR;
-  G.elL = 0.85 + 0.35 * Math.max(0, G.shL) + AC.elL; G.elR = 0.85 + 0.35 * Math.max(0, G.shR) + AC.elR;
-  G.abd = 0.2 + 0.22 * Math.min(1, Math.abs(wr) / 5) + 0.14 * Math.min(1, Math.abs(a) / 14) + AC.abd * armK;
-  G.abA = AC.abA * armK;
-  if (!sk.cheio) { G.shL = L.shL + AC.shL; G.shR = L.shR + AC.shR; G.elL = L.elL + AC.elL; G.elR = L.elR + AC.elR; G.twist = L.twist + AC.twist + clamp(-0.8 * lead, -0.5, 0.5); G.yawP = AC.yawP; }
+  G.elL = 0.9 + 0.35 * arranca + 0.35 * Math.max(0, G.shL) + AC.elL; G.elR = 0.9 + 0.35 * arranca + 0.35 * Math.max(0, G.shR) + AC.elR;
+  // Na curva o braço de fora abre e sobe; o de dentro recolhe.
+  G.abd = 0.22 + 0.24 * forca * (1 - 0.6 * arranca) + 0.2 * freia + AC.abd * armK;
+  G.abA = 0.24 * cur + AC.abA * armK;
+  if (!sk.cheio) for (const k of SKILL_UPPER) if (k !== 'head' && k !== 'nod') G[k] = (SOMA[k] ? 0 : L[k]) + AC[k] * (k === 'abd' || k === 'abA' ? armK : 1);
 
   // Mistura com a pose de base (locomoção + o desvio que já havia ao começar).
   // O que vai para o corpo passa por uma mola criticamente amortecida (~45 ms):
@@ -991,16 +1031,15 @@ function upperBody(v, sk, t, el, w) {
   // que o corpo estava (a mistura das camadas não suaviza estas chaves de novo).
   const dec = Math.exp(-(el - sk.el0) / 0.06);
   const sp = sk.sp || (sk.sp = {});
-  const dt = clamp(sk.dt || 0, 0, 0.05), nS = Math.max(1, Math.ceil(dt / (1 / 240))), h = dt / nS, W = 45;
+  const dt = clamp(sk.dt || 0, 0, 0.05), nS = Math.max(1, Math.ceil(dt / (1 / 240))), h = dt / nS;
   for (const k of SKILL_UPPER) {
-    const base = (t[k] ?? 0) + (sk.d0[k] || 0) * dec;
-    let want = lerp(base, G[k], w);
-    if (PL.depois && PL.depois[k]) want += sample(PL.depois[k], tc) * (NEG[k] ? sg : 1) * amp; // (segue por cima da corrida)
+    // (Os braços são pesados e vêm depois: ~80 ms.)
+    const W = BRACOS[k] ? 25 : 45, b = SOMA[k] ? t[k] : 0, want = lerp(t[k] - b + (sk.d0[k] || 0) * dec, G[k], w);
     let S = sp[k];
-    if (!S) S = sp[k] = { x: (t[k] ?? 0) + (sk.d0[k] || 0), v: 0 };
+    if (!S) S = sp[k] = { x: t[k] - b + (sk.d0[k] || 0), v: 0 };
     for (let j = 0; j < nS; j++) { S.v += (W * W * (want - S.x) - 2 * W * S.v) * h; S.x += S.v * h; }
     if (!Number.isFinite(S.x)) { S.x = want; S.v = 0; }
-    t[k] = S.x;
+    t[k] = b + S.x;
   }
 }
 const NEG = { roll: 1, twist: 1, yawP: 1, sway: 1, head: 1, shift: 1, abA: 1 };
@@ -1063,6 +1102,7 @@ function solveFace(P, H, i, F, psiB, th, bx, by, bz, L, mem) {
     const cx = bx - nx * R, cyy = by - ny * R, cz = bz - nz * R;
     const ex = cx - _F.x, ey = cyy - _F.y, ez = cz - _F.z;
     ax += ex; ay += ey; az += ez;
+    L.falta = Math.hypot(ex, ey, ez);
     ay = Math.max(FOOT * 0.6, ay);
     // Parte de dentro/de fora: o tornozelo na altura do centro da bola. Mais baixo,
     // a perna girada inclinava a sola, a face tocava a bola por baixo e o
@@ -1116,26 +1156,14 @@ function solveAnkle(P, H, i, f, y, s, psiB, th, L) {
   return L;
 }
 
+const DESCE = 5; // o mais depressa que o pé desce para pisar (m/s)
+const GIRA_PE = 14; // o mais depressa que a ponta do pé gira em relação ao tronco (rad/s)
 // Modo cheio: os dois pés e a altura do quadril saem do plano. Devolve true se tratou.
 export function skillFeet(v, K, c, dt, ball) {
   const sk = v.sk;
   if (!sk || !sk.on || !sk.cheio) return false;
-  // As pernas entram sem rampa: o plano parte dos tornozelos onde estavam (o pé
-  // plantado continua no mesmo lugar do mundo); a rampa de entrada, misturando
-  // com a passada, fazia o pé de apoio patinar uns centímetros.
-  const w = 1 - sk.wOut;
-  // Saída: o pé que ficou plantado só passa para a corrida quando ela também o
-  // tem no chão e o levanta (senão ele patinaria até o lugar do pé da corrida).
-  const wl = sk.wl || (sk.wl = [0, 0]);
-  for (let i = 0; i < 2; i++) {
-    const G = v.gaitTmp && v.gaitTmp[i];
-    // (Também quando a corrida já o tem no ar: misturar um pé plantado com um no
-    // balanço o arrastava uns centímetros no chão antes de sair — chapéu.)
-    const hold = sk.hand && sk.foot[i].planted && G;
-    const tgt = hold ? Math.max(w, wl[i]) : w;
-    wl[i] = tgt < wl[i] ? wl[i] + (tgt - wl[i]) * (1 - Math.exp(-dt / 0.04)) : tgt;
-  }
-  if (sk.wOut >= 0.999 && wl[0] < 0.01 && wl[1] < 0.01) return false;
+  // (As pernas entram sem rampa: o plano parte dos tornozelos onde estavam.)
+  if (sk.hand) return false;
   const rx = v.root.position.x, rz = v.root.position.z;
   const rh = sk.rootH, cy = Math.cos(rh), sy = Math.sin(rh);
   const rel = (x, z, o) => { const dx = x - rx, dz = z - rz; o.f = dx * cy + dz * sy; o.s = -dx * sy + dz * cy; return o; };
@@ -1150,9 +1178,7 @@ export function skillFeet(v, K, c, dt, ball) {
     const need = Math.sqrt(Math.max(0, LMAX * LMAX - ff * ff - out * out)) + fo.y + sg * 0.1 * sr;
     if (need < H) H = need;
   }
-  // Sem agachar mais que a corrida (só os da ficha com "centro de gravidade baixo").
-  H = Math.max(H, sk.H0 - (sk.plan.agacha ? 0.09 : 0.04));
-  H = lerp(v.locoH, H, w);
+  H = Math.max(H, sk.H0 - 0.19);
   const body = v.body.position;
   body.y += (H - body.y) * (1 - Math.exp(-45 * dt));
   if (Math.abs(body.y - H) > 0.08) body.y = H + Math.sign(body.y - H) * 0.08;
@@ -1167,7 +1193,11 @@ export function skillFeet(v, K, c, dt, ball) {
     // Ponta do pé em relação ao tronco: no máximo ~45° para fora e 20° para
     // dentro (no giro sobre o apoio o pé gira junto, na ponta).
     const sgL = i ? 1 : -1;
-    const psiB = sgL * clamp(sgL * angleDiff(rh, fo.psi), -0.35, 0.8);
+    // (E sem saltar de um limite ao outro quando o corpo dá a volta por cima do pé, na roleta.)
+    const bq = c.yawP - 0.5 * c.twist, rel0 = clamp(sgL * angleDiff(rh, fo.psi), -0.35, 0.8), RJ = sk.rel || (sk.rel = [null, null]);
+    if (RJ[i] == null) RJ[i] = clamp((sk.hy0 ? sk.hy0[i] : rel0 + sgL * bq) - sgL * bq, -0.5, 1);
+    RJ[i] += clamp(rel0 - RJ[i], -GIRA_PE * dt, GIRA_PE * dt);
+    const psiB = sgL * RJ[i];
     solveAnkle(c, hipY, i, r.f, fo.y, r.s, psiB, fo.pitch, LC);
     // Confere com a cinemática do esqueleto (a mesma que desenha) e corrige: com
     // a perna muito girada (pé plantado e corpo virando) a mira simples erra.
@@ -1203,15 +1233,14 @@ export function skillFeet(v, K, c, dt, ball) {
       const F = faceOf(fo.touch.parte, bY);
       touchNode(v, sk, fo.touch, Math.min(Math.max(sk.el, realT(sk, fo.touch.a)), tbT), TN);
       solveFace(c, hipY, i, F, angleDiff(rh, TN.psi), TN.pitch, bR.f, bY, bR.s, LF, FM);
-      const k = fo.wT;
+      // (Bola onde a face não chega: a conta não fecha e a perna se revirava à procura. Fica o pé do plano.)
+      const serve = 1 - smooth(0.07, 0.16, LF.falta);
+      FM.serve = FM.serveE === fo.touch ? FM.serve + clamp(serve - FM.serve, -12 * dt, 12 * dt) : serve; FM.serveE = fo.touch;
+      const k = fo.wT * FM.serve;
       th += (LF.th - th) * k; kn += (LF.kn - kn) * k; hx += (LF.hx - hx) * k; hy += (LF.hy - hy) * k;
       an += (TN.pitch - an) * k;
     }
-    const wi = wl[i];
-    K.th[i] += (th - K.th[i]) * wi; K.kn[i] += (kn - K.kn[i]) * wi; K.hx[i] += (hx - K.hx[i]) * wi;
-    c['hy' + S] += (hy - c['hy' + S]) * wi;
-    c['an' + S] += (an - c['an' + S]) * wi;
-    c['am' + S] *= 1 - wi;
+    K.th[i] = th; K.kn[i] = kn; K.hx[i] = hx; c['hy' + S] = hy; c['an' + S] = an; c['am' + S] = 0;
   }
   maciez(v, sk, K, c, dt);
   // Chuteira fora da bola na pose final (pé no ar, fora do toque).
@@ -1220,14 +1249,13 @@ export function skillFeet(v, K, c, dt, ball) {
     const free = [0, 0];
     for (let i = 0; i < 2; i++) {
       const fo = sk.foot[i];
-      // (Na saída, o pé que já é da corrida e está no balanço também passa por
-      // cima da bola, como no modo 'sobre'.)
-      const G = v.gaitTmp && v.gaitTmp[i], sw = G && sk.wOut > 0 ? (1 - smooth(0.45, 0.85, G.wc || 0)) * sk.wOut : 0;
-      free[i] = (fo.planted ? 0 : 1) * (1 - (fo.touch ? fo.wT : 0)) * Math.max(wl[i], sw * (1 - wl[i])) * kIn;
-      clearBall(K, c, hipY, i, bR.f, sk.by, bR.s, free[i], 0);
+      free[i] = (fo.planted ? 0 : 1) * (1 - (fo.touch ? fo.wT : 0)) * kIn;
+      clearBall(K, c, hipY, i, bR.f, sk.by, bR.s, 1, 0, quantoEntra(sk, fo));
     }
     // E as pernas não se encostam (move a que está livre).
     for (let i = 0; i < 2; i++) clearLegs(K, c, hipY, i, free[i], rw);
+    // (Fugindo da outra perna o pé pode ter voltado para dentro da bola: ela ganha.)
+    for (let i = 0; i < 2; i++) clearBall(K, c, hipY, i, bR.f, sk.by, bR.s, 1, 0, quantoEntra(sk, sk.foot[i]) + 0.01);
   }
   groundBoots(K, c, hipY, sk.foot);
   // O que ficou nas pernas vira a diferença da mistura: se o drible for
@@ -1237,7 +1265,6 @@ export function skillFeet(v, K, c, dt, ball) {
     for (let i = 0; i < 2; i++) { const S = i ? 'R' : 'L'; d['th' + S] = K.th[i] - Lc['th' + S]; d['kn' + S] = K.kn[i] - Lc['kn' + S]; d['hx' + S] = K.hx[i] - Lc['hx' + S]; }
     for (const k of ['hyL', 'hyR', 'anL', 'anR', 'amL', 'amR']) d[k] = c[k] - Lc[k];
   }
-  ankleWorld(v, K, hipY, dt);
   return true;
 }
 const RL = { f: 0, s: 0 }, RB = { f: 0, s: 0 }, TN = { x: 0, y: 0, z: 0, psi: 0, pitch: 0 };
@@ -1250,7 +1277,7 @@ const MOLA = 90;
 function maciez(v, sk, K, c, dt) {
   const M = sk.mo || (sk.mo = [0, 1].map(() => ({ q: [0, 0, 0, 0], qd: [0, 0, 0, 0], r: null }))), n = Math.max(1, Math.ceil(dt * 360)), h = dt / n;
   for (let i = 0; i < 2; i++) {
-    const m = M[i], hy = i ? 'hyR' : 'hyL', r = [K.th[i], K.kn[i], K.hx[i], c[hy]], L = sk.foot[i].solto * (sk.wl ? sk.wl[i] : 1);
+    const m = M[i], hy = i ? 'hyR' : 'hyL', r = [K.th[i], K.kn[i], K.hx[i], c[hy]], L = sk.foot[i].solto;
     if (!m.r || sk.el <= sk.el0 + dt) {
       const l = i ? v.legR : v.legL, s = v.swS;
       m.q = [l.hip.rotation.z, l.knee.rotation.z, i ? -l.hip.rotation.x : l.hip.rotation.x, i ? -l.hip.rotation.y : l.hip.rotation.y];
@@ -1307,7 +1334,7 @@ export function skillOverlay(v, K, c, hipH) {
     // na bola que volta ao pé passa por cima dela — vaca, chapéus.)
     const wg = sk.cheio ? 1 - smooth(0.45, 0.85, G ? G.wc || 0 : 0) : 1 - smooth(0.2, 0.6, G ? G.wc || 0 : 0);
     free[i] = wg * (1 - (fo.touch ? fo.wT : 0)) * wk;
-    clearBall(K, c, hipH, i, bf, sk.by, bs, free[i], rw[i]);
+    clearBall(K, c, hipH, i, bf, sk.by, bs, wk, rw[i], 0.045 * Math.max(1 - wg, fo.touch ? fo.wT : 0));
   }
   for (let i = 0; i < 2; i++) clearLegs(K, c, hipH, i, free[i], rw);
   return true;
@@ -1317,12 +1344,12 @@ export function skillOverlay(v, K, c, hipH) {
 // está tocando, e que a pose deixou dentro da bola (a perna da corrida passando
 // pela bola que cai do chapéu, a perna que contorna a bola com a ponta girada
 // diferente da prevista), afasta o tornozelo o que faltar, na direção que sai da
-// bola. w: quanto vale (0 no toque e no pé plantado). bf, by, bs: bola no
+// bola. w: quanto vale; folga: quanto pode entrar (quantoEntra). bf, by, bs: bola no
 // referencial do corpo.
 const _O = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Z = new THREE.Vector3(), LQ = { th: 0, kn: 0, hx: 0, hy: 0, aj: 0 };
-function clearBall(K, c, hipY, i, bf, by, bs, w, rwi) {
+function clearBall(K, c, hipY, i, bf, by, bs, w, rwi, folga) {
   if (!(w > 0.01)) return;
-  const S = i ? 'R' : 'L', need = R + 0.012;
+  const S = i ? 'R' : 'L', need = R + 0.012 - folga;
   for (let it = 0; it < 2; it++) {
     LQ.th = K.th[i]; LQ.kn = K.kn[i]; LQ.hx = K.hx[i]; LQ.hy = c['hy' + S];
     const shin = c.lean * 0.4 + LQ.th + LQ.kn, an = c['an' + S];
@@ -1423,36 +1450,11 @@ function groundBoots(K, c, hipY, feet) {
     if (up > 0) fitAnkle(K, i, a.f, ay + up + 0.001, a.s, hipY);
   }
 }
-// Tornozelo da perna i em (f, y, s) pela cinemática de K (a do esqueleto):
-// mira com plantIK, confere com ankleAt e corrige a mira pelo erro.
+// Tornozelo da perna i em (f, y, s), pela conta exata (rig.js): mirar e corrigir aos poucos
+// não fechava com a perna muito girada, e o pé ficava dentro da bola.
 function fitAnkle(K, i, f, y, s, hipY) {
-  let a = K.ankleAt(i, ANK);
-  let tf = f, ty = y, ts = s;
-  let bE = 9, bt = K.th[i], bk = K.kn[i], bx = K.hx[i];
-  for (let it = 0; it < 9; it++) {
-    const ef = f - a.f, ey = y - (hipY + a.y), es = s - a.s, e = ef * ef + ey * ey + es * es;
-    if (e < bE) { bE = e; bt = K.th[i]; bk = K.kn[i]; bx = K.hx[i]; }
-    if (e < 4e-6 || it === 8) break;
-    if (it > 0) { tf += 0.8 * ef; ty += 0.8 * ey; ts += 0.8 * es; }
-    K.plantIK(i, tf, ts, ty, hipY);
-    K.th[i] = IKO.th; K.kn[i] = IKO.kn; K.hx[i] = IKO.hx;
-    a = K.ankleAt(i, ANK);
-  }
-  K.th[i] = bt; K.kn[i] = bk; K.hx[i] = bx;
-}
-
-function ankleWorld(v, K, hipY, dt) {
-  const rx = v.root.position.x, rz = v.root.position.z;
-  const yaw = v.sk.rootH, cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const aw = v.ankW || (v.ankW = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
-  const av = v.ankV || (v.ankV = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
-  for (let i = 0; i < 2; i++) {
-    const a = K.ankleAt(i, ANK);
-    const x = rx + a.f * cy - a.s * sy, z = rz + a.f * sy + a.s * cy, y = hipY + a.y;
-    if (dt > 0 && v.ankInit) { const k = 0.5; av[i].x += ((x - aw[i].x) / dt - av[i].x) * k; av[i].z += ((z - aw[i].z) / dt - av[i].z) * k; av[i].y += ((y - aw[i].y) / dt - av[i].y) * k; }
-    aw[i].x = x; aw[i].y = y; aw[i].z = z;
-  }
-  v.ankInit = true;
+  K.exact(i, f, s, y, hipY);
+  K.th[i] = IKO.th; K.kn[i] = IKO.kn; K.hx[i] = IKO.hx;
 }
 
 // Para as tiras de quadros (tools/filmstrip.html): estado de depuração.

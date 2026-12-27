@@ -14,10 +14,13 @@ import * as THREE from 'three';
 import { BALL, PITCH, PLAYER } from '../../../config.js';
 import { clamp, lerpAngle } from '../../../sim/util.js';
 import { attackDir } from '../../../sim/sides.js';
+import { FOLD, LYING, diveBody } from '../../../sim/keeper.js';
+import { sample } from '../timeline.js';
 import { FOOT, IKO, THIGH, footDrop, legIK, lerp, smooth } from '../rig.js';
 import { aim, reachArms, toSpine } from './reach.js';
 import { REG } from './celebrate.js';
 import { placeFeet } from './feet.js';
+import { onKnee } from './hands.js';
 
 const bell = (x) => Math.sin(Math.PI * clamp(x, 0, 1));
 const R = BALL.radius;
@@ -40,7 +43,7 @@ const _a = new THREE.Vector3();
 
 function state(v) {
   return v.gk || (v.gk = {
-    seen: 'init', save: '', saveT: 9, sb: [0, 0, 0], prevAct: 'none', downKind: '', downT0: 0.4,
+    seen: 'init', save: '', saveT: 9, sb: [0, 0, 0], prevAct: 'none',
     had: false, meet: 0, mb: [0, 0, 0], catchT: 9, catchK: 'mid', h0: HIP0, pf: { x: 0, z: 0 }, landed: false,
     jumpT: 9, splitT: 9, splitSeq: '', mem: {}, hold: 0, al: 0, hb: [0.31, 0.2, 0], outT: 9, lp: [0, 0, 0],
   });
@@ -88,10 +91,7 @@ export function keeperStance(v, t, hasBall, dt, ball) {
       G.pf.x = a ? a.x : p.x; G.pf.z = a ? a.z : p.z;
       const b = v.footW ? v.footW[1 - near] : null;
       G.ff = b ? { x: b.x, z: b.z } : null;
-    } else if (p.action === 'recover' && p.downT > 0) {
-      G.downKind = G.prevAct === 'dive' ? 'dive' : 'smother';
-      G.downT0 = Math.max(0.2, p.downT);
-    }
+    } else if (p.action === 'recover' && p.downT > 0 && !p.downDive) G.landed = false; // abafa
     G.prevAct = p.action;
   }
   // Encaixe: a bola chegou nas mãos (em pé). Guarda onde ela estava.
@@ -314,17 +314,23 @@ function plantLeg(v, t, i, wx, wz, hipH, w) {
 // Altura mínima do quadril para nada do corpo entrar no gramado com o corpo
 // deitado de lado (roll), curvado (lean) e as pernas na pose t: pés, joelhos,
 // ombro de baixo e cabeça.
-function clearance(t) {
+export function folga(t) {
   const r = Math.abs(t.roll), cr = Math.cos(r), sr = Math.sin(r), tl = t.lean * 0.4;
-  let h = Math.max(footDrop(t, 0), footDrop(t, 1));
+  let h = 0;
   for (let i = 0; i < 2; i++) {
     const K = i ? 'R' : 'L', low = (i ? 1 : -1) * Math.sign(t.roll || 1) > 0; // perna do lado de baixo
-    const knee = THIGH * Math.cos(t['th' + K] + tl) * cr + (low ? 0.1 * sr : -0.1 * sr);
-    h = Math.max(h, knee + 0.065);
+    const knee = THIGH * Math.cos(t['th' + K] + tl) * Math.cos(r + (low ? -1 : 1) * t['hx' + K]) + (low ? 0.1 * sr : -0.1 * sr); // (a perna de cima aberta sobe; a de baixo, desce)
+    // Pé: deitado de lado, a ponta da chuteira aponta para a frente, não para o chão.
+    const am = t['am' + K], an = t['an' + K], tip = footDrop(t, i);
+    t['am' + K] = t['an' + K] = 0;
+    const flat = footDrop(t, i);
+    t['am' + K] = am; t['an' + K] = an;
+    h = Math.max(h, knee + 0.065, lerp(flat, tip, cr));
   }
-  const up = 0.1 + 0.46 * Math.cos(t.lean);
-  h = Math.max(h, 0.085 - up * cr + 0.27 * sr - Math.abs(t.sway) * 0.15);
-  h = Math.max(h, 0.13 - (0.1 + 0.72 * Math.cos(t.lean)) * cr + 0.05 * sr);
+  // Tronco e cabeça: dobrado para cima (sway contra o lado do chão), sai do gramado.
+  const rs = r + t.sway * Math.sign(t.roll || 1), cs = Math.cos(rs), ss = Math.sin(rs);
+  h = Math.max(h, 0.085 - 0.1 * cr - 0.46 * Math.cos(t.lean) * cs + 0.24 * ss);
+  h = Math.max(h, 0.13 - 0.1 * cr - 0.72 * Math.cos(t.lean) * cs + 0.05 * ss);
   return Math.max(h, 0.1 * sr + 0.1);
 }
 
@@ -336,9 +342,9 @@ export function keeperAir(v, t, ball) {
   const s = sideOf(p) || 1, near = s > 0 ? 'R' : 'L', far = s > 0 ? 'L' : 'R', ni = s > 0 ? 1 : 0;
   const bw = G.bw || [ball.x, ball.y, ball.z];
   let r;
-  if (p.action === 'dive') r = dive(v, t, G, s, near, far, ni, bw);
-  else if (p.downT > 0 && p.action === 'recover') {
-    r = G.downKind === 'dive' ? getUp(v, t, G, s, near, far, bw) : smother(v, t, G, s, near, far, bw);
+  if (p.action === 'dive' || (p.downT > 0 && p.action === 'recover')) {
+    const D = diveBody(p, DV), queda = p.action === 'dive' || p.downDive ? dive : smother;
+    r = D.t < D.tl ? queda(v, t, G, D, s, near, far, ni, bw) : getUp(v, t, G, D, s, near, far, ni);
   }
   if (r !== undefined) {
     // Guarda a pose do chão: quando a simulação o devolve em pé, ela se desfaz
@@ -357,29 +363,29 @@ export function keeperAir(v, t, ball) {
   }
   return r;
 }
-const REL = 0.22;
+const REL = 0.22, DV = {};
 const SNAP = ['thL', 'knL', 'hxL', 'thR', 'knR', 'hxR', 'anL', 'anR', 'amL', 'amR', 'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'sway', 'nod', 'drop'];
 
-function dive(v, t, G, s, near, far, ni, bw) {
-  const p = v.p, k = clamp(1 - Math.max(0, p.actionT) / PLAYER.diveTime, 0, 1);
+// Mergulho: impulso, voo e queda (diveBody, src/sim/keeper.js: a queda é a da gravidade e
+// na bola alta passa do fim do mergulho). Cai deitado de lado, esticado.
+function dive(v, t, G, D, s, near, far, ni, bw) {
+  const p = v.p, k = clamp(D.t / PLAYER.diveTime, 0, 1), fall = D.fall;
   // Altura: 0 rasteiro, ~0,5 meia altura, 1 no ângulo.
-  const hN = clamp((p.diveH - 0.25) / 1.75, 0, 1);
-  const rF = lerp(1.28, 0.95, hN), rL = 1.25;
-  const push = smooth(0, 0.16, k), lift = smooth(0.1, 0.42, k), fall = smooth(0.5, 0.9, k);
-  t.roll = s * (rF * smooth(0.02, 0.45, k) + (rL - rF) * fall);
-  // Quadril: cede no impulso, sobe até o ápice (baixo no rasteiro: o corpo cai de
-  // lado em cima da bola) e desce como queda (devagar no alto, rápido no fim).
-  const apex = lerp(0.5, 1.22, hN), land = 0.26;
+  const hN = clamp((p.diveH - 0.25) / 1.75, 0, 1), rF = lerp(1.28, 0.95, hN);
+  const lift = D.lift, push = smooth(0, 0.16, k);
+  t.roll = s * (rF * smooth(0.02, 0.45, k) + (UP.roll[0][1] - rF) * smooth(0, 0.85, fall));
+  // Quadril: cede no impulso, sobe até o ápice (baixo no rasteiro: o corpo cai de lado em
+  // cima da bola) e cai.
   const h1 = G.h0 - 0.06 * bell(k / 0.2);
-  let fly = lerp(lerp(h1, apex, lift), land, fall * fall * (3 - 2 * fall) * 0.5 + fall * 0.5);
+  const fly = lerp(lerp(h1, D.apex, lift), LYING, fall);
   // Tronco: estica (um pouco curvado para cima na queda: ombro e cabeça longe do chão).
   t.lean = -0.08 - 0.12 * (1 - push); t.twist = 0; t.yawP = 0; t.shift = 0; t.fwdS = 0; t.drop = 0;
-  t.sway = -s * 0.22 * fall;
+  t.sway = s * UP.sway[0][1] * fall;
   t.nod = 0.15 + 0.15 * lift; t.head = clamp(t.head, -0.6, 0.6);
   // Pernas: a de dentro empurra o chão; a de fora sobe dobrada e cruza; no ar,
   // a de baixo quase esticada e a de cima com o joelho dobrado.
-  t['th' + near] = 0.12; t['kn' + near] = -0.25; t['hx' + near] = 0.12;
-  t['th' + far] = lerp(0.2, 0.55, lift); t['kn' + far] = -lerp(0.4, 1.05, lift); t['hx' + far] = -0.05;
+  t['th' + near] = UP.thN[0][1]; t['kn' + near] = UP.knN[0][1]; t['hx' + near] = lerp(0.12, 0, fall);
+  t['th' + far] = lerp(0.2, UP.thF[0][1], lift); t['kn' + far] = lerp(-0.4, UP.knF[0][1], lift); t['hx' + far] = -0.05 * (1 - fall);
   t.anL = t.anR = 0; t.amL = t.amR = 0.7;
   const wP = 1 - smooth(0.1, 0.24, k);
   plantLeg(v, t, ni, G.pf.x, G.pf.z, Math.min(fly, v.body.position.y + 0.02), wP);
@@ -397,8 +403,7 @@ function dive(v, t, G, s, near, far, ni, bw) {
   if (hb.w > 0) reachArms(t, hb.L, hb.R, hb.w * arms, hb.w * arms, G.mem);
   // Agarrou: as mãos ficam na bola (onde a simulação a tem; gripBall as prende).
   if (G.hasBall) handsOnBall(v, t, G, 1);
-  if (k > 0.86 && !G.landed) { G.landed = true; v.inr.hit('nod', 1.0); v.inr.hit('roll', -s * 0.6); v.inr.hit('armF', 0.8); }
-  t.fly = Math.max(fly, clearance(t));
+  t.fly = Math.max(fly, folga(t));
   return true;
 }
 
@@ -418,66 +423,85 @@ function handBall(v, G, bw) {
   return HB;
 }
 
-// No chão depois do mergulho: vira do lado para de frente, põe o joelho de baixo
-// no chão, a mão de baixo empurra o gramado e ele sobe (quadril passa por ajoelhado).
-function getUp(v, t, G, s, near, far, bw) {
-  // (Vencido no gol, fica deitado e só levanta no fim: celebration.js.)
-  const p = v.p, u = clamp(1 - p.downT / Math.min(G.downT0, 1.3), 0, 1);
-  const turn = smooth(0.0, 0.5, u), kneel = smooth(0.08, 0.5, u), rise = smooth(0.5, 1, u);
-  const tuck = kneel * (1 - rise);
-  t.roll = s * 1.25 * (1 - turn);
-  t.sway = -s * 0.22 * (1 - turn);
-  t.lean = -0.15 - 0.55 * tuck - 0.05 * rise; t.twist = 0; t.yawP = 0; t.shift = 0; t.fwdS = 0; t.drop = 0;
-  t.nod = 0.25 + 0.35 * tuck;
-  // Perna de cima (de fora) vem à frente e planta o pé; a de baixo ajoelha.
-  t['th' + far] = lerp(0.55, 1.25, kneel) * (1 - rise) + t['th' + far] * rise;
-  t['kn' + far] = lerp(-1.05, -1.9, kneel) * (1 - rise) + t['kn' + far] * rise;
-  t['th' + near] = lerp(0.12, 0.15, kneel) * (1 - rise) + t['th' + near] * rise;
-  t['kn' + near] = lerp(-0.25, -1.75, kneel) * (1 - rise) + t['kn' + near] * rise;
-  t['hx' + far] = 0; t['hx' + near] = 0.05 * (1 - rise);
-  t.amL = t.amR = 0.6 * (1 - rise);
-  // Mãos: com a bola, ficam com ela no peito; sem, empurram o chão.
-  if (v.p && G.hasBall) handsOnBall(v, t, G, 1);
-  else {
-    const wP = bell(u / 0.75);
-    P3[0] = 0.35; P3[1] = -0.35; P3[2] = -0.32; Q3[0] = 0.35; Q3[1] = -0.35; Q3[2] = 0.32;
-    // A mão do lado de baixo apoia no chão (no mundo); a outra ajuda ao lado.
-    const hp = groundUnderShoulder(v, s > 0 ? 1 : 0);
-    if (s > 0) { Q3[0] = hp[0]; Q3[1] = hp[1]; Q3[2] = hp[2]; } else { P3[0] = hp[0]; P3[1] = hp[1]; P3[2] = hp[2]; }
-    reachArms(t, P3, Q3, wP, wP, G.mem);
+// No chão depois do mergulho, em fração do tempo de levantar: assenta de lado, recolhe os
+// joelhos, a mão de baixo empurra o gramado e o tronco sobe de lado; ajoelha na perna de
+// baixo com o pé da outra plantado à frente, e sobe por ele.
+// N: perna de baixo · F: de cima · hip: altura do quadril · roll, sway: para o lado da queda.
+const UP = {
+  roll: [[0, 1.48], [0.28, 1.42], [0.44, 0.82], [0.6, 0.14], [0.74, 0]],
+  sway: [[0, -0.22], [0.16, -0.12], [0.32, -0.3], [0.46, -0.32], [0.62, -0.08], [0.8, 0]],
+  lean: [[0, -0.12], [0.18, -0.25], [0.42, -0.6], [0.6, -0.82], [0.82, -0.45], [1, -0.14]],
+  nod: [[0, 0.3], [0.2, 0.25], [0.5, 0.5], [0.8, 0.35], [1, 0.1]],
+  hip: [[0, LYING], [0.38, LYING], [0.44, 0.33], [0.5, 0.43], [0.55, 0.5], [0.6, 0.53], [0.7, 0.57], [1, 0.83]],
+  thN: [[0, 0.12], [0.14, 0.5], [0.3, 1.15], [0.44, 1.15], [0.6, 0.38]], knN: [[0, -0.25], [0.14, -1.2], [0.3, -2.35], [0.44, -2.4], [0.6, -2.0]],
+  thF: [[0, 0.55], [0.14, 0.85], [0.3, 1.5], [0.6, 1.75]], knF: [[0, -1.05], [0.14, -1.5], [0.3, -2.2], [0.6, -1.85]],
+  // Dos dois pés no gramado em diante: [à frente, acima do chão, ponta para baixo].
+  nF: [[0.55, -0.4], [0.7, -0.36], [0.88, -0.05], [1, -0.02]], nY: [[0.55, 0.12], [0.64, 0.13], [0.73, 0.16], [0.82, 0.11], [0.92, 0]], nA: [[0.55, -2.3], [0.64, -2.2], [0.74, -1.3], [0.9, 0]],
+  fF: [[0.55, 0.28], [0.8, 0.28], [0.98, 0.06]], fY: [[0.78, 0], [0.88, 0.05], [0.98, 0]],
+};
+function getUp(v, t, G, D, s, near, far, ni) {
+  const p = v.p, u = D.up, S = (n) => sample(UP[n], u);
+  if (!G.landed) {
+    // Bateu no chão: o corpo cede e a cabeça e os braços seguem.
+    G.landed = true; v.inr.hit('nod', 1.4); v.inr.hit('roll', -s * 0.9); v.inr.hit('armF', 1.0); v.inr.hit('comp', -0.8);
   }
-  const base = lerp(lerp(0.26, 0.5, kneel), v.locoH, rise);
-  t.fly = Math.max(base, clearance(t));
+  t.roll = s * S('roll'); t.sway = s * S('sway'); t.lean = S('lean') * (G.hasBall ? 0.62 : 1); t.nod = S('nod'); // (com a bola, o tronco mais em pé: ela fica à frente do peito)
+  t.twist = 0; t.yawP = 0; t.shift = 0; t.fwdS = 0; t.drop = 0; t.abA *= 0.3;
+  t['th' + near] = S('thN'); t['kn' + near] = S('knN'); t['th' + far] = S('thF'); t['kn' + far] = S('knF');
+  // O pé de baixo deita no gramado, esticado no rumo da canela.
+  t.hxL = t.hxR = 0; t.anL = t.anR = 0; t.amL = t.amR = 0.7;
+  t['am' + near] = 0; t['an' + near] = t.lean * 0.4 + t['th' + near] + t['kn' + near] - 0.9 * smooth(0, 0.2, u);
+  const pe = smooth(0.46, 0.6, u), hip = S('hip');
+  // (A folga do chão é a da pose desenhada, que segue esta com um pouco de atraso.)
+  t.fly = Math.max(lerp(hip, v.locoH, smooth(0.8, 1, u)), folga(v.cur || t) * (1 - pe));
+  if (pe > 0) {
+    for (let i = 0; i < 2; i++) {
+      const K = i ? 'R' : 'L', n = i === ni;
+      legIK(IKO, S(n ? 'nF' : 'fF'), 0.03, FOOT + Math.max(0, S(n ? 'nY' : 'fY')), t.fly, t.lean * 0.4, t.roll, i === 1);
+      t['th' + K] = lerp(t['th' + K], IKO.th, pe); t['kn' + K] = lerp(t['kn' + K], IKO.kn, pe); t['hx' + K] = lerp(t['hx' + K], IKO.hx, pe);
+      t['am' + K] *= 1 - pe; t['an' + K] = lerp(t['an' + K], n ? S('nA') : 0, pe);
+    }
+  }
+  if (G.hasBall) { handsOnBall(v, t, G, 1); return true; } // com a bola, fica com ela no peito
+  // Braços: soltam-se no chão; o de baixo empurra o gramado; no joelho, a outra mão ajuda.
+  const solta = smooth(0.08, 0.32, u), emp = smooth(p.downDive ? 0 : FOLD, p.downDive ? 0.1 : 0.3, u) * (1 - smooth(0.5, 0.64, u)), jo = smooth(0.46, 0.62, u) * (1 - smooth(0.84, 0.98, u));
+  const N = ni ? 'R' : 'L', Fa = ni ? 'L' : 'R', loco = smooth(0.62, 1, u);
+  t['sh' + N] = lerp(lerp(2.9, 1.2, solta), t['sh' + N], loco); t['el' + N] = lerp(lerp(0.15, 0.5, solta), t['el' + N], loco);
+  t['sh' + Fa] = lerp(lerp(2.7, 0.9, solta), t['sh' + Fa], loco); t['el' + Fa] = lerp(lerp(0.3, 1.0, solta), t['el' + Fa], loco);
+  t.abd = lerp(0.2, t.abd, loco);
+  if (emp > 0) {
+    // Esticada no gramado, a mão vem rente a ele até o lado do peito, onde apoia.
+    const c = Math.cos(p.facing), sn = Math.sin(p.facing), e = smooth(0.06, 0.32, u), f = lerp(0.1, 0.24, e), l = s * lerp(0.96, 0.58, e);
+    P3[0] = v.root.position.x + f * c - l * sn; P3[1] = 0.03; P3[2] = v.root.position.z + f * sn + l * c;
+    aim(v, ni, emp, null, P3, [c * 0.7 - s * 0.7 * sn, 0, sn * 0.7 + s * 0.7 * c], [0, -1, 0], [-0.4 * c, 1, -0.4 * sn], 0.05, 0.1); // (cotovelo para cima: não entra no gramado)
+  }
+  if (jo > 0) onKnee(v, 1 - ni, jo);
   return true;
 }
 
-// Ponto do gramado (5 cm acima) debaixo do ombro i, um pouco à frente: em coluna.
-function groundUnderShoulder(v, i) {
-  _a.set(0.12, 0.46, i ? 0.27 : -0.27).applyMatrix4(v.spine.matrixWorld);
-  return toSpine(v, _a.x, 0.06, _a.z, [0, 0, 0]);
-}
+// O mesmo levantar para o jogador de linha que caiu de lado (queda.js), do ponto u.
+const LINHA = { landed: true, hasBall: false }, LU = { up: 0 };
+export function levanta(v, t, u, s) { LU.up = u; getUp(v, t, LINHA, LU, s, s > 0 ? 'R' : 'L', s > 0 ? 'L' : 'R', s > 0 ? 1 : 0); }
 
-// Abafa: atira-se de lado e à frente nos pés do atacante, braços na bola, e
-// levanta. Com a bola (abafou), fica com ela junto ao peito no chão.
-function smother(v, t, G, s, near, far, bw) {
-  const p = v.p, u = clamp(1 - p.downT / G.downT0, 0, 1);
-  const a = smooth(0, 0.28, u), up = smooth(0.58, 1, u), w = a * (1 - up);
-  t.roll = s * 1.1 * w; t.sway = -s * 0.15 * w;
-  t.lean = lerp(t.lean, -0.45, w); t.twist *= 1 - w; t.drop = 0; t.shift = 0; t.yawP = 0; t.fwdS = 0;
-  t.nod = lerp(t.nod, 0.3, w);
-  t['th' + near] = lerp(t['th' + near], 0.55, w); t['kn' + near] = lerp(t['kn' + near], -1.3, w);
-  t['th' + far] = lerp(t['th' + far], 0.15, w); t['kn' + far] = lerp(t['kn' + far], -0.55, w);
-  t.amL = t.amR = 0.5 * w;
+// Abafa: desaba de lado nos pés do atacante, dobrando a perna de baixo, com os braços na
+// bola. No chão, e para levantar, é o mesmo do mergulho (getUp).
+function smother(v, t, G, D, s, near, far, ni, bw) {
+  const k = D.t / D.tl, w = smooth(0, 1, k), S = (n) => sample(UP[n], FOLD), dob = bell(k);
+  t.roll = lerp(t.roll, s * S('roll'), w); t.sway = lerp(t.sway, s * S('sway'), w);
+  t.lean = lerp(t.lean, S('lean'), w) - 0.2 * dob; t.nod = lerp(t.nod, S('nod'), w);
+  for (const key of ['twist', 'drop', 'shift', 'yawP', 'fwdS', 'hxL', 'hxR', 'anL', 'anR']) t[key] *= 1 - w;
+  t['th' + near] = lerp(t['th' + near], S('thN'), w) + 0.5 * dob; t['kn' + near] = lerp(t['kn' + near], S('knN'), w) - 0.9 * dob;
+  t['th' + far] = lerp(t['th' + far], S('thF'), w); t['kn' + far] = lerp(t['kn' + far], S('knF'), w) - 0.3 * dob;
+  t.amL = t.amR = 0.7 * w;
   if (G.hasBall) handsOnBall(v, t, G, 1);
   else {
     // Braços esticados para a bola (ou à frente e para baixo, se ela já saiu).
-    const hb = handBall(v, G, bw);
-    P3[0] = 0.5; P3[1] = 0.0; P3[2] = -0.15; Q3[0] = 0.5; Q3[1] = 0.0; Q3[2] = 0.15;
-    reachArms(t, P3, Q3, w, w, G.mem);
-    if (hb.w > 0) reachArms(t, hb.L, hb.R, hb.w * w, hb.w * w, G.mem);
+    const hb = handBall(v, G, bw), a = smooth(0, 0.5, k);
+    P3[0] = 0.5; P3[1] = 0.3; P3[2] = -0.15; Q3[0] = 0.5; Q3[1] = 0.3; Q3[2] = 0.15;
+    reachArms(t, P3, Q3, a, a, G.mem);
+    if (hb.w > 0) reachArms(t, hb.L, hb.R, hb.w * a, hb.w * a, G.mem);
   }
-  const H = lerp(v.locoH, 0.32, w);
-  t.fly = Math.max(H, clearance(t));
+  t.fly = Math.max(lerp(v.locoH, LYING, D.fall), folga(v.cur || t));
   return true;
 }
 

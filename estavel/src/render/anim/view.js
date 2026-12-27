@@ -1,6 +1,7 @@
 // Um jogador desenhado: junta as camadas da animação.
 //  1. locomotion.js — passada com pés plantados (com o estilo do jogador, style.js),
-//                     preenche a pose alvo inteira;
+//                     preenche a pose alvo inteira; upper.js — inclinação, tronco,
+//                     braços e olhar dela;
 //  2. gestures/*    — gestos por cima, como diferença em relação à locomoção
 //                     (dribles, chutes e botes descritos por dados, timeline.js);
 //  3. layers.js     — mistura (a diferença é que se suaviza) e inércia (peso);
@@ -12,9 +13,11 @@ import { BALL, SIM_DT, TEAMS } from '../../config.js';
 import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
 import { FOOT, HIP, POSE_KEYS, buildRig, groundBoots, poseRig, setKit, smooth, updateBody } from './rig.js';
 import { locomotion, stanceFix } from './locomotion.js';
+import { lookPose } from './upper.js';
 import { Inertia, blendPose } from './layers.js';
 import { makeStyle } from './style.js';
-import { ballGuard, feetAndHeight } from './contact.js';
+import { ballGuard, feetAndHeight, limitaPes } from './contact.js';
+import { pousaSalto } from './passos.js';
 import { chooseFoot } from '../../sim/attributes.js';
 import { kickPose } from './gestures/kick.js';
 import { setPiecePose } from './gestures/throwin.js';
@@ -23,8 +26,11 @@ import { handFeetToLoco, skillPose } from './gestures/skill.js';
 import { defensePose, guardPose } from './gestures/defense.js';
 import { offBallPose } from './gestures/offball.js';
 import { fallPose } from './gestures/react.js';
+import { afterPose } from './gestures/after.js';
+import { acroPose } from './gestures/acro.js';
+import { quedaPose } from './gestures/queda.js';
 import { gkThrow, keeperAir, keeperBall, keeperStance } from './gestures/keeper.js';
-import { controlPose, headerPose } from './gestures/aerial.js';
+import { cabecaEmPe, controlPose } from './gestures/aerial.js';
 import { applyHands, gripBall, makeHands } from './gestures/reach.js';
 import { menuUpdate, mixSnap, takeSnap } from './gestures/menu.js';
 import { REG, VIEWS, celebrate } from './gestures/celebrate.js';
@@ -83,7 +89,7 @@ export class PlayerView {
     this.stagger = (this.rand() - 0.5) * 0.14;
     this.reachW = [0, 0];
     // Pesos das posturas contínuas (entram e saem suavizados).
-    this.jockW = 0; this.duelW = 0; this.shieldW = 0; this.callW = 0; this.idleW = 0; this.backW = 0;
+    this.jockW = 0; this.duelW = 0; this.shieldW = 0; this.callW = 0; this.callK = 3; this.idleW = 0; this.backW = 0;
     this.lockW = 0; this.lastActT = 0; this.idleName = ''; this.chargeW = 0; this.controlled = false;
     scene.add(this.root);
   }
@@ -128,43 +134,15 @@ export class PlayerView {
     const ph = p.pStride + (p.stride - p.pStride) * alpha;
     this.ballRef = ball; // a passada desvia os pés da bola (locomotion.js)
     const m = locomotion(this, dt, alpha, ph, hasBall), gk0 = p.role === 'GK';
-    // Mão solta vira um pouco para dentro (a palma olha para a coxa); correndo, menos.
-    t.twL = t.twR = 0.42 - 0.2 * m.run;
     this.hands.fist[0] = this.hands.fist[1] = gk0 ? 0.05 : 0.12 + 0.3 * m.run;
     this.lookYaw = null; this.lookAt = null; this.exprS.on = 0;
     this.footAt[0].w = this.footAt[1].w = 0;
+    // Ombros na frente do quadril (upper.js) e o olhar, já na pose de base: assim eles não
+    // esperam a mistura dos gestos.
+    t.yawP += this.up.yp;
+    lookPose(this, t, dt, alpha, ball);
     for (const key of POSE_KEYS) this.loco[key] = t[key];
     this.spinYaw = 0;
-
-    // Curva: o corpo inteiro deita para dentro.
-    // (O giro da simulação vem aos trancos de um tick para o outro: suavizado,
-    // senão a deitada saltava junto.)
-    const yawRate = angleDiff(p.pFacing, p.facing) / SIM_DT;
-    const rc = clamp(yawRate * p.speed * 0.006, -0.3, 0.3);
-    this.rollC = this.rollC === undefined ? rc : this.rollC + (rc - this.rollC) * (1 - Math.exp(-10 * dt));
-    t.roll += this.rollC;
-
-    // Cabeça acompanha a bola. Com a bola atrás, continua virada para o lado de
-    // onde vinha (passando de um lado para o outro pelas costas, a cabeça
-    // girava 2 rad de uma vez).
-    let toBall = angleDiff(p.facing, Math.atan2(ball.z - p.z, ball.x - p.x));
-    if (Math.abs(toBall) > 2 && this.headSide && Math.sign(toBall) !== this.headSide) toBall = this.headSide * Math.PI;
-    this.headSide = toBall >= 0 ? 1 : -1;
-    this.toBall = toBall;
-    // O olhar vai até lá com atraso próprio (mola no rumo do mundo, no máximo
-    // ~7 rad/s): de um lado para o outro ele varre pela frente em vez de saltar, e
-    // o giro brusco do corpo (a simulação vira o rumo aos trancos) não passa direto
-    // para a cabeça.
-    const yawR = lerpAngle(p.pFacing, p.facing, alpha), hw = this.lookY0 != null ? this.lookY0 : yawR + clamp(toBall, -1.1, 1.1);
-    if (this.hdW === undefined || !(dt > 0) || Math.abs(angleDiff(this.hdW, hw)) > 2.6) { this.hdW = hw; this.hdV = 0; }
-    else {
-      // Sem a bola, a cabeça vai mais solta (a olhada rápida é dos olhos).
-      const w = 14 - 5 * (this.offW || 0), top = 7 - 2 * (this.offW || 0);
-      this.hdV += (w * w * angleDiff(this.hdW, hw) - 2 * w * this.hdV) * dt;
-      this.hdV = clamp(this.hdV, -top, top);
-      this.hdW += this.hdV * dt;
-    }
-    t.head = clamp(angleDiff(yawR, this.hdW), -1.25, 1.25);
 
     // ---- gestos, por cima da locomoção ----
     const gk = p.role === 'GK';
@@ -187,14 +165,27 @@ export class PlayerView {
       this.actT0 = Math.max(0.05, dur);
       if (p.action !== this.prevAction) this.actFrom = this.prevAction || 'none';
       // Fim do salto ou da levantada: a corrida segue de onde os pés pousaram.
-      if (p.action === 'none' && this.airborne) this.releaseFeet();
+      if (p.action === 'none' && this.airborne) {
+        if (this.prevAction === 'header') { // pousou de um salto: a corrida segue desse pé, e os joelhos cedem (contact.js)
+          pousaSalto(this, p.acroL > 0 ? 1 : 0); this.pouso = { v: p.acroV - BALL.gravity * (p.acroG - p.acroO) };
+        } else this.releaseFeet();
+      }
       this.prevAction = p.action;
       this.actStart = (this.actStart || 0) + 1;
       // Choques que passam pelo corpo (camada de inércia).
-      if (p.action === 'stun') { this.inr.hit('lean', -1.6); this.inr.hit('roll', (p.id & 1 ? 1 : -1) * 1.2); this.inr.hit('nod', 1.2); }
+      if (p.action === 'stun') { this.inr.hit('lean', -1.6); this.inr.hit('nod', 1.2); }
       else if (p.action === 'recover' && this.actFrom === 'tackle') { this.inr.hit('lean', -1.0); this.inr.hit('armF', 1.0); }
     }
     this.lastActT = p.actionT;
+    // Trombada (bodies.js): tronco e cabeça levam o tranco para o lado de onde não veio.
+    this.baqueT = Math.max(0, (this.baqueT || 0) - dt);
+    if (p.baque > 1 && this.baqueT <= 0) {
+      const f = Math.min(3.2, p.baque * 0.75);
+      this.baqueT = 0.4;
+      this.inr.hit('roll', -p.baqueS * f); this.inr.hit('lean', p.baqueF * f);
+      this.inr.hit('twist', p.baqueS * f * 0.7); this.inr.hit('nod', -p.baqueF * f * 0.8);
+      this.inr.hit('armS', -p.baqueS * f * 0.8); this.inr.hit('armF', p.baqueF * f * 0.8);
+    }
     const ka = clamp(1 - Math.max(0, p.actionT) / (this.actT0 || 1), 0, 1); // 0 → 1 ao longo da ação
     if (p.kickT <= 0) { if (this.throwing) this.releaseFeet(); this.throwing = false; }
     else if (gk && hasBall && p.gkMode !== 'goalkick') this.throwing = true; // mão ou pé (bola nas mãos); tiro de meta é chute
@@ -214,8 +205,9 @@ export class PlayerView {
       const cock = w * (1 - F.wc) * smooth(0.15, -0.25, F.f);
       t['th' + K] -= 0.3 * cock; t['kn' + K] -= 0.55 * cock;
       t.abA += (kf ? 0.25 : -0.25) * w;
-      t.twist += (kf ? -0.06 : 0.06) * w;
+      t.twist += (kf ? 0.2 : -0.2) * w; // quadril do chute para trás, ombros ao contrário
     }
+    afterPose(this, t, dt, ball); // acabou de bater na bola: a continuação do chute se desfaz nela
     if (this.throwing) {
       gkThrow(this, t);
       this.kickOn = false;
@@ -227,10 +219,13 @@ export class PlayerView {
     defensePose(this, t, ka, hasBall, ball);
     controlPose(this, t, dt, hasBall, ball);
     t.fly = -1; // >= 0: um gesto fixou a altura do quadril
+    this.firme = 0; // 1: batendo com a cabeça, o corpo se firma (layers.js)
     celebrate(this, t, ball, dt);
-    // Goleiro no ar e caído, e o salto do cabeceio.
-    if (!(gk && keeperAir(this, t, ball)) && p.action === 'header') headerPose(this, t);
+    if (gk) keeperAir(this, t, ball); // goleiro no ar e caído
     fallPose(this, t); // sofreu a falta: cai sentado e levanta
+    cabecaEmPe(this, t);
+    acroPose(this, t, dt, ball); // bicicleta, tesoura, peixinho, cabeceio
+    quedaPose(this, t, ball); // caiu ao bater na bola, ou vindo do ar
     return m;
   }
 
@@ -274,6 +269,7 @@ export class PlayerView {
     const K = feetAndHeight(this, alpha, dt, hasBall, ball);
     stanceFix(this, K); // pernas livres de gesto: pés onde a locomoção os pôs, com a pose final
     ballGuard(this, K, ball, alpha, hasBall); // chuteira não entra na bola
+    limitaPes(this, K, dt, ball, alpha, hasBall); // e nenhum pé salta
     const o = this.inr.update(this, dt, alpha);
     poseRig(this, c, K, this.reachW, p.kickT > 0, o);
     gripBall(this, this.hl);

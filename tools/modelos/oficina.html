@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Oficina de modelos</title>
+<style>body { margin: 0; background: #1b1f27; } canvas { display: block; }</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<canvas id="f"></canvas>
+<script type="module">
+// Do cinza da IA ao modelo do jogo (docs/modelos-ia.md). Pelo console: O.folha([await O.vista('torcedor-01')]).
+import * as O from './oficina.js';
+window.O = O; document.title = 'aberto';
+</script>
+</html>

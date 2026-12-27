@@ -6,7 +6,8 @@
 //   flow.go('car-mesa', { id, renew: true })  renovar com quem já é do clube
 import { button, selector, describe, crest, photo, nameLines, esc } from '../../../kit.js';
 import { Signing } from '../../../assinar.js';
-import { teamOf, doll, stranger, the, ofThe, plural } from '../pecas.js';
+import { teamOf, doll, the, ofThe, plural } from '../pecas.js';
+import { terno } from '../cenario.js';
 import { shown } from '../consultas/comum.js';
 import { playerCarta } from '../consultas/ficha.js';
 import { stepMoney } from './acoes.js';
@@ -125,7 +126,7 @@ export function registerMesa(flow, app, run) {
     theme: (p) => (p.step === 'assinado' || p.renew || !p.from ? run.team : teamOf(p.from)),
     scene: (p) => {
       const done = p.step === 'assinado', club = p.step === 'clube' || (p.step === 'fim' && p.from && !p.T);
-      const model = club ? stranger(K.clubCard(run.c, p.from).president, { kit: teamOf(p.from).kit, pose: p.mood === 'ruim' ? 'maos_cintura' : 'bracos_cruzados' }) : doll(run, p.id, { pose: done ? 'apresenta' : p.mood === 'duro' ? 'maos_cintura' : 'espera' });
+      const model = club ? terno(K.clubCard(run.c, p.from).president, { pose: p.mood === 'ruim' ? 'maos_cintura' : 'bracos_cruzados' }) : doll(run, p.id, { pose: done ? 'apresenta' : p.mood === 'duro' ? 'maos_cintura' : 'espera' });
       return { print: done ? { kind: 'letras', lines: nameLines(p.P.name), box: [0.042, 0.06, 0.42, 0.5] } : undefined, models: [model], view: 'corpo', side: -0.29 };
     },
   });

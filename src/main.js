@@ -8,6 +8,7 @@
 //   ui/flow.js          quais telas existem e como se navega entre elas
 //   ui/screens/         as telas gerais; ui/setup.js, as escolhas salvas
 //   ui/palco.js         o fundo das telas, com a vitrine 3D (render/showcase.js)
+//   ui/passagem.js      a troca suave de plano nas cobranças
 // Aqui ficam só os estados (menu, entrada em campo, jogo, pausa...) e o
 // que os liga: entrada, telas, som e partida.
 import { SIM_DT } from './config.js';
@@ -23,6 +24,7 @@ import { Music } from './audio/music.js';
 import { Stats } from './ui/stats.js';
 import { Flow } from './ui/flow.js';
 import { Palco } from './ui/palco.js';
+import { Passagem } from './ui/passagem.js';
 import { setPhotoSource } from './ui/kit.js';
 import { registerScreens } from './ui/screens/index.js';
 import { DEFAULT_SETUP, loadSetup, storeSetup, quickSpec } from './ui/setup.js';
@@ -82,6 +84,9 @@ function applyPlay() {
   cam.mode = setup.view !== 'auto' ? setup.view : m && m.lock ? 'perto' : 'tv'; // de longe, o jogador da carreira some do quadro
   if (m) m.autoSwitch = setup.autoSwitch;
   hud.setOptions({ tips: setup.tips, radar: setup.radar });
+  const on = setup.rumble && !input.vibrate;
+  input.vibrate = setup.rumble;
+  if (on) input.rumble(140, 0.4, 0.4); // ligou: já se sente
 }
 
 // Monta a partida (quase 1 s de trabalho) e começa.
@@ -131,12 +136,29 @@ function toMenu() { opening = null; session.restart(); setState('menu'); }
 function quitToMenu() { toMenu(); flow.reset('main'); }
 function changeTeams() { toMenu(); flow.reset('quick', {}, ['main']); }
 
+// Vibração: curta e na medida do lance, só do que acontece com quem se controla (e a
+// trave e o gol, que são de todos). Grave = motor da esquerda, agudo = o da direita.
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 session.onEvent = (e) => {
-  // Vibração curta em lances marcantes (só no controle em uso e se o navegador suportar).
   if (demo) return;
-  if (e.type === 'goal') input.rumble(320, 0.9, 0.5);
-  else if (e.type === 'tackle') input.rumble(140, 0.3, 0.6);
+  const m = session.match, c = m.controlled, b = m.ball, own = !!c && e.id === c.id;
+  if (e.type === 'goal') { if (e.team === 0) input.rumble(420, 0.9, 0.6); else input.rumble(220, 0.45, 0.2); }
+  else if (e.type === 'post') input.rumble(150, 0.35, 0.4 + 0.5 * clamp01((e.speed || 15) / 28));
+  else if (e.type === 'shot' && own) { const k = clamp01((Math.hypot(b.vx, b.vy, b.vz) - 12) / 20); input.rumble(60 + 90 * k, 0.2 + 0.65 * k, 0.25 + 0.3 * k); }
+  else if (e.type === 'tackle' && own) input.rumble(120, 0.35, 0.65);
+  else if ((e.type === 'tackle' && c && c.action === 'stun') || (e.type === 'foul' && c && e.victim === c.id)) input.rumble(170, 0.65, 0.35);
 };
+// O corpo no gramado (app/session.js, felt): corte, freada, carrinho, ombro a ombro.
+session.onFeel = (kind, k) => {
+  if (demo || state !== 'play') return;
+  if (kind === 'cut' && k > 0.4) input.rumble(50 + 45 * k, 0.1 + 0.25 * k, 0.15 + 0.3 * k);
+  else if (kind === 'brake' && k > 0.4) input.rumble(70 + 60 * k, 0.15 + 0.3 * k, 0.1 * k);
+  else if (kind === 'slide') input.rumble(180, 0.25, 0.35);
+  else if (kind === 'duel') input.rumble(60 + 70 * k, 0.1 + 0.45 * k, 0.15 + 0.3 * k);
+};
+// O jogo vai mudar de plano (cobrança, saída de bola): o quadro atual some por cima do novo.
+const passagem = new Passagem(renderer.domElement);
+session.onCut = () => { if (state === 'play') passagem.pedida = true; };
 session.onHalftime = () => { setState('halftime'); flow.reset('halftime'); demoWait = 4; };
 // O jogador da carreira saiu de campo: quem joga escolhe se vê o resto.
 session.onLockOut = (e) => { if (state !== 'play' || demo) return; setState('paused'); flow.reset('lockout', { how: e.how }); };
@@ -225,7 +247,7 @@ function present(dt, alpha) {
   if (demo && (state === 'halftime' || state === 'fulltime') && (demoWait -= dt) <= 0) {
     if (state === 'halftime') resume(); else newMatch();
   }
-  flow.update(dt);
+  flow.update(dt); passagem.update(dt);
   if (opening) updateOpening(dt);
   music.setScene(flow.music || (state === 'menu' && flow.cur ? 'leitura' : 'fora'));
 
@@ -247,6 +269,7 @@ function present(dt, alpha) {
   session.draw(state === 'play' ? alpha : 1, state === 'paused' ? 0 : dt, {
     menu: state === 'menu', paused: state === 'paused', marks: !demo && state === 'play',
   });
+  passagem.depois();
 }
 
 renderer.setAnimationLoop(frame);

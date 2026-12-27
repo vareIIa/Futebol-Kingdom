@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Roupas — folhas de conferência da roupa de rua</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 13px system-ui, sans-serif; }
+    #folha { display: block; }
+    #barra { padding: 6px 8px; } #barra a { color: #9fd4f2; margin-right: 10px; }
+    body > canvas:not(#folha) { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: veste o boneco da vitrine com as peças de src/data/roupas.js.
+    tools/roupas.html?folha=conjuntos|cima|baixo|pe|cabeca|miudos|poses
+      &vista=corpo|busto|rosto|pes  &ang=frente|34|lado|tras34|costas  &pose=espera  &pele=6  &porte=0.5
+      &cabelo=degrade  &de=0&n=8  &w=300&h=520&cols=4  &zoom=1&up=0
+    Pelo console: await R.folha(celulas, { vista, ang, w, h, cols }), com células { veste, look, rot, ang, vista, pose }.
+    await R.mede('antes') guarda malha, pintura e imagem de quem está de uniforme e de agasalho;
+    await R.mede('depois') faz de novo e compara: nada do que se veste em campo pode mudar.
+  -->
+  <div id="barra"></div>
+  <canvas id="folha"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createShowcase } from '../src/render/showcase.js';
+    import { TEAM_DB } from '../src/data/teams.js';
+    import * as LK from '../src/data/looks.js';
+    import { ROUPAS, roupaDe } from '../src/data/roupas.js';
+    import { makeLook } from '../src/render/anim/body/aparencia.js';
+    import { bodySteps, joinParts } from '../src/render/anim/body/shape.js';
+    import { SIZE, paintPlayer } from '../src/render/anim/body/atlas.js';
+    import { grades } from '../src/render/anim/body/grades.js';
+
+    const q = new URLSearchParams(location.search);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setPixelRatio(1);
+    document.body.appendChild(renderer.domElement);
+    const stage = { renderer, quality: () => 'high', timeOfDay: () => 'day' };
+    const show = createShowcase(stage), KIT = TEAM_DB[0].kit;
+    const out = document.getElementById('folha'), g = out.getContext('2d', { willReadFrequently: true });
+    const ANG = { frente: 0, 34: 0.7, lado: Math.PI / 2, tras34: 2.5, costas: Math.PI }, GIRO = { corpo: 0.32, busto: 0.36, rosto: 0.42, pes: 0.75, mesa: 0 };
+    const wait = () => new Promise((r) => setTimeout(r, 0));
+    const opc = { ...Object.fromEntries(['pose', 'cabelo'].filter((k) => q.has(k)).map((k) => [k, q.get(k)])), ...Object.fromEntries(['pele', 'porte', 'w', 'h', 'cols', 'zoom', 'up'].filter((k) => q.has(k)).map((k) => [k, +q.get(k)])) };
+
+    const base = (skin = 6, o = {}) => ({ seed: 7, skin, eyes: 1, face: { mold: 0, ...Object.fromEntries(LK.FACE_SLIDERS.map(([k]) => [k, 0.5])) }, hair: { style: 'degrade', color: 0 }, brows: { style: 'natural', w: 0.5 }, beard: { style: 'nada', color: 0 }, body: { build: 0.5 }, boots: { model: 0, color: 1 }, extras: { sleeves: 'curta', socks: 'alta', band: 'nao', wrist: 'nao', tape: 'nao', gloves: 'nao' }, outfit: 'uniforme', ...o });
+    const NADA = { cima: ['basica', 0], baixo: ['calca', 0], pe: ['branco', 0], cabeca: null, rosto: null, pescoco: null, pulso: null };
+    const vestido = (veste, o = {}) => base(o.pele ?? 6, { outfit: 'rua', roupa: roupaDe({ ...NADA, ...veste }), body: { build: o.porte ?? 0.5 }, hair: { style: o.cabelo || 'degrade', color: o.cor ?? 0 } });
+
+    function desenha(c) {
+      const v = c.vista || 'corpo', a = c.ang === undefined ? null : typeof c.ang === 'number' ? c.ang : ANG[c.ang], gira = () => { if (a !== null) show.turn(a - GIRO[v]); };
+      show.clear(); show.setBackdrop(c.fundo || [0x8f9aa3, 0xaab3b9, 0xc3c9cc]);
+      show.show([{ look: c.look || vestido(c.veste || {}, c), kit: c.kit || KIT, gk: c.gk, height: c.height ?? 1.8, number: 10, name: 'Teste', pose: c.pose || 'espera' }]);
+      show.view(v, { side: 'center', cut: true, zoom: c.zoom, up: c.up }); gira();
+      for (let i = 0; i < 24; i++) show.update(1 / 30);
+      show.view(v, { cut: true, zoom: c.zoom, up: c.up }); gira();
+      show.update(1 / 60); show.update(0); show.render(); show.update(0); show.render();
+    }
+
+    // Resumo curto de uma lista de números (FNV-1a sobre os bytes).
+    const resumo = (a) => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let h = 2166136261; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619); return (h >>> 0).toString(16) + ':' + a.length; };
+    const CAMPO = () => [
+      ['uniforme', {}], ['manga longa, meia baixa', { extras: { sleeves: 'longa', socks: 'baixa', band: 'branca', wrist: 'time', tape: 'pulso', gloves: 'nao' } }], ['forte', { body: { build: 1 }, boots: { model: 3, color: 4 } }], ['magro', { body: { build: 0 }, boots: { model: 1, color: 2 } }],
+      ['agasalho', { outfit: 'agasalho' }], ['agasalho forte', { outfit: 'agasalho', body: { build: 1 }, boots: { model: 4, color: 3 } }], ['agasalho magro', { outfit: 'agasalho', body: { build: 0 } }],
+      ['goleiro', {}, true],
+    ];
+
+    const R = window.R = {
+      LK, ROUPAS, roupaDe, show, THREE, base, vestido, renderer, pronto: false,
+      async folha(cells, o = {}) {
+        R.pronto = false; o = { ...opc, ...o };
+        const w = o.w || 300, h = o.h || 520, cols = o.cols || Math.max(1, Math.min(cells.length, Math.floor(1240 / w)));
+        out.width = cols * w; out.height = Math.ceil(cells.length / cols) * h; renderer.setSize(w, h);
+        g.fillStyle = '#222'; g.fillRect(0, 0, out.width, out.height);
+        for (let i = 0; i < cells.length; i++) {
+          const c = { ...o, ...cells[i] }, x = (i % cols) * w, y = Math.floor(i / cols) * h;
+          desenha(c); g.drawImage(renderer.domElement, x, y);
+          if (c.rot) { g.font = '11px system-ui'; const tw = g.measureText(c.rot).width; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x, y + h - 15, tw + 8, 15); g.fillStyle = '#fff'; g.fillText(c.rot, x + 4, y + h - 4); }
+          await wait();
+        }
+        R.pronto = true; show.clear();
+        return [out.width, out.height];
+      },
+      // Impressão digital do que se veste em campo: malha que sobe para a placa, pintura e imagem.
+      async mede(nome) {
+        const o = {}, G = []; renderer.setSize(300, 520); out.width = 300; out.height = 520;
+        for (const [rot, mais, gk] of CAMPO()) for (const vista of ['corpo', 'costas']) {
+          desenha({ look: base(6, mais), gk, vista: vista === 'costas' ? 'corpo' : vista, ang: vista === 'costas' ? 'costas' : '34' }); g.drawImage(renderer.domElement, 0, 0);
+          const px = g.getImageData(0, 0, 300, 520).data, id = `${rot}, ${vista}`; o[id] = { img: resumo(px) }; G.push([id, out.toDataURL()]);
+          if (vista === 'corpo') { R.cena(rot, o[id]); R.partida(base(6, mais), gk, o[id]); }
+          await wait();
+        }
+        const antes = JSON.parse(localStorage.getItem('roupas:antes') || 'null');
+        if (nome === 'antes') { localStorage.setItem('roupas:antes', JSON.stringify(o)); for (const [id, u] of G) localStorage.setItem('roupas:img:' + id, u); return o; }
+        const dif = {}; for (const k in antes) for (const c in antes[k]) if (antes[k][c] !== (o[k] || {})[c]) (dif[k] || (dif[k] = {}))[c] = [antes[k][c], (o[k] || {})[c]];
+        return { iguais: !Object.keys(dif).length, conferidos: Object.keys(antes).length, dif };
+      },
+      // O que a partida monta com a mesma aparência: malhas de longe e de perto, grade do pano e pintura pequena.
+      partida(look, gk, o) {
+        const L = makeLook({ id: 4, slot: 4, number: 10, look, height: 1.8 }, KIT.name, gk);
+        for (const lod of [0, 1]) {
+          const S = bodySteps({ lod, fine: false, hs: L.hs, W: L.W, b: L.b, gk: L.gk, long: L.long, low: L.low, wrist: !!L.wrist, tape: L.tape, gloves: !!L.gloves, suit: L.suit, semMao: false }); let r; do r = S.next(); while (!r.done);
+          const G = joinParts([r.value], !lod); o['partida' + lod] = Object.keys(G.attributes).map((n) => resumo(G.attributes[n].array)).join(' ') + ' ' + resumo(G.index.array);
+        }
+        const P = grades(L); o.pano = ['rep', 'nor', 'oss', 'pes', 'lad', 'tir'].map((k) => resumo(P[k])).join(' ');
+        const c = document.createElement('canvas'); c.width = c.height = SIZE; const x = c.getContext('2d', { willReadFrequently: true }); paintPlayer(x, KIT, L); o.pintura = resumo(x.getImageData(0, 0, SIZE, SIZE).data);
+      },
+      // Malhas da cena desenhada por último (o renderizador guarda a cena no primeiro objeto que desenha).
+      cena(rot, o) {
+        for (const [k, m] of vistos) {
+          const at = m.geometry.attributes; if (!at.position) continue;
+          o[k] = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'bodyFx', 'pano', 'headP', 'calc'].filter((n) => at[n]).map((n) => resumo(at[n].array)).join(' ') + ' ' + resumo(m.geometry.index.array);
+          // (Ler a pintura passa o canvas da placa para a CPU: sem isso ela muda uns bits a cada desenho, e a imagem junto.)
+          const im = m.material.map && m.material.map.image; if (im && im.getContext) im.getContext('2d').getImageData(0, 0, im.width, im.height);
+        }
+      },
+    };
+    // Cada desenho da vitrine passa por aqui: guarda o corpo e a chuteira que foram para a tela.
+    const vistos = new Map(), render = renderer.render.bind(renderer);
+    renderer.render = (s, c) => { vistos.clear(); s.traverse((m) => { if (!m.isMesh || !m.visible) return; if (m.userData.kit === 'corpo') { vistos.set('corpo', m); R.corpo = m; } else if (/^chuteiras de perto/.test(m.name) && m.geometry.instanceCount) vistos.set('pes', m); }); R.ultima = s; return render(s, c); };
+
+    const de = (parte, extra = {}) => ROUPAS.filter((x) => x.parte === parte).map((x) => ({ rot: x.nome, veste: { [parte]: [x.id, 0], ...extra } }));
+    const FOLHAS = {
+      cima: () => de('cima'), baixo: () => de('baixo'), pe: () => de('pe').map((c) => ({ ...c, vista: 'pes' })), cabeca: () => de('cabeca').map((c) => ({ ...c, vista: 'rosto' })),
+      miudos: () => ['rosto', 'pescoco', 'pulso'].flatMap((p) => de(p)).map((c) => ({ ...c, vista: 'busto' })),
+      poses: () => ['espera', 'bracos_cruzados', 'maos_cintura', 'mesa'].map((pose) => ({ rot: pose, pose, veste: { cima: ['moletom', 0], baixo: ['jogger', 1] } })),
+      conjuntos: () => [
+        ['Da casa', { cima: ['bairro', 0], baixo: ['guerra', 0], pe: ['feira', 0] }], ['Praia', { cima: ['listrada', 0], baixo: ['tactel', 2], pe: ['branco', 0], cabeca: ['bucket', 0], rosto: ['oculos', 0] }],
+        ['Moletom', { cima: ['moletom', 0], baixo: ['jogger', 1], pe: ['corrida', 0], cabeca: ['gorro', 0] }], ['Junina', { cima: ['xadrez', 0], baixo: ['calca', 0], pe: ['sapato', 1] }],
+        ['Time inventado', { cima: ['college', 0], baixo: ['calca', 1], pe: ['cano_alto', 0], cabeca: ['bone', 1] }], ['Rua', { cima: ['couro', 0], baixo: ['rasgada', 1], pe: ['cano_alto', 1], pescoco: ['prata', 0], rosto: ['oculos', 2] }],
+        ['Contrato', { cima: ['blazer', 0], baixo: ['alfaiate', 1], pe: ['sapato', 0], pulso: ['aco', 0] }], ['Dourado', { cima: ['dourada', 0], baixo: ['alfaiate', 0], pe: ['sapato', 0], pescoco: ['ouro', 0], pulso: ['cronista', 0] }],
+      ].map(([rot, veste]) => ({ rot, veste })),
+    };
+    document.getElementById('barra').innerHTML = Object.keys(FOLHAS).map((k) => `<a href="?folha=${k}">${k}</a>`).join('');
+    const nome = q.get('folha');
+    if (FOLHAS[nome]) { const a = +(q.get('de') || 0); R.folha(FOLHAS[nome]().slice(a, a + +(q.get('n') || 99)), { ...(q.has('vista') ? { vista: q.get('vista') } : {}), ...(q.has('ang') ? { ang: q.get('ang') } : {}) }); }
+  </script>
+</body>
+</html>

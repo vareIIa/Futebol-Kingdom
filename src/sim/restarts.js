@@ -32,6 +32,7 @@ export const restartMethods = {
     this.buf = null; this.skillQueued = 0; this.offside = null; this.offsideTeam = -1;
     this.switchPair = null; this.switchAt = -9; this.manualSwitchAt = -9; this.autoSwitchPending = false; this.flickArmed = true;
     this.deadBall = null; this.deadBallT = 0; this.advantage = null;
+    while (this.cardsDue.length) this.giveCard(...this.cardsDue.shift());
     this.ball.place(0, 0);
     let taker = null, helper = null;
     for (const p of this.players) {
@@ -82,7 +83,7 @@ export const restartMethods = {
     const s = this.spState;
     if (!s || s.taker.sentOff) return;
     if (this.owner === s.taker && this.deadBall === s.kind) return;
-    for (const p of this.players) if (p.kick) p.kick = null;
+    for (const p of this.players) if (p.kick) this.desarma(p, false);
     this.owner = s.taker; this.lastTouch = s.taker; this.passTarget = null; this.crossAim = null;
     this.firstTouch = false; this.forceTouch = false; this.touchIn = null;
     this.deadBall = s.kind;
@@ -117,14 +118,19 @@ export const restartMethods = {
     if (s.t >= (PLAYER.spAiWait[s.kind] ?? 1.5)) this.autoSetPiece(s.taker, s.kind);
   },
 
-  // Quem cobra não anda (o direcional e a IA só viram o corpo).
-  holdSetPieceTaker() {
+  // Quem cobra não anda: o direcional só vira o corpo. A IA espera virada para quem
+  // pensa em servir (no lateral) ou do jeito que parou na bola; na hora, o chute vira
+  // o que faltar (kicks.js). Sem isto ela olhava para um lado e arremessava para o outro.
+  holdSetPieceTaker(dt) {
     const s = this.spState;
     if (!s) return;
     const p = s.taker;
     // Tiro de meta: o goleiro também não sai do lugar (a bola vai com ele, attachBall).
     if (!this.setPieceLock(p) && !(s.kind === 'goalkick' && this.owner === p && this.deadBall === 'goalkick')) return;
     p.x = s.px; p.z = s.pz; p.vx = 0; p.vz = 0; p.tvx = 0; p.tvz = 0;
+    if (p.kick || p.role === 'GK' || (!this.demo && this.controlled === p)) return;
+    if (s.kind === 'throwin' && s.t >= (s.olhaT || 0)) { s.olha = this.throwTarget(p); s.olhaT = s.t + 1.1; }
+    this.faceAng(p, s.olha ? Math.atan2(s.olha.z - p.z, s.olha.x - p.x) : null, dt, 0.6);
   },
 
   // Cobrança da IA quando ela não decidiu: lateral para o mais livre, escanteio
@@ -133,8 +139,8 @@ export const restartMethods = {
     const dir = attackDir(p.team);
     if (kind === 'penalty') { this.shoot(p, 0.6 + this.rng() * 0.2, this.rng() < 0.5 ? -1 : 1); return; }
     if (kind === 'corner') {
-      const t = this.boxTarget(p, 0, 0, this.rng());
-      if (t) this.crossTo(p, t);
+      const power = this.rng(), L = this.alvosDoCruzamento(p, this.ball.x, this.ball.z, { power, falta: 0.2 });
+      if (L.length) this.crossTo(p, L[0].mate, 'cross', { livre: true, power });
       else this.crossToPoint(p, dir * (HL - 9), (this.rng() - 0.5) * 6, 'high');
       return;
     }
@@ -179,7 +185,7 @@ export const restartMethods = {
       if (d < PLAYER.spThrowMin || d > R) continue;
       let open = 8;
       for (const q of this.players) if (q.team !== p.team && !q.sentOff) open = Math.min(open, Math.hypot(q.x - m.x, q.z - m.z));
-      const s = open * 0.6 + (m.x - p.x) * dir * 0.04 - Math.abs(d - 12) * 0.05 + this.rng() * 0.6;
+      const s = open * 0.6 + (m.x - p.x) * dir * 0.04 - Math.abs(d - 12) * 0.05 + this.rng() * 0.6 + (this.spState && this.spState.olha === m ? 0.8 : 0);
       if (s > bs) { bs = s; best = m; }
     }
     return best;
@@ -270,10 +276,11 @@ export const restartMethods = {
   },
 
   // Falta. kind diz como foi ('behind' | 'block' | 'late' | 'slide' |
-  // 'slideBehind'), o que pesa no cartão. Fora da área, no campo de ataque e
-  // com a bola ainda com quem sofreu, o juiz dá vantagem: o jogo segue e a
-  // falta só volta se o time perder a bola logo em seguida (updateAdvantage).
-  foul(offender, victim, kind = 'tackle') {
+  // 'slideBehind'), o que pesa no cartão e em quem sofreu cair (falls). De pé,
+  // fora da área, no campo de ataque, ainda com a bola e com campo à frente, o juiz
+  // dá vantagem: o jogo segue e a falta só volta se o time perder a bola logo em
+  // seguida (updateAdvantage).
+  foul(offender, victim, kind = 'tackle', falls = this.rng() < (PLAYER.foulFall[kind] ?? 0.6)) {
     offender.action = 'recover'; offender.actionT = 0.5;
     const team = victim.team, dir = attackDir(team);
     const x = clamp(this.ball.x, -HL + 1, HL - 1), z = clamp(this.ball.z, -HW + 1, HW - 1);
@@ -281,25 +288,31 @@ export const restartMethods = {
     const card = this.cardFor(offender, victim, kind, inBox);
     this.events.push({ type: 'foul', team: offender.team, id: offender.id, victim: victim.id, kind, card: card || null });
     if (this.real[team] && this.rng() < BENCH.hurtFoul) this.injure(victim);
-    if (!inBox && this.owner === victim && x * dir > -12 && !this.advantage) {
+    if (!inBox && !falls && this.owner === victim && x * dir > -12 && !this.advantage && this.openAhead(victim, offender)) {
       this.advantage = { team, x, z, t: MATCH.advantageTime, victim: victim.id };
       this.events.push({ type: 'advantage', team, id: victim.id });
-      if (card) this.giveCard(offender, card);
+      if (card) this.cardsDue.push([offender, card]); // sai na próxima parada
       return;
     }
-    if (card) this.giveCard(offender, card);
     this.callFoul(team, x, z, victim);
+    if (card) this.giveCard(offender, card);
+  },
+
+  // Ninguém logo à frente de quem sofreu a falta: vale deixar seguir.
+  openAhead(v, off) {
+    const dir = attackDir(v.team);
+    return !this.players.some((q) => q.team !== v.team && q !== off && q.role !== 'GK' && !q.sentOff
+      && (q.x - v.x) * dir > 0 && Math.hypot(q.x - v.x, q.z - v.z) < MATCH.advantageRoom);
   },
 
   callFoul(team, x, z, victim = null) {
     const dir = attackDir(team);
-    // Quem sofreu fica no chão um instante (moods.js); cobra o companheiro mais perto.
-    const taker = victim ? this.nearestOutfield(team, x, z, victim) : null;
+    // Quem sofreu cai (moods.js); cobra o companheiro mais perto.
     if (x * dir > HL - PITCH.boxDepth && Math.abs(z) < PITCH.boxHalfWidth) {
-      this.restart(team, dir * (HL - PITCH.penaltySpot), 0, 'penalty', taker);
+      this.stopPlay({ team, x: dir * (HL - PITCH.penaltySpot), z: 0, kind: 'penalty', victim });
       this.events.push({ type: 'out', kind: 'penalty', team });
     } else {
-      this.restart(team, x, z, 'freekick', taker);
+      this.stopPlay({ team, x, z, kind: 'freekick', victim }, 'foul');
       this.events.push({ type: 'out', kind: 'foul', team });
     }
   },
@@ -352,7 +365,7 @@ export const restartMethods = {
         else this.controlled = this.nearestOutfield(p.team, p.x, p.z, p);
       }
       if (this.owner === p) this.owner = null;
-      this.benchSentOff();
+      if (!this.parada) this.benchSentOff(); // (na parada, sai no corte)
     }
   },
 
@@ -454,6 +467,7 @@ export const restartMethods = {
 
   checkBounds() {
     const b = this.ball;
+    if (this.parada) return;
     if (Math.abs(b.x) > HL) {
       const side = Math.sign(b.x);
       if (Math.abs(b.z) < GHW && b.y < GH) {
@@ -475,16 +489,16 @@ export const restartMethods = {
         const defTeam = attackDir(0) === side ? 1 : 0; // quem defende este gol
         const last = this.lastTouch ? this.lastTouch.team : 1 - defTeam;
         if (last === defTeam) {
-          this.restart(1 - defTeam, side * (HL - 0.4), (b.z >= 0 ? 1 : -1) * (HW - 0.4), 'corner');
+          this.stopPlay({ team: 1 - defTeam, x: side * (HL - 0.4), z: (b.z >= 0 ? 1 : -1) * (HW - 0.4), kind: 'corner' });
           this.events.push({ type: 'out', kind: 'corner', team: 1 - defTeam });
         } else {
-          this.restart(defTeam, side * (HL - PITCH.sixDepth), 0, 'goalkick', this.keeper(defTeam));
+          this.stopPlay({ team: defTeam, x: side * (HL - PITCH.sixDepth), z: 0, kind: 'goalkick', taker: this.keeper(defTeam) });
           this.events.push({ type: 'out', kind: 'goalkick', team: defTeam });
         }
       }
     } else if (Math.abs(b.z) > HW + BALL.radius && !(this.deadBall === 'throwin' && this.owner)) { // (no lateral, ela vai atrás da cabeça de quem cobra)
       const team = this.lastTouch ? 1 - this.lastTouch.team : 0;
-      this.restart(team, clamp(b.x, -HL + 1, HL - 1), Math.sign(b.z) * (HW - 0.3), 'throwin');
+      this.stopPlay({ team, x: clamp(b.x, -HL + 1, HL - 1), z: Math.sign(b.z) * (HW - 0.3), kind: 'throwin' });
       this.events.push({ type: 'out', kind: 'throwin', team });
     }
   },

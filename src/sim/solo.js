@@ -5,7 +5,7 @@
 // companheiro, os botões viram pedidos: passe pede no pé, profundidade pede na
 // frente, lançamento pede pelo alto, chute manda chutar.
 import { SOLO as S } from '../config.js';
-import { anchorOf } from './tactics.js';
+import { offerSpot } from './ai-attack.js';
 import { attackDir } from './sides.js';
 import { clamp } from './util.js';
 
@@ -32,7 +32,7 @@ export const soloMethods = {
       if (this.spState && this.spState.taker === p) this.spState.t = 0; // está escolhendo a cobrança
     } else if (this.phase === 'play' && !this.deadBall) this.soloIdleT += dt;
     if (this.owner === p) this.soloTouchAt = this.time;
-    if (this.tick % 6 === 0 || !this.soloSpot) this.soloSpot = anchorOf(this, p);
+    if (this.tick % 6 === 0 || !this.soloSpot) this.soloSpot = offerSpot(this, p);
     const a = this.ask;
     if (!a) return;
     p.call = true; // braço erguido e preferência no passe (bestPass)

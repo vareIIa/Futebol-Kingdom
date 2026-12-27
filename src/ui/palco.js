@@ -1,19 +1,29 @@
 // O palco das telas: o degradê de três tintas, a letra gigante impressa nele e os
 // jogadores da vitrine na frente. As telas só descrevem a cena (flow.js, scene()):
 //
-//   { print, models, view, side, cut, up, zoom }
+//   { print, quadro, models, props, view, side, cut, up, zoom, alvo, avanca }
 //   print   o que está impresso no fundo, em dados:
 //           { kind: 'letras', lines: ['FUTEBOL', 'ARCADE'], box: [x0, y0, x1, y1] }
 //           { kind: 'duelo', a: time, b: time, box: [y0, y1], w }  (duas metades rasgadas;
 //           w: largura de cada nome, para sobrar meio de tela para os jogadores)
-//           box em fração da tela; color, worn e align são os de type.js
+//           { kind: 'lugar', id, hora, ...o que o lugar pedir }   (arte/lugares.js)
+//           { kind: 'cidade', paisagem, hora, cor }                (arte/cidade.js)
+//           { kind: 'vitrine', tipo, id, cor, hora, paisagem }     (arte/objetos.js)
+//           box em fração da tela; color, worn e align são os de type.js. Nos três
+//           últimos o tema da tela é temaDaHora(hora): o céu do desenho é o degradê
+//   quadro  { zoom, x, y }: a câmera enquadra um pedaço do desenho, que se mexe com ela
 //   models  bonecos de showcase.show() (docs/contrato.md) · view, side,
-//           cut, up e zoom: os de showcase.view()
+//           cut, up, zoom, alvo e avanca: os de showcase.view()
+//   props   objetos em volta deles (taça, armário, mesa...): os de showcase.props()
 //
 // O desenho do fundo é um canvas só: com a vitrine ligada ele vai para trás do
 // jogador; sem ela, fica no próprio DOM.
-import { GAME_THEME, themeOf, hex, mixLab } from './theme.js';
+import { GAME_THEME, themeOf, themeOfInks, hex, mixLab } from './theme.js';
 import { printLines, onFont } from './type.js';
+import { HORAS } from './arte/traco.js';
+import { pintaLugar } from './arte/lugares.js';
+import { pintaCidade } from './arte/cidade.js';
+import { pintaVitrine } from './arte/objetos.js';
 
 const LITTLE = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o']);
 
@@ -31,6 +41,15 @@ export function nameLines(name, max = 3) {
   }
   return parts.map((s) => s.toLocaleUpperCase('pt-BR'));
 }
+
+// O céu de cada hora como tintas da tela, e a luz que ele põe nos bonecos.
+export const temaDaHora = (hora) => themeOfInks(hora, HORAS[hora].ceu);
+const LUZ = {
+  madrugada: { cor: 0xffc79a, forca: 1.55, enche: 0x7f90e8, encheForca: 0.95, ceu: 0.36, ambiente: 0.3 },
+  manha: { cor: 0xfff0d8, forca: 2.35, enche: 0xcfe6ff, encheForca: 0.8, ceu: 0.46, ambiente: 0.44 },
+  tarde: { cor: 0xffc27a, forca: 2.3, enche: 0xffb9a0, encheForca: 0.6, ceu: 0.4, ambiente: 0.36 },
+  noite: { cor: 0xffcf9c, forca: 1.6, enche: 0x8c86ff, encheForca: 0.9, ceu: 0.34, ambiente: 0.28 },
+};
 
 function fillInks(g, theme, x, y, w, h) {
   const gr = g.createLinearGradient(0, y, 0, y + h);
@@ -73,6 +92,9 @@ const PRINTS = {
     side(p.b, tb, W - m - w, w);
     g.drawImage(c, 0, 0);
   },
+  lugar(g, W, H, theme, p) { pintaLugar(g, W, H, p); },
+  cidade(g, W, H, theme, p) { pintaCidade(g, W, H, p); },
+  vitrine(g, W, H, theme, p) { pintaVitrine(g, W, H, p); },
 };
 
 export class Palco {
@@ -88,14 +110,15 @@ export class Palco {
   // Troca tintas e cena. Não refaz o que não mudou: as telas chamam a cada redesenho.
   set(theme, scene) {
     const look = JSON.stringify([theme.inks, scene && scene.print]), cast = JSON.stringify(scene && scene.models || null);
-    const cam = JSON.stringify(scene && [scene.view, scene.side, scene.cut, scene.up, scene.zoom]);
-    const S = this.showcase;
+    const cam = JSON.stringify(scene && [scene.view, scene.side, scene.cut, scene.up, scene.zoom, scene.alvo, scene.avanca, scene.quadro]);
+    const S = this.showcase, props = JSON.stringify((scene && scene.models && scene.models.length && scene.props) || []);
     this.theme = theme; this.scene = scene;
     if (cast !== this.cast) {
       this.cast = cast;
       if (scene && scene.models && scene.models.length) { S.show(scene.models); this.cam = null; } else S.clear();
     }
-    if (scene && scene.models && cam !== this.cam) { this.cam = cam; S.view(scene.view || 'corpo', { side: scene.side ?? 'right', cut: scene.cut !== false, up: scene.up, zoom: scene.zoom }); }
+    if (props !== this.props) { this.props = props; S.props(JSON.parse(props)); }
+    if (scene && scene.models && cam !== this.cam) { this.cam = cam; S.view(scene.view || 'corpo', { side: scene.side ?? 'right', cut: scene.cut !== false, up: scene.up, zoom: scene.zoom, alvo: scene.alvo, avanca: scene.avanca }); S.quadro(scene.quadro || null); }
     if (look !== this.key || this.live !== S.active) { this.key = look; this.paint(); }
   }
 
@@ -112,6 +135,6 @@ export class Palco {
     g.clearRect(0, 0, W, H);
     if (p) PRINTS[p.kind](g, W, H, this.theme, p);
     this.el.classList.toggle('atras', !!S.active);
-    if (S.active) S.setBackdrop(this.theme.inks, { print: p ? c : null });
+    if (S.active) S.setBackdrop(this.theme.inks, { print: p ? c : null, luz: p && LUZ[p.hora] });
   }
 }

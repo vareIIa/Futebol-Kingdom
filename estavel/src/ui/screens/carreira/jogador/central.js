@@ -1,5 +1,6 @@
-// Central da semana: uma tela com seis abas. Cada aba é um módulo com
+// Central da semana: uma tela com sete abas. Cada aba é um módulo com
 //   html(p) · act · adjust(chave, dir, p) · focus(id, p) · extra(p, el) · mount, tick
+//   back(p): true se voltou um passo dentro dela · voltar: o nome disso na barra
 //   theme(p) · scene(p)
 // e a central junta as ações, põe a faixa de cima e segue a semana no Start.
 import { topo, money, goLabel } from '../pecas.js';
@@ -8,15 +9,17 @@ import { weekTab } from './semana.js';
 import { trainTab } from './treino.js';
 import { selfTab } from './voce.js';
 import { dealTab } from './contrato.js';
-import { leagueTab, newsTab } from './campeonato.js';
+import { leagueTab } from './campeonato.js';
+import { cityTab } from '../vida/cidade.js';
+import { phoneTab } from '../vida/celular.js';
 
-const LABELS = { semana: 'Semana', treino: 'Treino', voce: 'Você', contrato: 'Contrato', campeonato: 'Campeonato', noticias: 'Notícias' };
+const LABELS = { semana: 'Semana', cidade: 'Cidade', celular: 'Celular', treino: 'Treino', voce: 'Você', contrato: 'Contrato', campeonato: 'Campeonato' };
 
 export function registerCentral(flow, app, run) {
   const { K } = run;
   const go = () => { K.advance(run.c); run.step(); };
   const ctx = { flow, app, run, K, go, skip };
-  const tabs = { semana: weekTab(ctx), treino: trainTab(ctx), voce: selfTab(ctx), contrato: dealTab(ctx), campeonato: leagueTab(ctx), noticias: newsTab(ctx) };
+  const tabs = { semana: weekTab(ctx), cidade: cityTab(ctx), celular: phoneTab(ctx), treino: trainTab(ctx), voce: selfTab(ctx), contrato: dealTab(ctx), campeonato: leagueTab(ctx) };
   const at = (p) => tabs[p.tab];
   const call = (name) => (...a) => { const t = at(a[a.length - 1]); return t[name] ? t[name](...a) : undefined; };
 
@@ -31,9 +34,10 @@ export function registerCentral(flow, app, run) {
   }
 
   run.stop('week', 'car-semana', {
-    enter: (p) => { p.tab = p.tab || 'semana'; p.t = 0; },
+    // run.aba: onde a central reabre depois de uma cena que começou na cidade ou no celular.
+    enter: (p) => { p.tab = p.tab || run.aba || 'semana'; run.aba = null; p.hub = K.hub(run.c); p.t = 0; },
     tabs: (p) => {
-      const n = { contrato: run.c.me.offers.length, voce: K.marksView(run.c).filter((m) => m.ready).length };
+      const L = K.lifeView(run.c), n = { cidade: L.free && L.waiting.length, celular: L.unread, contrato: run.c.me.offers.length, voce: K.marksView(run.c).filter((m) => m.ready).length };
       return { items: Object.keys(LABELS).map((id) => ({ id, label: LABELS[id] + (n[id] ? ` (${n[id]})` : '') })), current: p.tab };
     },
     tab: (id, p) => { p.tab = id; p.t = 0; },
@@ -44,11 +48,12 @@ export function registerCentral(flow, app, run) {
     mount: (p, el) => { if (at(p).mount) at(p).mount(p, el); },
     tick: (dt, p) => { if (at(p).tick && !(flow.wipe && !flow.wipe.done)) at(p).tick(dt, p); },
     // No teclado o Start é o próprio Enter: fora da aba Semana, seguir tem tecla à parte.
-    extra: (p, el) => ({ west: { label: 'Pular semanas', run: skip }, ...(flow.family === 'keyboard' && p.tab !== 'semana' && !flow.idle ? { north: { label: goLabel(p.hub), run: go } } : {}), ...(at(p).extra ? at(p).extra(p, el) : {}) }),
-    start: go, startLabel: (p) => goLabel(p.hub),
+    extra: (p, el) => ({ west: { label: 'Pular semanas', run: skip }, ...(flow.family === 'keyboard' && !['semana', 'celular'].includes(p.tab) && !flow.idle ? { north: { label: goLabel(p.hub), run: go } } : {}), ...(at(p).extra ? at(p).extra(p, el) : {}) }),
+    // No celular, confirmar é só ler e responder: a semana não anda dali.
+    start: (p) => { if (p.tab !== 'celular') go(); }, startLabel: (p) => (p.tab === 'celular' ? '' : goLabel(p.hub)),
     // Voltar numa aba leva à semana; na semana, salva e sai.
-    back: (p) => { if (p.tab === 'semana') { run.leave(); return; } flow.setTab('semana'); },
-    backLabel: (p) => (p.tab === 'semana' ? 'Salvar e sair' : 'Semana'),
+    back: (p) => { if (at(p).back && at(p).back(p)) return; if (p.tab === 'semana') run.leave(); else flow.setTab('semana'); },
+    backLabel: (p) => (at(p).voltar && at(p).voltar(p)) || (p.tab === 'semana' ? 'Salvar e sair' : 'Semana'),
     theme: (p) => (at(p).theme ? at(p).theme(p) : run.team),
     scene: call('scene'),
   }, 'player');

@@ -11,6 +11,8 @@ import { makeOffer } from './deals.js';
 import { checkObjectives, seasonGoals, seasonGoalViews, agentGoal, agentGoalViews } from './objectives.js';
 import { derbyOf, hurtCap } from './match.js';
 import { tell } from './news.js';
+import { lanca } from './conta.js';
+import { createLife, perk, crowd } from './vida.js';
 
 export const mine = (c) => c.players[c.me.id];
 
@@ -92,8 +94,9 @@ export function createMe(c, r, o0) {
     agent: { name: rollStaff(r), level: 1, xp: 0, goals: [] }, hires: {}, assets: [], persona: { humilde: 0, provocador: 0, trabalhador: 0, boleiro: 0 },
     min: 0, wait: 0, chance: false, deeds: null, report: null, last: null, goals: [], offers: [], said: [], wantOut: null, askedAt: 0, clubSince: c.year, contract: null, newClub: false,
     flags: {}, seen: {}, cats: [], count: { games: 0, goals: 0, assists: 0, dribbles: 0, recover: 0, mvp: 0, objectives: 0, deals: 0, marks: 0, weak: 0 },
-    caps: [0, 0], past: [], titles: [], awards: [], curve: [[c.year, 0, p.ovr]], tryout: null,
+    caps: [0, 0], past: [], titles: [], awards: [], curve: [[c.year, 0, p.ovr]], tryout: null, life: null,
   };
+  createLife(c);
   addFixture(c, { k: 'TRY', rd: 1, w: 0, d: 5, h: 'coletes', a: 'aspirantes', n: 1 });
   return p;
 }
@@ -213,27 +216,25 @@ export function setHire(c, id, on) {
   if (on) c.me.hires[id] = true; else delete c.me.hires[id];
   return { ok: true, message: on ? `${HIRES[id].label}: contratação feita.` : `${HIRES[id].label}: contrato encerrado.` };
 }
-// ---------- o que o dinheiro compra ----------
+// ---------- projetos ----------
 
-// Compras de uma vez só. fx: efeito na hora · perk: vantagem que fica.
+// O que se banca uma vez só. fx: efeito na hora · perk: vantagem que fica. Casa, carro,
+// celular e roupa são de vida.js.
 export const ASSETS = {
-  carro: { label: 'Carro usado, mas seu', cost: 45e3, desc: 'Ninguém mais chega ao treino de ônibus com a chuteira na sacola.', effect: 'Moral agora', fx: { morale: 8 } },
   casa: { label: 'Casa para a família', cost: 350e3, desc: 'Sua mãe escolheu o azulejo. O resto foi com o pedreiro.', effect: 'Moral agora, e fase ruim passa mais rápido', fx: { morale: 12 }, perk: { calm: 1 } },
   quadra: { label: 'Reforma da quadra do bairro', cost: 600e3, desc: 'Trave nova, alambrado novo e o seu nome só na placa dos fundos.', effect: 'Torcida, e conta como pé no chão', fx: { fans: 7, humilde: 3 } },
   academia: { label: 'Academia e banheira de gelo em casa', cost: 1.4e6, desc: 'A banheira virou piada no vestiário até todo mundo querer usar.', effect: 'Recupera 6% mais fôlego', perk: { rest: 0.06 } },
   video: { label: 'Sala de vídeo com analista', cost: 2.5e6, desc: 'Alguém para pausar o lance e perguntar por que você não viu o lateral.', effect: 'O treino rende 4% mais', perk: { gain: 0.04 } },
   varzea: { label: 'Time de várzea', cost: 5e6, desc: 'Você paga o uniforme e perde a discussão da escalação todo domingo.', effect: 'Moral, e conta como boleiro raiz', fx: { morale: 10, boleiro: 4 } },
   escolinha: { label: 'Escolinha com o seu nome', cost: 9e6, desc: 'Duzentas crianças e uma regra: boletim antes da bola.', effect: 'Torcida agora, e ela perdoa mais', fx: { fans: 10 }, perk: { love: 0.35 } },
-  sitio: { label: 'Sítio com campo de grama', cost: 18e6, desc: 'Rede na varanda, trave no fundo e celular sem sinal.', effect: 'Recupera 6% mais fôlego', fx: { morale: 10 }, perk: { rest: 0.06 } },
 };
-const perk = (c, key) => c.me.assets.reduce((s, id) => s + ((ASSETS[id].perk || {})[key] || 0), 0);
 export const recoveryK = (c) => (c.me.hires.fisio ? 1.15 : 1) + perk(c, 'rest');
 export const assetsView = (c) => Object.keys(ASSETS).map((id) => ({ id, label: ASSETS[id].label, desc: ASSETS[id].desc, effect: ASSETS[id].effect, cost: ASSETS[id].cost, owned: c.me.assets.includes(id), afford: c.me.cash >= ASSETS[id].cost }));
 export function buyAsset(c, id) {
   const a = ASSETS[id], me = c.me, p = mine(c), fx = a && a.fx;
   if (!a || me.assets.includes(id)) return { ok: false, message: a ? 'Isso já é seu.' : 'Compra desconhecida.' };
   if (me.cash < a.cost) return { ok: false, message: `Faltam ${money(a.cost - me.cash)}.` };
-  me.cash -= a.cost; me.assets.push(id);
+  lanca(c, a.label, -a.cost); me.assets.push(id);
   if (fx) {
     if (fx.morale) p.morale = clamp(p.morale + fx.morale, 5, 99);
     if (fx.fans) me.fans = clamp(me.fans + fx.fans, 0, 100);
@@ -245,10 +246,10 @@ export function buyAsset(c, id) {
 // Salário, equipe pessoal e empresário, uma vez por semana.
 export function payMe(c) {
   const me = c.me, p = mine(c);
-  me.cash += Math.round((p.wage / 4) * 0.9);
+  lanca(c, 'Salário', (p.wage / 4) * 0.9);
   for (const id of Object.keys(me.hires)) {
     const v = Math.round(hireCost(c, id) / 4);
-    if (me.cash >= v) me.cash -= v; else { delete me.hires[id]; tell(c, 'voce', `${HIRES[id].label} foi embora`, 'Faltou dinheiro para pagar a semana.'); }
+    if (me.cash >= v) lanca(c, HIRES[id].label, -v); else { delete me.hires[id]; tell(c, 'voce', `${HIRES[id].label} foi embora`, 'Faltou dinheiro para pagar a semana.'); }
   }
 }
 
@@ -260,7 +261,7 @@ export function afterMatch(c, day, rep, goals0) {
   const me = c.me, p = mine(c), f = day.f, i = day.mine, q = rep.players[i].find((x) => x.id === p.id) || null;
   const diff = rep.score[i] - rep.score[1 - i], result = diff > 0 ? 'V' : diff < 0 ? 'D' : 'E', derby = !!derbyOf(f), real_ = f.k !== 'FRI' && f.k !== 'TRY';
   const objectives = checkObjectives(goals0, q, { diff, conceded: rep.score[1 - i] });
-  const from = { trust: me.trust, fans: me.fans, cash: me.cash }, w = f.k === 'NAT' ? 0.4 : real_ ? 1 : 0.6;
+  const from = { trust: me.trust, fans: me.fans, cash: me.cash, fol: me.life.fol }, w = f.k === 'NAT' ? 0.4 : real_ ? 1 : 0.6;
   if (q && q.minutes > 0) {
     const k = clamp(q.minutes / 70, 0.3, 1), ask = { estrela: 6.8, titular: 6.55, rodizio: 6.4, promessa: 6.2, reserva: 6.2 }[p.role];
     const nod = (clamp((q.rating - ask) * 2.6, -5, 6) * k + (result === 'V' ? 0.5 : 0) - q.red * 5) * w;
@@ -275,14 +276,15 @@ export function afterMatch(c, day, rep, goals0) {
     if (f.m === p.id) n.mvp++;
     me.min += q.minutes; const d = deedsOf(q);
     if (d) { me.deeds ||= {}; for (const key in d) me.deeds[key] = round((me.deeds[key] || 0) + d[key], 3); }
-    if (me.contract && real_ && f.k !== 'NAT') me.cash += Math.round(me.contract.bonus * (POS[p.pos].role === 'DF' ? (!q.conceded && q.minutes >= 60 ? 1 : 0) + q.goals : q.goals + q.assists) * 0.9);
-    if (f.k === 'NAT') { me.caps[0]++; me.caps[1] += q.goals; me.fans += 1.5; me.cash += nice(p.wage * 0.15); }
+    if (me.contract && real_ && f.k !== 'NAT') lanca(c, 'Bônus de jogo', me.contract.bonus * (POS[p.pos].role === 'DF' ? (!q.conceded && q.minutes >= 60 ? 1 : 0) + q.goals : q.goals + q.assists) * 0.9);
+    if (f.k === 'NAT') { me.caps[0]++; me.caps[1] += q.goals; me.fans += 1.5; lanca(c, 'Diária da seleção', nice(p.wage * 0.15)); }
+    if (f.k !== 'TRY') crowd(c, q, f, derby);
     if (me.flags.promessa && real_) { if (q.goals) { me.fans += 5; tell(c, 'voce', 'Promessa paga', 'O torcedor do cartaz já está na estrada, de tênis novo.'); } delete me.flags.promessa; }
   } else if (f.k !== 'NAT' && f.k !== 'TRY') {
     me.trust += (50 - me.trust) * 0.012 - (day.role.status === 'fora' ? 0.4 : 0);
     if (!p.inj) p.morale = clamp(p.morale - 4, 5, 99);
   }
-  if (derby && me.flags.pizza) { p.morale = clamp(p.morale + (diff > 0 ? 5 : diff < 0 ? -3 : 1), 5, 99); me.cash += diff > 0 ? 0 : -90; delete me.flags.pizza; }
+  if (derby && me.flags.pizza) { p.morale = clamp(p.morale + (diff > 0 ? 5 : diff < 0 ? -3 : 1), 5, 99); if (diff <= 0) lanca(c, 'Pizza da aposta', -90); delete me.flags.pizza; }
   if (f.k !== 'NAT' && f.k !== 'TRY' && (day.role.status === 'titular' || day.role.status === 'banco')) {
     me.wait = day.role.status === 'titular' ? 0 : me.wait + 1;
     // Pediu a chance: rendeu, cresce; não rendeu, o técnico lembra.
@@ -293,7 +295,7 @@ export function afterMatch(c, day, rep, goals0) {
   if (f.k !== 'TRY') agentCheck(c);
   return {
     status: day.role.status, played: !!q && q.minutes > 0, line: q, objectives, best: f.m === p.id, result,
-    trust: [Math.round(from.trust), Math.round(me.trust)], fans: [Math.round(from.fans), Math.round(me.fans)], cash: me.cash - from.cash, morale: Math.round(p.morale), energy: Math.round(p.energy),
+    trust: [Math.round(from.trust), Math.round(me.trust)], fans: [Math.round(from.fans), Math.round(me.fans)], cash: me.cash - from.cash, fol: me.life.fol - from.fol, morale: Math.round(p.morale), energy: Math.round(p.energy),
     headline: headline(p, q, result, day, objectives, rep.pens ? rep.pens[i] - rep.pens[1 - i] : 0), learned: q ? learnedOf(q) : [],
   };
 }
@@ -327,7 +329,7 @@ export function agentCheck(c) {
   const r = rngOf(c), A = c.me.agent;
   for (const g of agentGoalViews(c)) if (g.done) {
     const src = A.goals.find((x) => x.id === g.id);
-    A.goals = A.goals.filter((x) => x !== src); A.xp += 1; c.me.cash += src.pay;
+    A.goals = A.goals.filter((x) => x !== src); A.xp += 1; lanca(c, 'Prêmio do empresário', src.pay);
     tell(c, 'voce', 'Objetivo do empresário cumprido', `${A.name} riscou da lista: ${g.label.toLowerCase()}. Rendeu ${money(src.pay)}.`);
   }
   while (A.xp >= 3 && A.level < 5) { A.xp -= 3; A.level++; tell(c, 'voce', `${A.name} abriu novas portas`, 'Mais clubes atendem o telefone dele agora, e pagando melhor.'); }
@@ -384,7 +386,7 @@ export function closeSeasonGoals(c) {
   const me = c.me, p = mine(c), list = seasonGoalViews(c);
   let pay = 0;
   for (const g of list) if (g.done) { me.trust = clamp(me.trust + 5, 0, 100); me.fans = clamp(me.fans + 2, 0, 100); pay += nice(p.wage * 0.5); }
-  me.cash += pay;
+  lanca(c, 'Metas da temporada', pay);
   return { list, pay };
 }
 export function startSeasonMe(c) {

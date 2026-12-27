@@ -12,7 +12,7 @@
   font-weight: 780; font-stretch: 78%; font-size: 1.75rem; line-height: 1; color: currentColor;
   border: .16rem solid currentColor; transition: transform var(--t-foco), background-color var(--t-foco), color var(--t-foco);
 }
-.botao small { font-size: 1.1rem; font-weight: 500; font-stretch: 100%; margin-top: .3rem; }
+.botao small { font-size: 1.1rem; font-weight: 500; font-stretch: 100%; word-spacing: 0; margin-top: .3rem; }
 .botao-curto { min-height: 2.7rem; font-size: 1.35rem; padding: .3rem 1.1rem; }
 .botao-forte { border-width: .32rem; padding-inline: 2rem; }
 .botao.foco { background: var(--foco); color: var(--foco-letra); border-color: var(--foco); transform: translateX(.45rem); }

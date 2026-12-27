@@ -9,6 +9,7 @@
 //   newsItem(n, o)                notícia curta
 //   gauge({ label, value, note }) medida de 0 a 100 com nome do estado
 //   change({ label, from, to })   a mesma, enchendo do valor antigo ao novo
+//   custas(hints)                 o que uma resposta muda, em setas · efeito(x, i): o que mudou
 //   tip(run, id, texto)           dica que só aparece na primeira vez
 //   narrow()                      a tela é das mais quadradas (4:3)?
 //   beats(p, dt, raiz, som)       entrada em tempos: [data-em="1.2"] ganha a classe `ja`
@@ -42,7 +43,7 @@ export function me(run, more = {}) {
   const { club, ...rest } = more, t = teamOf(club || c.clubId);
   return { look: { ...c.boss.look, outfit: 'agasalho' }, kit: t ? t.kit : undefined, name: c.boss.name, height: 1.8, pose: 'bracos_cruzados', ...rest };
 }
-const seedOf = (s) => { let h = 2166136261; for (const x of String(s)) h = Math.imul(h ^ x.charCodeAt(0), 16777619) >>> 0; return h; };
+export const seedOf = (s) => { let h = 2166136261; for (const x of String(s)) h = Math.imul(h ^ x.charCodeAt(0), 16777619) >>> 0; return h; };
 // O mesmo nome tem sempre a mesma cara.
 export const stranger = (name, more = {}) => ({ look: { ...lookFromSeed(seedOf(name)), outfit: 'agasalho' }, height: 1.7 + (seedOf(name) % 17) / 100, name, pose: 'espera', ...more });
 
@@ -94,6 +95,11 @@ export function change({ label, from, to, max = 100, at = 0, unit = '' }) {
   const d = Math.round(to) - Math.round(from);
   return `<div class="estado muda" data-em="${at}"><span>${esc(label)}</span>${bar('', k01(to, max), k01(from, max))}<b class="num">${Math.round(to)}${unit}</b><em class="${d > 0 ? 'sobe' : d < 0 ? 'cai' : ''}">${d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : '='}</em></div>`;
 }
+
+const custa = (h) => `<span class="custa ${h.dir > 0 ? 'sobe' : 'cai'}">${(h.dir > 0 ? '▲' : '▼').repeat(h.size)} ${esc(h.label)}</span>`;
+export const custas = (hs) => hs.map(custa).join('') || '<span class="custa">não muda nada</span>';
+export const quanto = (x) => x.text || (Math.abs(x.delta) >= 1 ? `${x.delta > 0 ? '+' : '−'}${Math.round(Math.abs(x.delta))}` : 'um pouco');
+export const efeito = (x, i) => `<li data-em="${(0.35 + i * 0.22).toFixed(2)}" class="${x.delta > 0 ? 'sobe' : 'cai'}"><b>${x.delta > 0 ? '▲' : '▼'} ${esc(x.label)}</b><span class="num">${esc(quanto(x))}</span></li>`;
 
 export const tip = (run, id, text) => (run.firstTime(id) ? `<p class="dica-nova">${esc(text)}</p>` : '');
 

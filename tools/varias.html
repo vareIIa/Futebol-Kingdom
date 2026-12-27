@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Várias tiras</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 11px system-ui, sans-serif; }
+    canvas { display: block; }
+    p { margin: 0; padding: 1px 4px 3px; }
+    iframe { position: absolute; left: -4000px; width: 1400px; height: 900px; }
+  </style>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento: várias tiras (filmstrip.html) empilhadas, para comparar de uma
+    vez as variações de um gesto. Uma de cada vez, num quadro escondido, para não pesar.
+    Uso: tools/varias.html?c=move:shot~view:q34~n:10~cols:10~tw:125&l=vr:0&l=vr:1&l=vr:2
+    c = o que todas têm; l = o que muda em cada linha (~ no lugar de &, : no lugar de =).
+  -->
+  <script type="module">
+    const q = new URLSearchParams(location.search), abre = (s) => (s || '').replaceAll('~', '&').replaceAll(':', '=');
+    document.title = 'desenhando';
+    for (const l of q.getAll('l')) {
+      const f = document.createElement('iframe');
+      f.src = `filmstrip.html?teste&${abre(l)}&${abre(q.get('c'))}`; // (o da linha vem antes: vale ele)
+      document.body.appendChild(f);
+      const ini = performance.now();
+      await new Promise((ok) => { const iv = setInterval(() => { const t = f.contentDocument && f.contentDocument.title; if (t === 'pronto' || t === 'NaN!' || performance.now() - ini > 20000) { clearInterval(iv); ok(); } }, 40); });
+      const o = f.contentDocument.getElementById('out'), c = document.createElement('canvas'), p = document.createElement('p');
+      c.width = o.width; c.height = o.height; c.getContext('2d').drawImage(o, 0, 0);
+      p.textContent = `${l.replaceAll('~', ' ')} · ${f.contentDocument.getElementById('info').textContent}`;
+      document.body.append(c, p);
+      f.remove();
+    }
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

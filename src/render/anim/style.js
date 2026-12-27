@@ -34,18 +34,18 @@ export function makeStyle(id) {
     toeOut: u(0.02, 0.14),     // ponta do pé para fora
     bounce: u(0.8, 1.25),      // sobe e desce do quadril correndo
     // postura
-    lean: u(-0.05, 0.035),     // tronco mais curvado (negativo) ou ereto
+    lean: u(-0.075, 0.05),     // tronco mais curvado (negativo) ou ereto
     crouch: u(-0.012, 0.018),  // quadril mais baixo
-    headF: u(-0.06, 0.08),     // cabeça mais à frente
-    twist: u(0.8, 1.25),       // giro de ombros a cada passo
+    headF: u(-0.08, 0.1),      // cabeça mais à frente
+    twist: u(0.72, 1.35),      // giro de ombros a cada passo
     // braços
-    swing: u(0.8, 1.2),
-    elbow: u(-0.15, 0.2),
-    carry: u(-0.03, 0.06),     // braços levados mais à frente
-    abd: u(-0.03, 0.06),       // braços mais abertos
+    swing: u(0.76, 1.26),
+    elbow: u(-0.24, 0.26),
+    carry: u(-0.07, 0.09),     // braços levados mais à frente
+    abd: u(-0.04, 0.1),        // braços mais abertos
     hand: r() < 0.8 ? 1 : -1,  // braço que levanta para pedir a bola (1 = direito)
     // inércia: frequência (rigidez) e amortecimento das molas do tronco e dos braços
-    stiff: u(0.85, 1.15),
+    stiff: u(0.8, 1.2),
     damp: u(0.85, 1.15),
     lag: u(0.85, 1.2),         // atraso das partes nos gestos
     // espera: preferência entre as variações
@@ -63,5 +63,6 @@ export function makeStyle(id) {
     // jeito de andar: ginga dos ombros, tronco, cabeça, balanço e abertura dos braços (offball.js)
     walk: WALKS[Math.floor(r() * WALKS.length)],
     pump: u(0.85, 1.2),        // energia dos gestos da comemoração
+    asy: u(-0.14, 0.14),       // um braço balança mais que o outro (positivo = o direito)
   };
 }

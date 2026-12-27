@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { tagEnv } from './common.js';
 
+// As malhas rentes ao chão: com a grama em volume à mostra, turf.js as põe por cima dela.
+export const RENTES = [];
+
 function blobTexture() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -48,7 +51,7 @@ export class PlayerContacts {
       m.frustumCulled = false;
       m.renderOrder = order;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      scene.add(m);
+      scene.add(m); RENTES.push(m);
       return m;
     };
     const spokeGeoFix = (m) => { m.geometry.translate(0, 0, -0.5); }; // origem no pé, cresce para -z local
@@ -71,8 +74,9 @@ export class PlayerContacts {
       const o = players[i];
       if (!o.visible) continue;
       const x = o.position.x, z = o.position.z;
-      // Pulando: a mancha encolhe (sem saber da animação, usa a altura da raiz).
-      const lift = Math.max(0, o.position.y);
+      // Pulando: a mancha encolhe. A raiz do boneco fica no chão; quem sobe é o quadril
+      // (o primeiro filho dela, a 0,93 m em pé).
+      const lift = Math.max(0, o.position.y + (o.children.length ? o.children[0].position.y - 0.97 : 0));
       const sc = 1.15 / (1 + lift * 1.5);
       _p.set(x, 0.012, z); _s.set(sc, 1, sc); _q.identity();
       this.blobs.setMatrixAt(j++, _m.compose(_p, _q, _s));
@@ -103,7 +107,7 @@ export class BallShadow {
     this.mesh = tagEnv(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat));
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.renderOrder = 1;
-    scene.add(this.mesh);
+    scene.add(this.mesh); RENTES.push(this.mesh);
   }
 
   update(x, y, z) {

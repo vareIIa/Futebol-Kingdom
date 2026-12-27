@@ -2,26 +2,29 @@
 // presa (goleiro, bola parada, dribles), os dribles e o domínio da bola solta.
 // Métodos da partida (entram em Match.prototype), por isso usam this.
 import { PITCH, BALL, PLAYER, SIM_DT } from '../config.js';
-import { clamp, stepLength, angleDiff, smoothstep, turnToward } from './util.js';
+import { clamp, stepLength, angleDiff, smoothstep } from './util.js';
 import {
-  NMAX, NMIN, PX, PZ, PF, PV, BX, BZ, ajusteDeFase, custo, escolher, fase, forca, maiorDistancia,
+  NMAX, NMIN, PX, PZ, PF, PV, BX, BZ, ajusteDeFase, custo, encontro, escolher, fase, forca, maiorDistancia,
   parteDoPe, prever, quandoPe, rolar,
 } from './touch.js';
 import { resolveChallenge } from './collide.js';
 import { pressureOn, balanceOf, touchError } from './execution.js';
-import { gkStandReach, keeperSave } from './keeper.js';
+import { noChao } from './queda.js';
+import { gkStandReach, keeperSave, diveBody, heldAt, LYING } from './keeper.js';
 import { bodyMeet } from './aerial.js';
 import {
-  SKILLS, bolaNoInstante, corpoNoInstante, toquesDe, duracao, execucao, resolverComando, promover,
+  SKILLS, bolaNoInstante, corpoNoInstante, corpoDoDrible, andaNoDrible, caminhoDoDrible, toquesDe, duracao, execucao, resolverComando, promover,
   podeEmendar, janelaEm, efeitoNoBote, chanceFinta, EFEITO_FINTA, anguloRelativo,
 } from './skills.js';
 
 const HL = PITCH.halfLength;
+const DV = {}; // corpo do goleiro no mergulho (diveBody)
+const ENC = { n: 0, t: 9, f: 0, s: 0, y: 0, b: 0, chega: false, tras: false };
+const CRUZA = 0.45; // até onde o pé combinado cruza o corpo para dominar a bola (m)
 
 // Dribles de antes (a IA ainda pede por estes nomes) → ids de skills.js.
 const OLD_IDS = { cut: 'corte', stepover: 'pedalada', spin: 'puxada' };
 const smooth01 = (u) => { const t = clamp(u, 0, 1); return t * t * (3 - 2 * t); };
-const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const flipPe = (pe) => (pe === 'R' ? 'L' : 'R');
 
 // Ponto de decisão dos compostos de "segurar" e "meia-lua" que começam com cada drible.
@@ -64,8 +67,9 @@ function handPath(how, u) {
 }
 
 export const carryMethods = {
+  // Dá para passar ou chutar já? (Logo depois de um domínio ruim, touchCd, ela ainda está fugindo do pé.)
   ballInReach(p) {
-    return p.role === 'GK' || Math.hypot(this.ball.x - p.x, this.ball.z - p.z) <= PLAYER.kickReach;
+    return p.role === 'GK' || (!(p.touchCd > 0) && Math.hypot(this.ball.x - p.x, this.ball.z - p.z) <= PLAYER.kickReach);
   },
 
   // Condução: a bola rola solta e só muda de rumo quando um pé encosta nela.
@@ -115,7 +119,7 @@ export const carryMethods = {
     // Bola longe do pé e um adversário em cima dela: ele rouba.
     if (d > 1.0 && this.protectT <= 0) {
       for (const q of this.players) {
-        if (q.team === p.team || q.action === 'stun' || q.action === 'recover') continue;
+        if (q.team === p.team || noChao(q)) continue;
         if (Math.hypot(b.x - q.x, b.z - q.z) < 0.6) {
           this.setOwner(q);
           this.events.push({ type: 'tackle', team: q.team, id: q.id, kind: 'loose', won: true });
@@ -139,26 +143,33 @@ export const carryMethods = {
       if (tin) {
         const te = touchError(p, { pressure: pressureOn(this.players, p), balance: balanceOf(p, 0), relSpeed: tin.rel, height: tin.y }, this.rng);
         if (te.heavy > 0.05 && d > 0.01) {
-          // Sai do corpo dele para o lado em que bateu, só por velocidade (sem salto).
-          const ca = Math.cos(te.angle), sa = Math.sin(te.angle);
-          const ux = (dx * ca - dz * sa) / d, uz = (dx * sa + dz * ca) / d;
-          // (No ar nada a freia: a que chega quicando sai mais devagar, para parar na mesma distância.)
+          const wx = b.vx, wz = b.vz, cf = Math.cos(p.facing), sf = Math.sin(p.facing), s = cf * dz - sf * dx;
+          const pe = this.peDoDominio(p, s);
           this.settle(b);
-          const h = Math.max(0, b.y - BALL.radius), vq = Math.sqrt(b.vy * b.vy + 2 * BALL.gravity * h);
-          const ar = h > 0.02 ? (vq + b.vy + 1.6 * BALL.restitution * vq) / BALL.gravity : 0;
-          // Domínio ruim que não escapou: a bola para a menos de 1,35 m, ainda dele.
-          const a = te.loose ? BALL.rollDecel : BALL.dribbleDecel, D = te.loose ? 0.4 + te.heavy : Math.min(0.4 + te.heavy, 1.35 - d);
-          const v0 = a * (Math.sqrt(ar * ar + 2 * D / a) - ar);
-          b.vx = p.vx * 0.5 + ux * v0; b.vz = p.vz * 0.5 + uz * v0;
-          p.touchSide = Math.cos(p.facing) * dz - Math.sin(p.facing) * dx > 0 ? 1 : 0;
-          p.touchT = PLAYER.touchAnim; p.touchCd = 0.2 + te.heavy * 0.15; p.touchKind = 'dentro'; p.tp = null;
-          this.forceTouch = false;
-          this.events.push({ type: 'heavyTouch', team: p.team, id: p.id, heavy: te.heavy, loose: te.loose });
           if (te.loose) {
-            // Escapou de vez: a bola fica em disputa.
+            // Escapou de vez: sai do corpo dele para o lado em que bateu e fica em disputa.
+            const ca = Math.cos(te.angle), sa = Math.sin(te.angle);
+            const ux = (dx * ca - dz * sa) / d, uz = (dx * sa + dz * ca) / d;
+            // (No ar nada a freia: a que chega quicando sai mais devagar, para parar na mesma distância.)
+            const h = Math.max(0, b.y - BALL.radius), vq = Math.sqrt(b.vy * b.vy + 2 * BALL.gravity * h);
+            const ar = h > 0.02 ? (vq + b.vy + 1.6 * BALL.restitution * vq) / BALL.gravity : 0;
+            const a = BALL.rollDecel, v0 = a * (Math.sqrt(ar * ar + 2 * (0.4 + te.heavy) / a) - ar);
+            b.vx = p.vx * 0.5 + ux * v0; b.vz = p.vz * 0.5 + uz * v0;
             this.owner = null; this.passTarget = null;
             this.noPickupId = p.id; this.noPickupT = 0.3;
+          } else {
+            // Domínio ruim que não escapou: sai comprida, fora do alcance do pé, no caminho dele
+            // (parado, para o lado de onde veio), e ele vai buscá-la.
+            const n = 16, k = n - 1;
+            prever(p, this.pesoDe(p), p.tvTurn);
+            const rumo = Math.hypot(p.tvx, p.tvz) > 1 ? Math.atan2(PZ[k] - PZ[k - 4], PX[k] - PX[k - 4]) : Math.atan2(dz, dx);
+            this.aimTouch(p, k, rumo + clamp(te.angle, -0.6, 0.6), Math.min(0.72 + 0.4 * te.heavy, 1.1), 0, n);
+            p.touchCd = (n - 2) * SIM_DT;
           }
+          this.marcaToque(p, pe, this.parteDoDominio(p, pe), wx, wz, dx * cf + dz * sf, s);
+          p.tp = null;
+          this.forceTouch = false;
+          this.events.push({ type: 'heavyTouch', team: p.team, id: p.id, heavy: te.heavy, loose: te.loose });
           return;
         }
       }
@@ -183,7 +194,7 @@ export const carryMethods = {
     p.tvAng = tvs > 1 ? ang : null;
     const muda = Math.hypot(p.tvx - p.vx, p.tvz - p.vz);
     p.stride += Math.max(0, fase(p.speed, muda) - Math.PI * p.speed * SIM_DT / stepLength(p.speed, true));
-    prever(p, this.accelOf(p), p.tvTurn);
+    prever(p, this.pesoDe(p), p.tvTurn);
     rolar(b);
     let T = p.tp;
     if (T) T.n--;
@@ -194,8 +205,9 @@ export const carryMethods = {
     // Primeiro toque; a hora marcada; ou a bola que sairia do alcance no próximo
     // passo (é o que garante que ninguém a perde sozinho ao girar o analógico).
     // Chute armado: ele conta com a bola onde ela vai estar; só leva toque se ela for escapar dele.
-    const arma = p.kick && !(p.kick.hold && p.kick.hold.on);
-    let foge = lim < 1;
+    const arma = p.kick && !(p.kick.hold && p.kick.hold.on) && !(p.kick.espera > 0 || p.kick.gira > 0);
+    // (Domínio ruim, touchCd: a bola corre e ele vai atrás.)
+    let foge = lim < 1 && !(p.touchCd > 0);
     if (foge && arma) { const n = clamp(Math.ceil(p.kick.t / SIM_DT), 1, NMAX); foge = Math.hypot(BX[n] - PX[n], BZ[n] - PZ[n]) > 0.8; }
     // Corpo barrado (encostou em outro jogador) com a bola indo embora: a previsão não vê isso,
     // mas a bola está mais longe do que o previsto. Mata a bola antes de ela sair do alcance.
@@ -215,7 +227,7 @@ export const carryMethods = {
     // Arrancando com a bola ficando para trás: toca o quanto antes.
     const atras = (BX[NMIN] - PX[NMIN]) * Math.cos(PF[NMIN]) + (BZ[NMIN] - PZ[NMIN]) * Math.sin(PF[NMIN]) < 0.08, nMin = atras ? 3 : NMIN;
     // (Pé já a caminho da bola: numa troca às pressas, é ele que vai.)
-    const ido = T && T.n < 9 ? T.foot : -1;
+    const ido = T && T.n < 9 ? T.foot : -1, kI = T ? T.kind : '', bI = T ? T.b : 0;
     if (T && (T.n > nMax || T.n < 1)) T = null; // (n < 1: a hora passou com a bola fora do alcance)
     let cT = Infinity;
     if (T) {
@@ -232,7 +244,11 @@ export const carryMethods = {
     // passo, era passar por cima da bola sem tocar nela.)
     if (!T || (T.n >= NMIN && (cT > T.custo + 0.2 || Math.hypot(p.tvx - T.tvx, p.tvz - T.tvz) > 1.2))) {
       const N = escolher(p, Math.min(nMin, nMax), Math.min(nMax, T ? Math.max(T.n, NMIN) : 22), parado, ido);
-      if (N && N.custo < cT - 0.06) T = N;
+      if (N && N.custo < cT - 0.06) {
+        T = N;
+        // (Adiantou o toque do pé que já ia: chega pelo lado da bola em que vinha. Dar a volta nela não dá tempo.)
+        if (N.foot === ido && N.n < NMIN && kI !== 'sola' && N.kind !== 'sola') { N.kind = kI; N.b = bI + clamp(angleDiff(bI, N.b), -0.3, 0.3); }
+      }
       if (T) { T.tvx = p.tvx; T.tvz = p.tvz; T.custo = Math.min(T.custo ?? cT, cT); }
     }
     p.tp = T;
@@ -251,7 +267,8 @@ export const carryMethods = {
     const dx = b.x - p.x, dz = b.z - p.z, cf = Math.cos(p.facing), sf = Math.sin(p.facing);
     const f = dx * cf + dz * sf, s = cf * dz - sf * dx;
     // (No domínio, o pé do lado em que ela chega: é o que o desenho já levou ao encontro dela.)
-    const foot = T ? T.foot : Math.abs(s) > 0.1 || this.forceTouch ? (s > 0 ? 1 : 0) : Math.floor((p.stride - 0.7) / Math.PI) & 1;
+    const foot = T ? T.foot : this.peDoDominio(p, s), jeito = T ? T.kind : this.parteDoDominio(p, foot);
+    p.rcvTick = -9;
     this.forceTouch = false;
     this.settle(b); // (antes da conta da força: a que vem quicando ainda cai e bate no chão)
     let next = null;
@@ -264,12 +281,17 @@ export const carryMethods = {
     p.pertoP = Math.hypot(BX[1] - PX[1], BZ[1] - PZ[1]);
     p.tp = next;
     if (next) { next.tvx = p.tvx; next.tvz = p.tvz; }
-    // Para o desenho: pé, parte dele e direção do empurrão (no mundo).
-    const ix = b.vx - wx, iz = b.vz - wz;
-    p.touchAng = Math.hypot(ix, iz) > 0.2 ? Math.atan2(iz, ix) : p.facing;
-    p.touchKind = T ? T.kind : parteDoPe(foot, angleDiff(p.facing, p.touchAng), f, s, tvs, p.speed, p.foot === 'L' ? 0 : 1, Math.hypot(wx, wz));
-    p.touchSide = foot; p.touchT = PLAYER.touchAnim;
+    this.marcaToque(p, foot, jeito, wx, wz, f, s);
     p.skillChain = 0; // toque normal: o próximo drible não conta como emendado
+  },
+
+  // Para o desenho: pé, parte dele (a combinada, ou a que servir) e direção do empurrão
+  // (no mundo) que tirou a bola da velocidade (wx, wz) que ela trazia, em (f, s) do corpo.
+  marcaToque(p, foot, jeito, wx, wz, f, s) {
+    const ix = this.ball.vx - wx, iz = this.ball.vz - wz;
+    p.touchAng = Math.hypot(ix, iz) > 0.2 ? Math.atan2(iz, ix) : p.facing;
+    p.touchKind = jeito || parteDoPe(foot, angleDiff(p.facing, p.touchAng), f, s, Math.hypot(p.tvx, p.tvz), p.speed, p.foot === 'L' ? 0 : 1, Math.hypot(wx, wz));
+    p.touchSide = foot; p.touchT = PLAYER.touchAnim;
   },
 
   // Velocidade da bola para estar a f m à frente e s m à direita do corpo daqui a
@@ -325,14 +347,11 @@ export const carryMethods = {
     return N;
   },
 
-  // Bola dominada no ar (peito, coxa): não é colada no chão de uma vez, só
-  // empurrada para baixo, e cai pela física. Baixa, o pé amortece e ela cai
-  // sozinha (empurrada, quicava de novo a cada toque da condução). No chão, fica no chão.
-  settle(b) {
-    const h = b.y - BALL.radius;
-    if (h > 0.35) b.vy = Math.min(b.vy, -3);
-    else b.vy = 0;
-  },
+  // Bola dominada no ar (peito, coxa): não é colada no chão de uma vez, o corpo a
+  // amortece e ela cai pela física (caindo como vinha, quicava acima da cabeça dele).
+  // Baixa, o pé amortece e ela cai sozinha (empurrada, quicava de novo a cada toque
+  // da condução). No chão, fica no chão.
+  settle(b) { b.vy = b.y - BALL.radius > 0.35 ? -3 : 0; },
 
   // Bola presa ao jogador: goleiro com ela nas mãos e bola parada. (Os dribles
   // não passam mais por aqui: driveSkillBall dirige a bola só por velocidade.)
@@ -369,11 +388,11 @@ export const carryMethods = {
     const ox = fx, oz = fz;
     let sx = 0, sz = 0; // no mergulho: a bola fica de lado, onde os braços a pegaram
     if (gk && (p.action === 'dive' || p.downT > 0)) {
-      ahead = 0.1; // agarrada no chão, junto ao corpo
-      if (p.action === 'dive') {
-        const fall = smoothstep(0.5, 0.9, 1 - Math.max(0, p.actionT) / PLAYER.diveTime);
-        sx = p.gkCatchX * (1 - fall); sz = p.gkCatchZ * (1 - fall);
-      }
+      // Caindo, vem de onde os braços a pegaram para junto do peito (heldAt, keeper.js).
+      const D = diveBody(p, DV), l = heldAt('l', D.up) * D.fall * p.diveDir * (fx >= 0 ? 1 : -1);
+      ahead = 0.1 + (heldAt('f', D.up) - 0.1) * D.fall;
+      sx = -fz * l; sz = fx * l;
+      if (p.action === 'dive' || p.downDive) { sx += p.gkCatchX * (1 - D.fall); sz += p.gkCatchZ * (1 - D.fall); }
     }
     if (hand) { sx = -fz * hand[1]; sz = fx * hand[1]; }
     let tx = p.x + ox * ahead + sx;
@@ -399,24 +418,11 @@ export const carryMethods = {
   // desenho (render/anim/gestures/keeper.js: dive, getUp, smother), para as
   // mãos desenhadas alcançarem a bola onde a simulação a tem.
   gkHandsY(p) {
-    const HOLD = 1.05, LIE = 0.3;
-    if (p.action === 'dive') {
-      const k = clamp(1 - Math.max(0, p.actionT) / PLAYER.diveTime, 0, 1);
-      const hN = clamp((p.diveH - 0.25) / 1.75, 0, 1);
-      const apex = 0.5 + (1.22 - 0.5) * hN, lift = smoothstep(0.1, 0.42, k), fall = smoothstep(0.5, 0.9, k);
-      const up = 0.9 + (apex - 0.9) * lift, w = fall * fall * (3 - 2 * fall) * 0.5 + fall * 0.5;
-      return Math.max(0.25, up + (0.26 - up) * w + 0.05);
-    }
-    if (p.downT > 0) {
-      const u = clamp(1 - p.downT / Math.max(0.2, p.downT0 || PLAYER.diveRecover), 0, 1);
-      if (p.downDive) {
-        const kneel = smoothstep(0.08, 0.5, u), rise = smoothstep(0.5, 1, u);
-        const low = LIE + 0.4 * kneel;
-        return low + (HOLD - low) * rise;
-      }
-      // Abafa: a bola está no chão, nos pés do atacante; ele cai em cima dela e
-      // só a ergue ao levantar.
-      return 0.2 + (HOLD - 0.2) * smoothstep(0.58, 1, u);
+    const HOLD = 1.05;
+    if (p.action === 'dive' || p.downT > 0) {
+      // (No abafa a bola está no chão, nos pés do atacante: só sobe quando ele levanta.)
+      const D = diveBody(p, DV), top = 0.9 + (D.apex - 0.9) * D.lift;
+      return D.fall < 1 ? top + (LYING - top) * D.fall + 0.05 : heldAt('y', D.up);
     }
     return HOLD;
   },
@@ -425,9 +431,11 @@ export const carryMethods = {
   // Dribles (dados e funções puras em skills.js; regras em docs/dribles.md).
   //
   // O drible descreve onde a bola deve estar em relação ao corpo a cada
-  // instante, em eixos fixos no rumo de entrada (p.skillH0). O corpo segue o
-  // deslocamento previsto (corpoNoInstante) e a bola persegue o caminho
-  // (bolaNoInstante) só por velocidade: em jogo corrido ela nunca é reposicionada.
+  // instante, em eixos fixos no rumo de entrada (p.skillH0), e o que o corpo pede.
+  // O corpo obedece com o peso que tem (andaNoDrible, a conta da corrida com a
+  // força de um gesto); o caminho que ele vai fazer está em S.cam, e é por ele que
+  // os toques mandam a bola e a animação planta os pés. A bola só muda por
+  // velocidade: em jogo corrido ela nunca é reposicionada.
   // ---------------------------------------------------------------------------
 
   // Pedido pelo nome (a IA): 'cut' | 'stepover' | 'spin' (nomes antigos) ou um id
@@ -461,6 +469,7 @@ export const carryMethods = {
       ? resolverComando({ gesto: 'toque', x: e.cmd.dir[0], z: e.cmd.dir[1], facing: p.facing, mods: e.cmd.mods, estrelas: p.stars || 3, peBom: p.foot || 'R' })
       : resolverPorId(e.kind, e.side, p.stars || 3, p.foot || 'R', true);
     if (!res) { p.sklEsp = null; return false; }
+    e.id = res.id; e.lado = res.espelho ? -1 : 1; // (o corpo já se arma para ele: armaDrible, gestures/dribble.js)
     return this.beginSkill(p, res, { toca, passo, human: !!e.cmd, ang: e.cmd ? Math.atan2(e.cmd.dir[1], e.cmd.dir[0]) : 0, chain: !!e.chain });
   },
 
@@ -489,23 +498,20 @@ export const carryMethods = {
     const ce = Math.min(0.9, ex.chanceErro + PLAYER.sklChainErr * (p.skillChain || 0));
     const opts = { espelho: res.espelho, tempo: ex.tempo, alt: res.alt };
     const seg = def.fases.find((f) => f.segura);
-    if (seg) opts.segura = seg.segura.min;
-    const ph0 = def.fases[0].dur * ex.tempo;
-    // Velocidade: os números da ficha são para vRef; o drible escala pela
-    // velocidade com que o jogador entrou (nunca dá velocidade que ele não tinha,
-    // além da arrancada que a própria ficha prevê).
-    const vIn = p.speed;
+    // (O humano segura quanto quiser; a IA, o tempo da ficha.)
+    if (seg) opts.segura = extra.human ? seg.segura.min : seg.dur;
     const S = {
-      def, opts, h0, fx, fz, exIn, ce, erro: false, vIn, k: Math.min(vIn, def.entrada[1]) / def.vRef,
+      ...corpoDoDrible(def, opts, h0, p.speed, this.topSpeedOf(p), 0.94 + 0.12 * this.attr(p, 'accel')),
+      cam: {}, ver: 0, bux: 0, buz: 0, // caminho previsto do corpo (ver: conta as vezes que mudou) e quanto ele desvia (m/s) para reencontrar a bola
+      fx, fz, exIn, ce, erro: false,
       toca: !!extra.toca, // (começou num toque: o pé está na bola)
       solto: -1, guia: -1, alvo: null, // último toque dado, o da sola que leva a bola e onde o corpo a reencontra
-      ex: 0, ez: 0, // desvio do corpo (m/s) para chegar nesse ponto
       off: { f: 0, s: 0, h: 0 }, corrA: 0, corrB: 0,
-      fromX: p.vx, fromZ: p.vz, blendA: 0, blendB: Math.max(ph0, 0.1),
       prot: ex.protecao, engana: ex.engana, T: 0, holding: false, marca: null, immune: null,
       gest: extra.human ? { ang: extra.ang ?? h0, sweep: 0, lado: 0, solto: false, decidido: false } : null,
     };
     S.T = duracao(def, opts);
+    caminhoDoDrible(p, S, 0, S.cam);
     if (!extra.toca && !this.skillServe(p, S, extra.passo || 0)) return false;
     p.sklEsp = null;
     S.erro = this.rng() < ce;
@@ -558,6 +564,11 @@ export const carryMethods = {
   skillRel(S, t) {
     const r = bolaNoInstante(S.def, t, S.opts);
     let f = r.f, s = r.s, h = r.h;
+    if (S.guina && r.fase >= S.guinaF) {
+      // Saída inclinada para o rumo do analógico: a bola vai junto com o corpo.
+      const w = S.guina * smooth01((t - S.guinaT) / (S.T - S.guinaT)), c = Math.cos(w), q = Math.sin(w);
+      [f, s] = [f * c - s * q, f * q + s * c];
+    }
     if (t < S.corrB) {
       const c = t <= S.corrA ? 1 : 1 - smooth01((t - S.corrA) / (S.corrB - S.corrA));
       f += S.off.f * c; s += S.off.s * c; h += S.off.h * c;
@@ -587,6 +598,7 @@ export const carryMethods = {
     S.def = def;
     const seg = def.fases.find((f) => f.segura);
     if (seg) S.opts.segura = seg.segura.min;
+    Object.assign(S, corpoDoDrible(def, S.opts, S.h0, S.vIn, S.top, S.K.brake / PLAYER.sklForca));
     // Mesmo tempo do começo (o começo é igual); erro, finta e proteção do composto.
     const ex = execucao(def, S.exIn);
     const ce = Math.min(0.9, ex.chanceErro + PLAYER.sklChainErr * Math.max(0, (p.skillChain || 1) - 1));
@@ -598,7 +610,7 @@ export const carryMethods = {
     S.off = { f: 0, s: 0, h: 0 }; S.corrA = t; S.corrB = t;
     const raw = this.skillRel(S, t);
     S.off = { f: before.f - raw.f, s: before.s - raw.s, h: before.h - raw.h }; S.corrB = t + 0.12;
-    S.fromX = p.vx; S.fromZ = p.vz; S.blendA = t; S.blendB = t + 0.1;
+    this.skillCaminho(p, S, t);
     const peCanon = def.pePrincipal || 'R', peBom = p.foot || 'R';
     let pe = S.opts.espelho ? flipPe(peCanon) : peCanon;
     if (pe !== peBom && def.alt) { pe = peBom; S.opts.alt = true; }
@@ -670,19 +682,15 @@ export const carryMethods = {
     return r && SKILLS[r.id].estrelas <= (p.stars || 3) + 1 ? r : null;
   },
 
-  // Velocidade do corpo no instante t do drible: a da ficha escalada pela de
-  // entrada. O ganho sobre a entrada nunca passa do que a ficha prevê (c.v − vRef:
-  // a arrancada do drible), e há teto na velocidade máxima do jogador. No começo
-  // (e numa troca de drible) ela sai de onde estava, sem tranco.
-  skillVel(p, S, t) {
-    const c = corpoNoInstante(S.def, t, S.opts), a = S.h0 + c.rumo;
-    const v = Math.min(c.v * S.k, S.vIn + Math.max(0, c.v - S.def.vRef), this.topSpeedOf(p));
-    let vx = Math.cos(a) * v, vz = Math.sin(a) * v;
-    if (t < S.blendB) {
-      const w = smooth01((t - S.blendA) / (S.blendB - S.blendA));
-      vx = S.fromX + (vx - S.fromX) * w; vz = S.fromZ + (vz - S.fromZ) * w;
-    }
-    return [vx, vz];
+  // O caminho do corpo mudou (outro drible, espera segurada, saída inclinada):
+  // refaz a previsão a partir de agora (instante t do drible).
+  skillCaminho(p, S, t) { caminhoDoDrible(p, S, t, S.cam); S.ver++; },
+
+  // Alguém encostou nele (bodies.js muda a velocidade de quem trombou): a previsão se
+  // refaz de onde ele está, e o próximo toque vai para onde o corpo de fato vai estar.
+  skillConfere(p, S, t) {
+    const C = S.cam, i = clamp(Math.round((t - C.t0) / SIM_DT), 0, C.n);
+    if (Math.hypot(p.vx - C.vx[i], p.vz - C.vz[i]) > 0.03) this.skillCaminho(p, S, t);
   },
 
   // Corpo durante o drible.
@@ -695,42 +703,40 @@ export const carryMethods = {
     p.skillT = t;
     // Fase "segura" (para e arranca): dura enquanto o analógico está segurado.
     const si = S.def.fases.findIndex((f) => f.segura);
+    let mudou = false;
     if (si >= 0 && S.holding) {
       let ts = 0;
       for (let i = 0; i < si; i++) ts += S.def.fases[i].dur * S.opts.tempo;
       const g = S.def.fases[si].segura;
-      if (t > ts) S.opts.segura = clamp(t - ts + dt, g.min, g.max);
+      if (t > ts) { const seg = clamp(t - ts + dt, g.min, g.max); mudou = seg !== S.opts.segura; S.opts.segura = seg; }
     }
     S.T = duracao(S.def, S.opts);
     p.skillDur = S.T; p.actionT = Math.max(0, S.T - t);
-    let [vx, vz] = this.skillVel(p, S, t);
-    // Bola solta (caneta, chapéu...): quem dribla passa ao lado do marcador
-    // driblado em vez de trombar nele (separate em match.js também os deixa passar).
+    // Bola solta (caneta, chapéu...): o corpo acerta a corrida para reencontrá-la, e
+    // passa ao lado do marcador driblado em vez de trombar nele (bodies.js
+    // também os deixa passar).
     S.livreNow = bolaNoInstante(S.def, t, S.opts).livre;
-    const q = S.marca;
+    this.skillConfere(p, S, t - dt);
     let ex = 0, ez = 0;
     if (S.livreNow && S.alvo) {
       const n = Math.max(4, Math.round((S.alvo.te - t) / dt) + 1), [x, z] = this.skillCorpo(p, S, t - dt, n);
-      ex = (S.alvo.x - x) / (n * dt); ez = (S.alvo.z - z) / (n * dt);
+      ex = S.bux + (S.alvo.x - x) / (n * dt); ez = S.buz + (S.alvo.z - z) / (n * dt);
       const e = Math.hypot(ex, ez), m = PLAYER.sklBusca;
       if (e > m) { ex *= m / e; ez *= m / e; }
     }
-    // (O acerto entra e sai aos poucos: largado de uma vez, o corpo freava 2,5 m/s num passo.)
-    ex -= S.ex; ez -= S.ez;
-    const g = Math.hypot(ex, ez), w = g > 0.35 ? 0.35 / g : 1;
-    S.ex += ex * w; S.ez += ez * w;
-    vx += S.ex; vz += S.ez;
+    S.bux = ex; S.buz = ez;
+    const q = S.marca;
     if (S.livreNow && q && !S.erro) {
       const dx = q.x - p.x, dz = q.z - p.z;
       const fa = dx * S.fx + dz * S.fz, sa = -dx * S.fz + dz * S.fx; // marcador no referencial de entrada
       if (fa > -0.2 && fa < 1.2 && Math.abs(sa) < 0.8) {
         const sg = sa >= 0 ? -1 : 1, k = 2.2 * (1 - Math.abs(sa) / 0.8);
-        vx += -S.fz * sg * k; vz += S.fx * sg * k;
+        ex += -S.fz * sg * k; ez += S.fx * sg * k;
       }
     }
-    p.vx = vx; p.vz = vz; p.tvx = vx; p.tvz = vz;
-    p.x += vx * dt; p.z += vz * dt;
-    p.facing = wrapAng(turnToward(p.facing, S.h0 + corpoNoInstante(S.def, t, S.opts).giro, 30 * dt));
+    if (Math.hypot(ex - S.ex, ez - S.ez) > 1e-3 || mudou) { S.ex = ex; S.ez = ez; caminhoDoDrible(p, S, t - dt, S.cam); if (mudou) S.ver++; }
+    andaNoDrible(p, S, t);
+    p.tvx = S.tx; p.tvz = S.tz;
     // Fintas: avaliadas no pico de cada uma (drible errado não engana ninguém).
     if (!S.erro) for (const f of S.fintas) if (!f.done && t >= f.tt) { f.done = true; this.skillFeint(p, S, f); }
     // Janela protegida: quem der o bote agora passa direto (defense.js lê a janela;
@@ -745,28 +751,41 @@ export const carryMethods = {
     return efeitoNoBote(S.def, o.skillT, { tempo: S.opts.tempo, protecao: S.prot });
   },
 
-  // Onde o corpo vai estar daqui a n passos, se agora está no instante t do drible.
+  // Onde o corpo vai estar daqui a n passos, se agora está no instante t do drible:
+  // o deslocamento do caminho previsto, a partir de onde ele está.
   skillCorpo(p, S, t, n) {
-    let x = p.x, z = p.z;
-    for (let j = 1; j <= n; j++) { const v = this.skillVel(p, S, t + j * SIM_DT); x += v[0] * SIM_DT; z += v[1] * SIM_DT; }
-    return [x, z];
+    this.skillConfere(p, S, t);
+    const C = S.cam, i = clamp(Math.round((t - C.t0) / SIM_DT), 0, C.n), j = Math.min(C.n, i + n), r = (i + n - j) * SIM_DT;
+    return [p.x + C.x[j] - C.x[i] + C.vx[j] * r, p.z + C.z[j] - C.z[i] + C.vz[j] * r];
   },
 
   // A bola, rolando como está, passa pelo pé na hora do primeiro toque do drible?
   skillServe(p, S, passo) {
     const b = this.ball, te = toquesDe(S.def, S.opts)[0].t, n = Math.floor(te / SIM_DT + 1e-6);
-    if (n < 4 || n + passo > NMAX || b.y > BALL.radius + 0.05) return false;
+    if (n < 4 || b.y > BALL.radius + 0.05) return false;
     rolar(b);
-    const [x, z] = this.skillCorpo(p, S, 0, n), dx = BX[n + passo] - x, dz = BZ[n + passo] - z;
+    // (A previsão da bola acaba antes do primeiro toque da pedalada dupla: segue no mesmo passo.)
+    const i = Math.min(NMAX, n + passo), m = n + passo - i, bx = BX[i] + (BX[i] - BX[i - 1]) * m, bz = BZ[i] + (BZ[i] - BZ[i - 1]) * m;
+    const [x, z] = this.skillCorpo(p, S, 0, n), dx = bx - x, dz = bz - z;
     const r = bolaNoInstante(S.def, te, S.opts), f = dx * S.fx + dz * S.fz, s = dz * S.fx - dx * S.fz;
     return Math.hypot(f, s) <= PLAYER.footReach - 0.08 && Math.abs(f - r.f) <= PLAYER.sklSlackF && Math.abs(s - r.s) <= PLAYER.sklSlackS;
   },
 
   // Um toque do drible: a bola sai com a força que a leva (rolando, ou pelo alto)
-  // até onde o próximo toque vai ser; depois do último, até o ponto da condução.
+  // até onde o próximo toque vai ser; depois do último, até onde o passo seguinte da
+  // corrida a encontra (o corpo sai acelerando atrás dela, e não com ela embaixo).
   // t: instante do drible em que o corpo está agora (a bola ainda não andou no passo).
   skillBate(p, S, L, k, t) {
-    const b = this.ball, dt = SIM_DT, te = k + 1 < L.length ? L[k + 1].t : S.T;
+    const b = this.ball, dt = SIM_DT;
+    let te = k + 1 < L.length ? L[k + 1].t : S.def.soltaBola ? S.T : S.T + PLAYER.sklRola;
+    // Último toque: a saída se inclina para onde o analógico aponta (até sklGuina), e a
+    // corrida já o pega no rumo certo.
+    if (k === L.length - 1 && k >= 0 && !S.def.soltaBola && p === this.controlled && !this.demo && Math.hypot(p.wishX, p.wishZ) > 0.3) {
+      const d = angleDiff(S.h0 + corpoNoInstante(S.def, S.T, S.opts).rumo, Math.atan2(p.wishZ, p.wishX));
+      if (Math.abs(d) < 1.3) { S.guina = clamp(d, -PLAYER.sklGuina, PLAYER.sklGuina); S.guinaF = L[k].fase; S.guinaT = t; this.skillCaminho(p, S, t); }
+    }
+    // (Só até onde o pé ainda alcança: bola fugindo do alcance é toque de emergência na certa.)
+    if (te > S.T) te = this.skillRola(p, S, t, te);
     const n = Math.max(1, Math.floor((te - t) / dt + 1 + 1e-6)), T = n * dt;
     const [x, z] = this.skillCorpo(p, S, t, n - 1), r = this.skillRel(S, te), m = bolaNoInstante(S.def, (t + te) / 2, S.opts);
     const ox = r.f * S.fx - r.s * S.fz, oz = r.f * S.fz + r.s * S.fx, q = S.marca;
@@ -792,6 +811,23 @@ export const carryMethods = {
     b.spinY = 0;
     // Bola solta de propósito: o corpo acerta a corrida para chegar nela na hora.
     S.alvo = m.livre && !S.erro ? { x: b.x + dx - ox, z: b.z + dz - oz, te } : null;
+  },
+
+  // Quando a corrida reencontra a bola do último toque: o mais tarde (até te) em que ela não
+  // passa do alcance do pé, do fim do drible em diante.
+  skillRola(p, S, t, te) {
+    const b = this.ball, dt = SIM_DT, r = this.skillRel(S, S.T), ox = r.f * S.fx - r.s * S.fz, oz = r.f * S.fz + r.s * S.fx;
+    const m = Math.floor((S.T - t) / dt), lim = PLAYER.footReach - 0.08;
+    for (; te > S.T + 1e-6; te -= 2 * dt) {
+      const n = Math.max(1, Math.floor((te - t) / dt + 1 + 1e-6)), [x, z] = this.skillCorpo(p, S, t, n - 1);
+      const dx = x + ox - b.x, dz = z + oz - b.z, D = Math.hypot(dx, dz), v = forca(D, n, b);
+      if (D < 1e-4) continue;
+      rolar(b, dx / D * v, dz / D * v);
+      let ok = true;
+      for (let j = Math.max(1, m); ok && j <= Math.min(n, NMAX); j += 2) { const [cx, cz] = this.skillCorpo(p, S, t, j - 1); ok = Math.hypot(BX[j] - cx, BZ[j] - cz) <= lim; }
+      if (ok) return te;
+    }
+    return S.T;
   },
 
   // Bola durante o drible: só muda de velocidade com o pé nela. Em cada toque ela
@@ -834,7 +870,7 @@ export const carryMethods = {
     if (loose && b.y < 1.2) {
       const reach = C.livre ? PLAYER.sklLooseReach : 0.6;
       for (const q of this.players) {
-        if (q.team === p.team || (C.livre && q === S.immune) || q.sentOff || q.action === 'stun' || q.action === 'recover') continue;
+        if (q.team === p.team || (C.livre && q === S.immune) || q.sentOff || noChao(q)) continue;
         if (Math.hypot(b.x - q.x, b.z - q.z) < reach) {
           this.endSkill(p, false);
           this.setOwner(q);
@@ -891,18 +927,76 @@ export const carryMethods = {
     }
   },
 
+  // Onde p vai encontrar a bola solta (touch.js, encontro), em ENC.
+  encontroDe(p) {
+    const b = this.ball, c = Math.cos(p.facing), q = Math.sin(p.facing), dx = b.x - p.x, dz = b.z - p.z, rx = b.vx - p.vx, rz = b.vz - p.vz;
+    return encontro(ENC, dx * c + dz * q, c * dz - q * dx, b.y, rx * c + rz * q, c * rz - q * rx, b.vy);
+  },
+  // Quem está para dominar a bola solta combina o encontro: onde, quando e com que pé: o do
+  // lado em que ela chega (contando com o que o corpo ainda vira até lá); de frente, o bom
+  // (parado) ou o que a passada vai ter no ar. Com a perna já a caminho, só troca se ela não
+  // alcança: trocar no fim era uma perna saltar para o lugar da outra. O desenho leva esse pé até ela (contact.js,
+  // receiveReach). A que só passa perto, ele tenta cortar se for do adversário.
+  // (Na coxa ou no peito é outro gesto: bodyMeet.)
+  preparaPe() {
+    const b = this.ball, reagiu = this.time - this.livreEm >= PLAYER.reage;
+    for (const p of this.players) {
+      const dele = this.passTarget === p;
+      p.rcvN = -1;
+      if (p.role === 'GK' || p.busy || !(dele || reagiu) || (b.x - p.x) ** 2 + (b.z - p.z) ** 2 > 14) continue;
+      const E = this.encontroDe(p);
+      if (!E.n || E.t > 0.4 || E.y > 0.62 || bodyMeet(p, b)) continue;
+      if (!E.chega && !dele && !(this.lastTouch && this.lastTouch.team !== p.team && Math.hypot(E.f, E.s) < 1.15)) continue;
+      const novo = this.tick - p.rcvTick > 2, era = p.rcvFoot, g = p.w * Math.min(E.t, 0.1), lado = E.s * Math.cos(g) - E.f * Math.sin(g);
+      if (E.cruza && (novo || E.n > 5)) p.rcvFoot = E.b > 0 ? 0 : 1; // (o pé de trás)
+      else if (novo || (E.n > 9 ? Math.abs(lado) > 0.25 : lado * (era ? 1 : -1) < -CRUZA)) {
+        p.rcvFoot = Math.abs(lado) > 0.12 ? (lado > 0 ? 1 : 0) : p.speed < 1.5 ? (p.foot === 'L' ? 0 : 1) : Math.floor((p.stride + fase(p.speed, 0) * E.n - 0.7) / Math.PI) & 1;
+      }
+      // (De dentro; de fora só a que vem pelo lado de fora do pé. Também não troca mais: na hora do
+      // contato o pé tinha de dar a volta na bola num quadro.)
+      if (novo || p.rcvFoot !== era) p.rcvK = E.b * (p.rcvFoot ? 1 : -1) > 0.35 ? 'fora' : 'dentro';
+      p.rcvTick = this.tick; p.rcvN = E.n; p.rcvF = E.f; p.rcvS = E.s; p.rcvY = E.y; p.rcvB = E.b;
+    }
+  },
+  // Pé do primeiro toque: o combinado (preparaPe); sem ele, o do lado da bola.
+  peDoDominio(p, s) {
+    return this.tick - p.rcvTick < 3 && s * (p.rcvFoot ? 1 : -1) > -CRUZA ? p.rcvFoot : Math.abs(s) > 0.1 || this.forceTouch ? (s > 0 ? 1 : 0) : Math.floor((p.stride - 0.7) / Math.PI) & 1;
+  },
+  // E a parte dele: a combinada, se o pé é aquele.
+  parteDoDominio(p, foot) { return this.tick - p.rcvTick < 3 && foot === p.rcvFoot ? p.rcvK : ''; },
+  // A bola vem de trás e vai passar ao lado de p, ou vem de lado e cruza à frente dele: deixa
+  // correr até lá, a não ser que um adversário chegue nela antes.
+  deixaCorrer(p) {
+    const E = this.encontroDe(p), b = this.ball;
+    if (!(E.tras || (E.cruza && E.n > 1)) || p.kick) return false;
+    const X = b.x + b.vx * E.t, Z = b.z + b.vz * E.t;
+    return !this.players.some((o) => o.team !== p.team && o.action !== 'stun' && Math.hypot(o.x + o.vx * E.t - X, o.z + o.vz * E.t - Z) < 1.1);
+  },
+
+  // p tocou na bola: estava impedido no passe? Aí o lance para (true).
+  impedido(p) {
+    if (!this.offside || p.team !== this.offsideTeam || !this.offside.has(p.id)) return false;
+    const team = 1 - p.team;
+    this.stopPlay({ team, x: clamp(p.x, -HL + 1, HL - 1), z: clamp(p.z, -PITCH.halfWidth + 1, PITCH.halfWidth - 1), kind: 'freekick' }, 'offside');
+    this.events.push({ type: 'out', kind: 'offside', team });
+    return true;
+  },
+
   // Bola solta: quem está mais perto e em condição domina (ou o goleiro defende).
   checkPickup() {
     const b = this.ball;
+    if (this.tick - this.livreTick > 1 || this.kickTick === this.tick) this.livreEm = this.time;
+    this.livreTick = this.tick;
+    this.preparaPe();
     // Bola que acabou de ser chutada (neste passo): o próximo contato é no passo
     // seguinte. Pegá-la já, com o primeiro toque na hora, trocava a velocidade
     // dela duas vezes num passo só.
     if (this.kickTick === this.tick) return;
     let best = null, bd = Infinity, bestGk = false, bestReach = 1;
     for (const p of this.players) {
-      if (p.action === 'stun' || p.action === 'recover' || p.action === 'slide' || p.sentOff) continue;
+      if (noChao(p) || p.action === 'slide' || p.action === 'header' || p.sentOff) continue;
       if (p.id === this.noPickupId && this.noPickupT > 0) continue;
-      if (p.volleyQ) continue; // armou o voleio (aerial.js): bate quando a bola chegar ao pé
+      if (p.volleyQ || (p.kick && p.kick.primeira)) continue; // armou o voleio (aerial.js) ou o passe de primeira (kicks.js): bate quando a bola chegar ao pé
       const gkBox = p.role === 'GK' && this.inOwnBox(p);
       // A barreira salta: bloqueia mais alto que um jogador parado. O goleiro que
       // saiu na bola alta (gkClaim, keeper.js) salta para ela.
@@ -944,12 +1038,7 @@ export const carryMethods = {
     }
     if (!best) return;
 
-    if (this.offside && best.team === this.offsideTeam && this.offside.has(best.id)) {
-      const team = 1 - best.team;
-      this.restart(team, clamp(best.x, -HL + 1, HL - 1), clamp(best.z, -PITCH.halfWidth + 1, PITCH.halfWidth - 1), 'freekick');
-      this.events.push({ type: 'out', kind: 'offside', team });
-      return;
-    }
+    if (this.impedido(best)) return;
 
     // (O voleio é decidido antes, com a perna armada: planVolleys, aerial.js.)
     // Além do alcance da perna (só o voleio chega lá): ainda não é dele.
@@ -958,15 +1047,17 @@ export const carryMethods = {
     // (dominada ao alcance da perna, ela parava no ar à frente dele).
     const M = bestGk ? null : bodyMeet(best, b);
     if (M && M.t > SIM_DT) return;
+    if (!bestGk && best.action === 'none' && this.deixaCorrer(best)) return;
     if (!bestGk && best.role !== 'GK' && this.contest(best, bd)) return;
 
     const rel = this.ctlSpeed(best);
     if (bestGk) {
       // Goleiro: agarra, espalma, manda por cima, rebate com o corpo ou soca (keeper.js).
       keeperSave(this, best, rel, bd, bestReach);
-    } else if (rel > this.controlLimit(best)) {
-      // Bola rápida demais para dominar: só muda de rumo se bater de verdade no
-      // corpo dele (ballHitsBody, logo depois). Passar perto não basta.
+    } else if (rel > this.controlLimit(best) || (rel > 4 && best !== this.passTarget && best.action === 'none' && this.time - this.livreEm < PLAYER.reage)) {
+      // Bola rápida demais para dominar, ou que acabou de sair de um pé ali do lado (não
+      // dá tempo de reagir): só muda de rumo se bater de verdade no corpo dele
+      // (ballHitsBody, logo depois). Passar perto não basta.
     } else {
       this.setOwner(best);
       // Como a bola chegou, para o primeiro toque: forte, alta ou com marcador em
@@ -1042,7 +1133,7 @@ export const carryMethods = {
     p.shield = true;
     const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
     p.shieldX = dx / d; p.shieldZ = dz / d; // direção do marcador, para o desenho
-    if (len < 0.5) p.facing = turnToward(p.facing, Math.atan2(-dz, -dx), PLAYER.turnRate * 0.7 * dt);
+    if (len < 0.5) this.faceAng(p, Math.atan2(-dz, -dx), dt, 1);
   },
 
   touch(p, lock) {

@@ -26,6 +26,8 @@ export const OPTIONS = [
     [true, 'Ligada', 'Mostra os botões por alguns segundos quando a situação muda.'], [false, 'Desligada', 'A lista completa continua na aba Controles.']] },
   { key: 'radar', tab: 'jogo', label: 'Radar do campo', values: [
     [true, 'Ligado', 'Mostra os 22 jogadores e a bola embaixo da tela.'], [false, 'Desligado', 'Deixa a parte de baixo da tela livre.']] },
+  { key: 'rumble', tab: 'jogo', label: 'Vibração do controle', values: [
+    [true, 'Ligada', 'O controle treme de leve no corte, na freada, no chute, no bote e no gol.'], [false, 'Desligada', 'O controle não vibra.']] },
   { key: 'quality', tab: 'imagem', label: 'Qualidade gráfica', values: [
     ['low', 'Baixa', 'Sem efeitos de luz. Para computadores mais simples.'], ['medium', 'Média', 'Efeitos de luz com imagem um pouco menos nítida.'], ['high', 'Alta', 'Imagem mais nítida e sombras detalhadas.']] },
   { key: 'time', tab: 'imagem', label: 'Horário das partidas', values: [
@@ -38,7 +40,7 @@ export const DEFAULT_SETUP = {
   home: TEAM_DB[0].id, away: TEAM_DB[4].id, side: 0,
   homeKit: 'auto', awayKit: 'auto', homeForm: '', awayForm: '', // 'auto' e '' = o do time
   duration: 360, difficulty: 'normal', time: 'dusk', quality: 'high',
-  view: 'auto', camera: 'padrao', autoSwitch: true, tips: true, radar: true,
+  view: 'auto', camera: 'padrao', autoSwitch: true, tips: true, radar: true, rumble: true,
   craque: 'nao', // o personagem criado: não joga, joga no time ou é o único controlado
 };
 export const CRAQUE_MODES = ['nao', 'time', 'solo'];

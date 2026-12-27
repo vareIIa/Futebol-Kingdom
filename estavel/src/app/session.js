@@ -20,6 +20,7 @@ import { SIM_DT, MATCH, PITCH, TEAMS } from '../config.js';
 import { Match, attackDir } from '../sim/match.js';
 import { PlayerView, BallView } from '../render/actors.js';
 import { OFF_MAX } from '../render/anim/ball.js';
+import { benchBodies, nearNow, retireBody } from '../render/anim/body/index.js';
 import { Watch } from '../ui/watch.js';
 import { Recorder, ReplayPlayer } from '../ui/replay.js';
 import { Entrance } from './entrance.js';
@@ -47,6 +48,7 @@ export class Session {
     this.teams = [];         // times na ordem da simulação, já com o uniforme da partida
     this.order = [0, 1];     // índices da simulação na ordem da tela: casa à esquerda
     this.goalSeq = null;     // { t, team, tick, side, replayed }
+    this.corteEm = 0;        // tick gravado em que o último corte para uma cobrança aconteceu
     this.halfShown = false;
     this.lastMove = [0, 0];  // direcional no último tick (para a seta do jogador)
     this.holdW = 0;          // quanto a bola já "assentou" nas mãos do goleiro
@@ -56,11 +58,33 @@ export class Session {
     this.ballNow = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     this.crowdKey = '';
     this.onEvent = null; this.onHalftime = null; this.onFulltime = null;
+    this.onFeel = null;    // (kind, força 0..1): o que o corpo de quem se controla sentiu (turf.js, 'duel')
     this.onLockOut = null; // o jogador da carreira saiu de campo: { how: 'sub' | 'red' }
     this.entrance = null;    // entrada em campo em curso (entrance.js)
     this.entered = false;    // já houve uma nesta sessão
     this.turned = {};        // comandos girados para a câmera do jogador
     this.focus = { x: 0, z: 0, dir: 1 };
+    this.ear = { pan: 0, near: 0 };
+    this.sfx.hear = (x, z) => this.hear(x, z);
+    this.stage.turf.heard = (kind, p, x, z, e) => { if (!this.replay.active) this.felt(kind, p, x, z, e); };
+  }
+
+  // Onde (x, z) fica para quem ouve: de que lado da tela (-1 a 1) e quão perto do
+  // lance (0 a 1; de câmera longe, um pouco menos).
+  hear(x, z) {
+    const C = this.stage.camera, E = C.matrixWorld.elements, m = this.match, c = m.controlled || m.ball, b = m.ball;
+    const dx = x - E[12], dy = -E[13], dz = z - E[14], ahead = Math.max(1, -(dx * E[8] + dy * E[9] + dz * E[10]));
+    const d = Math.min(Math.hypot(x - b.x, z - b.z), Math.hypot(x - c.x, z - c.z)), { clamp, smoothstep } = THREE.MathUtils;
+    this.ear.pan = clamp((dx * E[0] + dy * E[1] + dz * E[2]) / (ahead * Math.tan(C.fov * Math.PI / 360) * C.aspect), -1, 1);
+    this.ear.near = (1 - smoothstep(d, 3, 12)) * clamp(1.1 - ahead / 140, 0.6, 1);
+    return this.ear;
+  }
+
+  // Alguém pisou forte, escorregou ou trombou: o som e, em quem se controla, a vibração.
+  felt(kind, p, x, z, e) {
+    const own = p === this.match.controlled;
+    this.sfx.body(kind, x, z, e, own);
+    if (own && this.onFeel) this.onFeel(kind, e);
   }
 
   // ---------- montagem ----------
@@ -78,8 +102,8 @@ export class Session {
     MATCH.duration = spec.duration;
 
     if (this.replay) this.replay.stop();
-    for (const v of this.playerViews) if (v.root) scene.remove(v.root);
-    if (this.ballView && this.ballView.mesh) scene.remove(this.ballView.mesh);
+    for (const v of this.playerViews) if (v.root) { scene.remove(v.root); retireBody(v); }
+    if (this.ballView && this.ballView.mesh) { const b = this.ballView.mesh; scene.remove(b); b.geometry.dispose(); b.material.dispose(); }
 
     const m = this.match = new Match({
       seed: spec.seed ?? newSeed(), demo: this.demo, teams: sim, difficulty: spec.difficulty, duration: spec.duration, lock: spec.lock || null,
@@ -92,6 +116,7 @@ export class Session {
     // controlado já arma o corpo enquanto o botão está segurado.
     PlayerView.match = m;
     this.playerViews = m.players.map((p) => this.makeView(p));
+    benchBodies(m.bench.flatMap((B, t) => B.map(({ who }) => ({ who, kit: sim[t].kit })))); // (a entrada deles não pode travar o quadro)
     this.ballView = new BallView(scene, m.ball);
     this.handPos = this.ballView.mesh.position.clone();
 
@@ -113,7 +138,7 @@ export class Session {
   syncViews() {
     this.playerViews.forEach((v, i) => {
       if (v.pid === v.p.pid) return;
-      this.stage.scene.remove(v.root);
+      this.stage.scene.remove(v.root); retireBody(v);
       this.playerViews[i] = this.makeView(v.p);
     });
   }
@@ -124,9 +149,9 @@ export class Session {
     this.hud.setReplay(false); this.hud.clear();
     this.stats.bind(this.match); this.watch.reset(); this.rec.clear();
     this.syncViews();
-    this.cam.override = null; this.cam.cut = true;
+    this.cam.override = null; this.cam.cut = true; this.stage.turf.clear();
     this.halfShown = this.match.half >= 2; // começou no segundo tempo: não há intervalo a mostrar
-    this.goalSeq = null; this.holdW = 0;
+    this.goalSeq = null; this.holdW = 0; this.corteEm = 0;
   }
 
   // Mesma partida do zero (reiniciar, revanche, campo arrumado atrás dos menus).
@@ -192,14 +217,23 @@ export class Session {
     const m = this.match;
     if (inp && this.cam.mode === 'jogador' && m.controlled) inp = this.turnInput(inp, attackDir(0));
     this.lastMove[0] = inp ? inp.moveX || 0 : 0; this.lastMove[1] = inp ? inp.moveZ || 0 : 0;
+    const parada = m.parada;
     m.step(SIM_DT, inp);
     this.rec.record();
+    if (parada && !m.parada) { this.cam.cut = true; this.corteEm = this.rec.count - 1; } // a cobrança é outro plano
     const d = this.watch.tick();
     this.sfx.derived(d);
+    // Trombada: um som por encontro (o de quem se controla, se for com ele).
+    const c = m.controlled, own = c && d.find((q) => q.type === 'duel' && q.p === c);
+    let last = own; if (own) this.felt('duel', c, c.x, c.z, own.e);
+    for (const q of d) {
+      if (q.type !== 'duel' || q === own || (last && Math.hypot(q.p.x - last.p.x, q.p.z - last.p.z) < 1.5)) continue;
+      this.felt('duel', q.p, q.p.x, q.p.z, q.e); last = q;
+    }
     for (const e of m.events) this.handle(e);
     m.events.length = 0;
-    // Intervalo: a simulação já virou o tempo; a apresentação para na saída de bola.
-    if (!this.halfShown && m.half >= 2 && m.phase === 'play') {
+    // Intervalo: a simulação virou o tempo (depois do apito e do corte); a apresentação para aqui.
+    if (!this.halfShown && m.half >= 2) {
       this.halfShown = true;
       if (this.onHalftime) this.onHalftime();
     }
@@ -215,7 +249,8 @@ export class Session {
   handle(e) {
     const m = this.match;
     this.hud.onEvent(e); this.marks.onEvent(e);
-    this.sfx.event(e, m);
+    this.sfx.event(e, m); this.stage.crowd.event(e);
+    if (e.type === 'cut' && this.onCut) this.onCut();
     if (e.type === 'sub') this.syncViews();
     else if (e.type === 'lockOut' && this.onLockOut) this.onLockOut(e);
     else if (e.type === 'goal') {
@@ -223,10 +258,15 @@ export class Session {
       this.stage.crowd.celebrate(e.team);
       this.cam.shake(0.45);
     } else if (e.type === 'shot') {
-      // Tremor só no chute forte (o evento sai no contato, com a velocidade já na bola).
+      // Toque de peso só no chute forte (o evento sai no contato, com a velocidade já na bola).
       const b = m.ball, sp = Math.hypot(b.vx, b.vy, b.vz);
-      if (sp > 24) this.cam.shake((sp - 24) / 20);
-    } else if (e.type === 'post') this.cam.shake(0.6);
+      if (sp > 21) this.cam.shake((sp - 21) / 14, b.vx, b.vz);
+    } else if (e.type === 'post') this.cam.shake(0.8, -m.ball.vx, -m.ball.vz);
+    else if (e.type === 'tackle') {
+      // Bote: sente quem controla um dos dois; nos outros, quase nada.
+      const p = m.players[e.id], mine = p === m.controlled || (m.controlled && m.controlled.action === 'stun');
+      this.cam.shake(mine ? 0.55 : 0.2, p.adx, p.adz);
+    }
     if (this.onEvent) this.onEvent(e);
     if (e.type === 'fulltime' && this.onFulltime) this.onFulltime();
   }
@@ -246,6 +286,7 @@ export class Session {
       this.cam.update(b.x, b.z, 0, this.camOpt(1));
       return { pos: this.cam.pos.clone(), look: this.cam.target.clone() };
     });
+    nearNow(this.playerViews.filter((v) => v.p.team === this.order[0] && v.p.slot > 6)); // (a ponta da fila, por onde a câmera começa)
     return true;
   }
 
@@ -281,7 +322,7 @@ export class Session {
     const g = this.goalSeq;
     if (!g) return false;
     g.t += dt;
-    if (!g.replayed && g.t > GOAL_LIVE) return true;
+    if (!g.replayed && g.t > GOAL_LIVE + (this.match.celebAtraso || 0)) return true;
     if (this.match.phase !== 'goal') this.goalSeq = null;
     return false;
   }
@@ -290,7 +331,7 @@ export class Session {
     const g = this.goalSeq;
     if (!g) return false;
     g.replayed = true;
-    const from = g.tick - Math.round(REPLAY_BEFORE / SIM_DT);
+    const from = Math.max(g.tick - Math.round(REPLAY_BEFORE / SIM_DT), this.corteEm < g.tick ? this.corteEm : 0); // (não começa antes de um corte)
     const to = g.tick + Math.round(REPLAY_AFTER / SIM_DT);
     if (to - from < 30 || this.rec.count < 30) return false;
     this.replay.start(from, to, REPLAY_SPEED);
@@ -312,7 +353,7 @@ export class Session {
   drawReplay(dt) {
     const a = this.replay.update(dt, SIM_DT);
     if (a < 0) return false;
-    this.draw(a, dt * this.replay.speed, { replay: true });
+    this.draw(a, dt * this.replay.rate, { replay: true });
     return true;
   }
 
@@ -322,10 +363,10 @@ export class Session {
     const want = new THREE.Vector3();
     if (R.variant === 0) {
       // Atrás do gol, alto, olhando o lance chegar.
-      want.set(side * (HL + 15), 7.5, bp.z * 0.4 + 5 * side);
+      want.set(side * (HL + 15), 8.2, bp.z * 0.4 + 5 * side);
     } else {
       // Rasante do lado oposto ao da transmissão, acompanhando a bola.
-      want.set(bp.x - side * 11, 2.6, Math.max(-HL, bp.z - 15));
+      want.set(bp.x - side * 11, 2.6, Math.max(-PITCH.halfWidth - 2, bp.z - 15)); // (dali para trás é placa e arquibancada)
     }
     const first = R.n++ === 0;
     const kp = first ? 1 : 1 - Math.exp(-3 * dt);
@@ -367,8 +408,12 @@ export class Session {
     const m = this.match, b = m.ball, t = m.possessionTeam(), c = m.controlled, F = this.focus;
     // Comemoração: a transmissão mostra o gol (as câmeras do jogador voltam na saída).
     const follow = c && !(this.goalSeq && this.goalSeq.t > 0.7);
-    if (follow) { F.x = c.px + (c.x - c.px) * alpha; F.z = c.pz + (c.z - c.pz) * alpha; F.dir = attackDir(c.team); }
-    return { by: b.y, vx: b.vx, vz: b.vz, attack: t >= 0 && m.phase === 'play' ? attackDir(t) : 0, zoom: this.zoomTarget(), focus: follow ? F : null };
+    if (follow) {
+      F.x = c.px + (c.x - c.px) * alpha; F.z = c.pz + (c.z - c.pz) * alpha; F.dir = attackDir(c.team);
+      F.vx = c.vx; F.vz = c.vz; F.step = (c.stride - c.pStride) / SIM_DT;
+    }
+    const o = m.owner || b; // conduzindo, a bola vai aos trancos: vale o embalo de quem a leva
+    return { by: b.y, vx: o.vx, vz: o.vz, free: !m.owner, attack: t >= 0 && m.phase === 'play' ? attackDir(t) : 0, zoom: this.zoomTarget(), focus: follow ? F : null };
   }
 
   // ---------- desenho ----------
@@ -399,9 +444,13 @@ export class Session {
       this.holdW = 0;
     }
     const bp = this.ballView.mesh.position, b = m.ball, N = this.ballNow;
-    stage.ballShadow.update(bp.x, bp.y, bp.z);
     N.x = bp.x; N.y = bp.y; N.z = bp.z; N.vx = b.vx; N.vy = b.vy; N.vz = b.vz;
-    stage.nets.update(dt, N);
+    // Dentro do gol quem leva a bola desenhada é a rede: a da partida é freada na linha
+    // (sim/match.js) e só serve ao placar.
+    stage.nets.update(dt, N, this.ballView.mesh, this.playerViews);
+    stage.ballShadow.update(bp.x, bp.y, bp.z);
+    // O último número diz quantos segundos antes de agora é o quadro desenhado (repetição).
+    stage.turf.update(dt, this.playerViews, b, replay ? (this.rec.count - this.replay.cursor) * SIM_DT : 0);
 
     if (replay) { this.updateReplayCam(dt, bp); cam.update(bp.x, bp.z, dt); }
     else if (menu) cam.update(Math.sin(performance.now() / 4000) * 8, 0, dt);

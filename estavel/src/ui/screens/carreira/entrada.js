@@ -12,7 +12,8 @@ import { listCraques, lastCraque, useCraque, shirtName, fullName, positionOf, st
 import { lookFromSeed } from '../../../data/looks.js';
 import { openCreator } from '../craque/index.js';
 import { doll as craqueDoll, meters, footName } from '../craque/carta.js';
-import { teamOf, plural, longName } from './pecas.js';
+import { teamOf, plural, longName, narrow } from './pecas.js';
+import { armario, quadro } from './cenario.js';
 
 const MODE = { player: 'Jogador', manager: 'Técnico' };
 // Os dois cartazes do começo não são de clube nenhum: tintas do jogo, uma para cada lado.
@@ -112,7 +113,8 @@ export function registerEntrada(flow, app, run) {
     theme: () => null,
     scene: (p) => {
       const on = p.at === 'manager' ? 1 : 0, M = sample();
-      return { print: { kind: 'duelo', a: POSTER[0], b: POSTER[1], box: [0.07, 0.4], w: 0.38 }, models: M.map((m, i) => ({ ...m, x: i ? 0.48 : -0.48, z: i === on ? 0.25 : -0.25, yaw: i ? -0.5 : 0.5 })), view: 'duelo', side: 'center', up: 0.05, zoom: 1.1, cut: false };
+      return { print: { kind: 'duelo', a: POSTER[0], b: POSTER[1], box: narrow() ? [0.07, 0.4] : [0.035, 0.175], w: 0.38 }, models: M.map((m, i) => ({ ...m, x: i ? 0.48 : -0.48, z: i === on ? 0.25 : -0.25, yaw: i ? -0.5 : 0.5 })), view: 'duelo', side: 'center', ...(narrow() ? { up: 0.05, zoom: 1.1 } : { up: -0.045, zoom: 0.9 }), cut: false,
+        props: narrow() ? [] : [...armario(POSTER[0], [], { x: -1.42, z: -0.95, yaw: 0.3 }), quadro({ x: 1.42, z: -0.75, yaw: -0.42 })] };
     },
   });
   function choose(p, mode) {

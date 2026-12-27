@@ -10,6 +10,7 @@ import { budgetOf, book, wageRoom } from './finance.js';
 import { windowOf, LAST_WEEK } from './calendar.js';
 import { ROLES } from './match.js';
 import { tell } from './news.js';
+import { lanca } from './conta.js';
 import { ofThe, toThe, inThe, does, cap } from './text.js';
 
 const RANK = { reserva: 0, promessa: 1, rodizio: 2, titular: 3, estrela: 4 };
@@ -143,7 +144,7 @@ export function acceptOffer(c, id) {
   }
   me.contract = { bonus: o.kind === 'emprestimo' ? (me.contract ? me.contract.bonus : 0) : o.bonus };
   const cut = 0.1;
-  if (o.luvas) me.cash += Math.round(o.luvas * (1 - cut));
+  if (o.luvas) lanca(c, 'Luvas do contrato', o.luvas * (1 - cut));
   if (o.luvas && c.clubs[o.club]) book(c, o.club, 'luvas', -o.luvas);
   me.offers = o.kind === 'renovacao' ? me.offers.filter((x) => x !== o && x.kind !== 'renovacao') : [];
   return { ok: true, message: o.kind === 'renovacao' ? `Contrato renovado até ${p.until}.` : `Você é ${o.kind === 'emprestimo' ? 'jogador emprestado' : 'jogador'} ${ofThe(o.club)}. Camisa ${p.num}.` };

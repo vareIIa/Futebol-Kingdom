@@ -22,6 +22,7 @@ import * as K from '../../../career/index.js';
 import { teamById } from '../../../data/teams.js';
 import { store } from '../../../core/store.js';
 import { phaseOf } from './pecas.js';
+import { preparaCena } from './cenario.js';
 
 const TIPS = 'carreira.dicas';
 
@@ -41,7 +42,7 @@ export function createRun(flow, app) {
     screen(name, def) { flow.add(name, { theme: () => run.team, ...def }); },
     stopScreen(type) { const t = run.stops[type]; return t && typeof t === 'object' ? t[run.mode] : t; },
 
-    open(c, slot) { run.c = c; run.slot = slot; run.step(); },
+    open(c, slot) { run.c = c; run.slot = slot; run.step(); if (flow.palco) preparaCena(flow.palco.showcase); },
     save() {
       if (!run.c || !run.slot) return true;
       const r = K.saveCareer(run.c, run.slot);

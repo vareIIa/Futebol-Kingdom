@@ -14,6 +14,9 @@ import { matchday, record, runSim, playOthers, fixtureView, buildSpec, settleRep
 import { rollEvent, eventView, applyChoice } from './events.js';
 import { matchObjectives, seasonGoalViews, boardGoals, expectedPos } from './objectives.js';
 import { callUp, seasonAwards, awardsOf, AWARD_LABEL } from './awards.js';
+import { openLife, restLife, closeLife, lifeRecap } from './vida.js';
+import { sceneStop, storyStop, sceneView, runScene } from './cenas.js';
+import { lanca } from './conta.js';
 import { mine, recoveryK, createMe, finishTryout, trainMe, payMe, afterMatch, startSeasonMe, closeSeasonGoals, pastLine, ASSETS } from './player-mode.js';
 import { createBoss, takeClub, leaveClub, trainSquad, noteWeek, boardAfter, boardWeek, closeBoardGoals, jobOffers, jobView, academyYear } from './manager-mode.js';
 import { myFixture } from './agenda.js';
@@ -24,8 +27,9 @@ import { playTo, reportOf, subIn, retactic } from './matchsim.js';
 import { tell } from './news.js';
 import { the, ofThe, fill as phrase, dec } from './text.js';
 
-export const VERSION = 2;
-export const DEFAULT_OPTIONS = { difficulty: 'normal', duration: 360, control: 'jogador' };
+export const VERSION = 3;
+// scenes: 'completas' ou 'resumo' (só o resumo e a escolha de cada cena).
+export const DEFAULT_OPTIONS = { difficulty: 'normal', duration: 360, control: 'jogador', scenes: 'completas' };
 
 // ---------- começo ----------
 
@@ -40,7 +44,7 @@ export function startPlayer(seed, player, options = {}) {
   const c = newWorld(seed);
   c.mode = 'player'; Object.assign(c.options, options);
   createMe(c, rngOf(c), player);
-  c.queue = [{ type: 'tryout', f: c.season.fx[c.season.fx.length - 1].i }];
+  c.queue = [...['cafe', 'portao', 'onibus'].map((id) => sceneStop(c, id)), { type: 'tryout', f: c.season.fx[c.season.fx.length - 1].i }];
   return c;
 }
 export function startManager(seed, manager, clubId, options = {}) {
@@ -56,7 +60,8 @@ export function startManager(seed, manager, clubId, options = {}) {
 
 function openWeek(c) {
   const w = WEEKS[c.week], q = [];
-  if (w.nat && callUp(c, c.week).me) q.push({ type: 'callup' });
+  if (w.nat && callUp(c, c.week).me) q.push({ type: 'callup' }, { auto: 'story', em: 'convoca' });
+  if (c.me) openLife(c);
   q.push({ type: 'week' }, { auto: 'train' }, { auto: 'event' });
   if (w.cup && w.cup !== 5) q.push({ auto: 'day', d: 2 });
   q.push({ auto: 'rest' }, { auto: 'day', d: 6 }, { auto: 'close' });
@@ -65,6 +70,7 @@ function openWeek(c) {
 // Roda o que é automático até a próxima parada do usuário.
 function pump(c) {
   for (let guard = 0; guard < 400; guard++) {
+    if (c.over) return;
     const s = c.queue[0];
     if (!s) { c.week++; openWeek(c); continue; }
     if (!s.auto) return;
@@ -82,23 +88,26 @@ const AUTO = {
     // Quem não é acompanhado gasta o treino normal; a evolução dele vem no fechamento.
     const own = c.mode === 'manager' ? c.clubId : null;
     for (const p of Object.values(c.players)) if (p.club && p.club !== own && !(c.me && c.me.id === p.id) && !p.inj && p.energy > 60) p.energy = clamp(p.energy - INTENSITY.normal.energy, 5, 100);
-    if (c.mode === 'player') trainMe(c); else trainSquad(c);
+    if (c.mode === 'player') { restLife(c); trainMe(c); } else trainSquad(c);
   },
-  event(c) { first(c, rollEvent(c)); if (c.me) c.me.newClub = false; else c.boss.fresh = false; },
+  // Uma cena da história toma o lugar do acontecimento sorteado.
+  event(c) { first(c, (c.me && storyStop(c, 'semana')) || rollEvent(c)); if (c.me) c.me.newClub = false; else c.boss.fresh = false; },
   rest(c) { recover(c, 4); },
   day(c, s) {
     const f = myFixture(c, c.week, s.d);
-    if (f && !f.s) first(c, { type: 'match', f: f.i }, { auto: 'others', d: s.d }); else first(c, { auto: 'others', d: s.d });
+    if (f && !f.s) first(c, { type: 'match', f: f.i }, { auto: 'others', d: s.d }, c.me && { auto: 'story', em: 'jogo' }); else first(c, { auto: 'others', d: s.d });
   },
   others(c, s) { playOthers(c, c.week, s.d); },
   close(c) { closeWeek(c); },
+  story(c, s) { first(c, storyStop(c, s.em)); },
   turn(c) { turnYear(c); },
+  end(c) { c.over = retrospect(c); c.queue = []; },
 };
 
 function closeWeek(c) {
   const r = rngOf(c), w = c.week;
   weekMoney(c);
-  if (c.me) payMe(c);
+  if (c.me) { payMe(c); closeLife(c); }
   // Euforia e tristeza passam: a moral volta aos poucos para o normal.
   for (const p of Object.values(c.players)) p.morale = round(p.morale + (62 - p.morale) * 0.16, 1);
   for (const p of Object.values(c.players)) if (heal(p) && p.club === c.clubId) tell(c, 'clube', `${p.name} está recuperado`, 'Voltou a treinar com o grupo.', null, { player: p.id });
@@ -178,12 +187,13 @@ export function now(c) {
     case 'offers': return { ...base, type: 'offers', must: true, reason: s.reason, tryout: c.me.tryout, offers: c.me.offers.map((o) => offerView(c, o)) };
     case 'offer': return { ...base, type: 'offer', must: false, offers: c.me.offers.filter((o) => s.ids.includes(o.id)).map((o) => offerView(c, o)) };
     case 'event': return { ...base, ...eventView(c, s) };
+    case 'scene': return { ...base, ...sceneView(c, s) };
     case 'callup': { const N = c.season.nat, f = c.season.fx.find((x) => x.k === 'NAT' && x.w === c.week); return { ...base, type: 'callup', first: c.me.caps[0] === 0, fixture: fixtureView(c, f), list: N.ids.map((id) => c.players[id]).map((p) => ({ id: p.id, name: p.name, pos: p.pos, ovr: p.ovr, clubName: c.clubs[p.club].name, me: p.id === c.me.id })) }; }
     case 'bids': return { ...base, type: 'bids', bids: c.boss.bids.map((b) => bidView(c, b)) };
     case 'fired': return { ...base, type: 'fired', club: { id: s.club, name: c.clubs[s.club].name }, text: `${c.clubs[s.club].president} chamou você na sala e nem ofereceu cadeira.` };
     case 'jobs': return { ...base, type: 'jobs', must: s.must, jobs: c.boss.jobs.map((id) => jobView(c, id)) };
     case 'season': return { ...base, type: 'season', summary: c.season.summary };
-    case 'retire': return { ...base, type: 'retire', forced: s.forced, age: ageOf(mine(c), c.year) + 1, player: playerView(c, mine(c)), text: s.forced ? 'O joelho pediu a conta. É hora de pendurar as chuteiras.' : 'Mais um ano ou uma última volta no gramado?' };
+    case 'retire': return { ...base, type: 'retire', forced: s.forced, age: ageOf(mine(c), c.year), player: playerView(c, mine(c)), text: s.forced ? 'O joelho pediu a conta. É hora de pendurar as chuteiras.' : 'Mais um ano ou uma última volta no gramado?' };
     default: return { ...base, type: 'week' };
   }
 }
@@ -207,6 +217,15 @@ export function choose(c, index) {
   const out = applyChoice(c, s, index);
   c.queue.shift(); pump(c);
   return { ok: true, ...out };
+}
+
+// Responde a cena e segue. Devolve { falas, changes }: o que se ouve depois da escolha.
+export function playScene(c, index) {
+  const s = current(c, 'scene');
+  if (!s) return refuse(c, 'cena');
+  const out = runScene(c, s, index);
+  if (out.ok) { c.queue.shift(); pump(c); }
+  return out;
 }
 
 // ---------- jogo ----------
@@ -269,7 +288,7 @@ function settle(c, day, rep) {
   if (k === 'TRY') {
     out.tryout = finishTryout(c, rep.players[day.mine].find((q) => q.id === c.me.id), out.me.objectives);
     c.season.fx = c.season.fx.filter((x) => x !== f);
-    c.queue = [{ type: 'offers', reason: 'primeiro' }];
+    c.queue = [sceneStop(c, 'numero'), { type: 'offers', reason: 'primeiro' }];
     out.fixture = fixtureView(c, f);
     return out;
   }
@@ -301,7 +320,7 @@ export function signOffer(c, id) {
   if (p.wage > w0) c.me.count.deals++;
   if (s) {
     c.queue.shift();
-    if (s.reason === 'primeiro') { c.week = 1; c.clubId = p.club; startSeasonMe(c); openWeek(c); }
+    if (s.reason === 'primeiro') { c.week = 1; c.clubId = p.club; startSeasonMe(c); openWeek(c); first(c, sceneStop(c, 'pensao')); }
     pump(c);
   } else if (current(c, 'offer') && !c.me.offers.length) { c.queue.shift(); pump(c); }
   if (first0) setRoles(c, p.club);
@@ -345,7 +364,7 @@ function closeSeason(c) {
     if (played) me.titles.push(...honours);
     me.awards.push(...got.map((id) => ({ year: c.year, id, label: AWARD_LABEL[id], div: club.div })));
     const cash = got.reduce((s, id) => s + p.wage * ({ best: 3, scorer: 2, rookie: 1.5, team: 1, keeper: 1 }[id] || 0), 0);
-    me.cash += Math.round(cash); me.fans = clamp(me.fans + got.length * 3 + (played ? titles.length * 5 : 0), 0, 100);
+    lanca(c, 'Prêmios da temporada', cash); me.fans = clamp(me.fans + got.length * 3 + (played ? titles.length * 5 : 0), 0, 100);
     // Ano muito bom ainda jovem empurra o teto para cima.
     const line = pastLine(c, played ? titles : [], got);
     if (line.apps >= 14 && line.avg >= 7.2 && line.age <= 23) p.pot = Math.min(95, p.pot + 1);
@@ -361,6 +380,7 @@ function closeSeason(c) {
   S.summary = sum;
   c.queue.push({ type: 'season' });
   if (c.mode === 'player') {
+    c.queue.push({ auto: 'story', em: 'ano' });
     const p = mine(c), age = ageOf(p, c.year) + 1, forced = age >= 41 || (age >= 37 && p.ovr < 58);
     if (age >= 34 || forced) c.queue.push({ type: 'retire', forced });
     if (!p.loan && p.until <= c.year) freeAgent(c, r);
@@ -395,7 +415,7 @@ function freeAgent(c, r) {
 export function answerRetire(c, yes) {
   const s = current(c, 'retire');
   if (!s) return refuse(c, 'a decisão de parar');
-  if (yes || s.forced) { c.over = retrospect(c); c.queue = []; return { ok: true, over: true }; }
+  if (yes || s.forced) { c.queue = [sceneStop(c, 'chave'), { auto: 'end' }]; return { ok: true, over: true }; }
   c.queue.shift(); pump(c);
   return { ok: true, over: false };
 }
@@ -413,7 +433,7 @@ export function retrospect(c) {
     me.caps[0] ? `Vestiu a camisa de Pindorama ${me.caps[0]} ${me.caps[0] === 1 ? 'vez' : 'vezes'}.` : 'A seleção ficou devendo uma ligação.',
     best && best.apps ? `O grande ano foi ${best.year}: média ${dec(best.avg, 2)} ${best.goals ? `e ${best.goals} gols` : ''}.`.replace(/ \./, '.') : '',
   ].filter(Boolean).join(' ');
-  return { year: c.year, name: p.name, age: ageOf(p, c.year), pos: p.pos, totals: tot, clubs: homes, titles: me.titles.slice(), awards: me.awards.slice(), assets: me.assets.map((id) => ASSETS[id].label), caps: { apps: me.caps[0], goals: me.caps[1] }, best, peak, cash: me.cash, text, past: past.slice() };
+  return { year: c.year, name: p.name, age: ageOf(p, c.year), pos: p.pos, totals: tot, clubs: homes, titles: me.titles.slice(), awards: me.awards.slice(), assets: me.assets.map((id) => ASSETS[id].label), life: lifeRecap(c), caps: { apps: me.caps[0], goals: me.caps[1] }, best, peak, cash: me.cash, text, past: past.slice() };
 }
 // Depois de parar: o mesmo mundo, agora no banco de reservas.
 export function becomeManager(c, clubId = null) {

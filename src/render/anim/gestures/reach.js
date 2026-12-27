@@ -84,7 +84,10 @@ export function gripBall(v, H) {
     let qx = -0.5 * ux - 0.9 * one, qy = -0.5 * uy - 0.4 * one, qz = -0.5 * uz + sg * (1 - 0.7 * one); const q = Math.hypot(qx, qy, qz); qx /= q; qy /= q; qz /= q;
     const fx = 0.9 * ux, fy = 0.9 * uy + 0.5, fz = 0.9 * uz, d = fx * qx + fy * qy + fz * qz;
     CP[0] = LS[0] + qx * BALL.radius; CP[1] = LS[1] + qy * BALL.radius; CP[2] = LS[2] + qz * BALL.radius;
-    CF[0] = fx - d * qx; CF[1] = fy - d * qy; CF[2] = fz - d * qz; CN[0] = -qx; CN[1] = -qy; CN[2] = -qz; CE[0] = -0.3; CE[1] = -0.7; CE[2] = sg;
+    CF[0] = fx - d * qx; CF[1] = fy - d * qy; CF[2] = fz - d * qz; CN[0] = -qx; CN[1] = -qy; CN[2] = -qz;
+    // Cotovelo para fora; deitado de lado, o de baixo vem para a frente do corpo (não entra no chão).
+    const chao = Math.max(0, -sg * v.spine.matrixWorld.elements[9]);
+    CE[0] = -0.3 + 1.1 * chao; CE[1] = -0.7; CE[2] = sg * (1 - 1.4 * chao);
     aim(v, i, i ? H.w : H.w * H.l, v.spine, CP, CF, CN, CE, 0.3, 0.35, 1);
   }
 }
@@ -136,7 +139,7 @@ function solveArm(v, i, G) {
   let miss = 0;
   for (let it = 0; it < 4; it++) {
     // Do ponto da superfície ao pulso: a meia espessura da mão (mais grossa na luva) e o comprimento da palma.
-    _d.copy(_P).addScaledVector(_N, gl ? -0.026 : -0.015).addScaledVector(_F, -PALM).sub(_S);
+    _d.copy(_P).addScaledVector(_N, gl ? -0.020 : -0.015).addScaledVector(_F, -PALM).sub(_S);
     const D0 = _d.length(), D = clamp(D0, 0.16, UPPER + WR - 0.003);
     _d.multiplyScalar(1 / (D0 || 1));
     _E.copy(G.e).addScaledVector(_d, -G.e.dot(_d));

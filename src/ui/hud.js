@@ -151,6 +151,7 @@ export class Hud {
     else if (e.type === 'post') this.say('Na trave!', '', 1.3);
     else if (e.type === 'stoppage' && e.minutes > 0) this.say(`Mais ${e.minutes | 0}`, 'de acréscimo', 2.2);
     else if (e.type === 'card') this.card(e);
+    else if (e.type === 'whistle') this.say(e.half === 1 ? 'Intervalo' : 'Fim de jogo', '', 1.7);
     else if (e.type === 'sub') this.say('Troca', `Entra ${e.in.name || 'reserva'}, sai ${e.out.name || 'titular'}`, 3, e.team);
     else if (e.type === 'injury') this.say('Lesão', this.nameOf(e.id), 2.4, e.team);
     else if (e.type === 'out' && RESTART[e.kind]) this.say(RESTART[e.kind], team ? team.name : '', e.kind === 'penalty' ? 2.4 : 1.4, e.team);

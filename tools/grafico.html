@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Bancada do gráfico — antes e depois</title>
+  <style>
+    body { margin: 0; background: #1b1f27; color: #fff; font: 13px system-ui, sans-serif; }
+    canvas { display: block; }
+    #topo { padding: 5px 8px; } #topo a { color: #9fd0ff; margin-right: 9px; } #topo a.on { color: #ffd479; }
+    #saida { padding: 6px 8px; margin: 0; white-space: pre-wrap; font: 12px ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento. Abre o jogo de antes (cópia em /estavel/) e o de
+    agora em quadros ocultos, monta a mesma cena nos dois e mostra as fotos: uma linha
+    de antes, uma de agora, e assim por diante. Plano e metas em docs/grafico.md.
+
+      tools/grafico.html?tema=rede&cena=direto
+    tema: rede | grama | roupa | chuteira (tools/grafico/<tema>.js). cena: nome dentro dele.
+    so=novo ou so=antes  só uma das versões (mais leve)    hora=day|dusk|night
+    q=low|medium|high    qualidade gráfica                 w=, h=  tamanho de cada foto (1280×720)
+    lar=, cols=          largura da folha na tela e fotos por linha
+    mede=1               roda também as medidas da cena (tempo de placa e de processador)
+    No console: window.pronto (promessa), window.J.antes / window.J.novo (tools/grafico/jogo.js),
+    window.saida (números), mostra(nome, fotos, colunas) para uma folha avulsa.
+  -->
+  <div id="topo"></div>
+  <canvas id="folha"></canvas>
+  <pre id="saida"></pre>
+  <script type="module">
+    import { abre } from './grafico/jogo.js';
+
+    const Q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+    const tema = Q.get('tema') || 'rede', TEMAS = ['rede', 'grama', 'roupa', 'chuteira'];
+    const W = +(Q.get('w') || 1280), H = +(Q.get('h') || 720), so = Q.get('so');
+    window.J = {}; window.saida = {};
+    // Folha avulsa, pelo console, para olhar de perto: mostra('novo', [câmera ou () => câmera, ...], colunas).
+    // Cada câmera é { cam, look, fov, txt } (J.novo.em(...) monta uma); a função pode andar passos antes.
+    window.mostra = async (nome, fotos, cols = 4, L = innerWidth, A = innerHeight) => {
+      const J = window.J[nome], cv = $('folha'), g = cv.getContext('2d'), lin = Math.ceil(fotos.length / cols), w = Math.floor(L / cols), h = Math.floor(A / lin);
+      cv.width = L; cv.height = A; cv.style.width = L + 'px'; $('topo').style.display = 'none'; $('saida').textContent = ''; scrollTo(0, 0);
+      for (let [k, f] of fotos.entries()) {
+        if (typeof f === 'function') f = await f();
+        const im = J.foto(f), e = Math.max(w / im.width, h / im.height), x = (k % cols) * w, y = Math.floor(k / cols) * h;
+        g.drawImage(im, (im.width - w / e) / 2, (im.height - h / e) / 2, w / e, h / e, x, y, w, h);
+        if (f && f.txt) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x, y, w, 17); g.fillStyle = '#fff'; g.font = '12px system-ui'; g.fillText(f.txt, x + 4, y + 13); }
+      }
+    };
+    window.pronto = (async () => {
+      const { cenas } = await import(`./grafico/${tema}.js?v=${Date.now()}`);
+      const nome = Q.get('cena') || Object.keys(cenas)[0], C = cenas[nome];
+      const link = (t, c, txt, on) => { const p = new URLSearchParams(Q); p.set('tema', t); if (c) p.set('cena', c); else p.delete('cena'); return `<a class="${on ? 'on' : ''}" href="?${p}">${txt}</a>`; };
+      $('topo').innerHTML = TEMAS.map((t) => link(t, '', t, t === tema)).join('') + '| ' + Object.keys(cenas).map((c) => link(tema, c, c, c === nome)).join('') + `<span id="diz"></span>`;
+      if (!C) throw new Error(`cena "${nome}" não existe em ${tema}`);
+      const lados = [['antes', '/estavel/index.html'], ['novo', '/index.html']].filter(([n]) => !so || n === so);
+      const cv = $('folha'), g = cv.getContext('2d'); let cols = 0;
+      for (const [l, [n, url]] of lados.entries()) {
+        $('diz').textContent = `  abrindo ${n}…`;
+        const J = window.J[n] = await abre(n, url, W, H, { hora: Q.get('hora') || C.hora || 'dusk', q: Q.get('q') || 'high' });
+        // foto(o, txt): próxima foto desta versão. o = { cam, look, fov } ou nada (câmera como está).
+        let k = 0; const fotos = C.fotos;
+        if (!cols) { cols = +(Q.get('cols') || (fotos > 4 ? Math.ceil(fotos / 2) : fotos)); cv.width = cols * W; cv.height = Math.ceil(fotos / cols) * lados.length * H; cv.style.width = `${+(Q.get('lar') || innerWidth)}px`; }
+        const foto = (o, txt = '') => {
+          const tela = J.foto(o), x = (k % cols) * W, y = (Math.floor(k / cols) * lados.length + l) * H; k++;
+          g.drawImage(tela, x, y, W, H);
+          const s = Math.max(14, Math.round(W / 46)); g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x, y, W, s * 1.5); g.fillStyle = '#fff'; g.font = `${s}px system-ui`; g.fillText(`${n}: ${txt}`, x + 6, y + s * 1.08);
+        };
+        $('diz').textContent = `  montando ${n}…`;
+        const r = await C.monta(J, foto) || {};
+        if (Q.has('mede') && C.mede) Object.assign(r, await C.mede(J));
+        window.saida[n] = r;
+        $('saida').textContent = Object.entries(window.saida).map(([a, v]) => `${a}: ${JSON.stringify(v)}`).join('\n');
+      }
+      $('diz').textContent = '  pronto'; document.title = `pronto — ${tema}/${nome}`;
+      return window.saida;
+    })().catch((e) => { $('saida').textContent = String(e && e.stack || e); document.title = 'erro — bancada'; throw e; });
+  </script>
+</body>
+</html>

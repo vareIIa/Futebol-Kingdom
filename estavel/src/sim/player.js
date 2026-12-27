@@ -1,3 +1,6 @@
+import { SIM_DT } from '../config.js';
+import { angleDiff, clamp } from './util.js';
+
 // Posições-base em coordenadas do próprio time: x de -1 (gol próprio) a 1, z de -1 a 1.
 export const FORMATION_442 = [
   { role: 'GK', x: -0.96, z: 0 },
@@ -20,6 +23,9 @@ export class Player {
     this.pid = `t${team}-${slot + 1}`; this.name = null; this.number = null; this.pos = null; this.look = null;
     this.x = 0; this.z = 0; this.vx = 0; this.vz = 0; this.facing = 0;
     this.px = 0; this.pz = 0; this.pFacing = 0;
+    // Embalo (motion.js): aceleração (m/s²) e giro do corpo (rad/s) agora, e o giro no
+    // começo do passo. Saem do movimento de verdade, venha de onde vier (savePrev).
+    this.ax = 0; this.az = 0; this.w = 0; this.pw = 0; this.pvx = 0; this.pvz = 0;
     this.stamina = 1; // fôlego: 0 (exausto) a 1
     this.fit = 1;     // teto do fôlego, que cai com o desgaste da partida
     this.hurt = false; // sentiu: segue em campo, mais lento, até sair
@@ -33,8 +39,10 @@ export class Player {
   }
 
   resetState() {
-    this.vx = 0; this.vz = 0;
-    // ação em curso: 'none' | 'tackle' | 'slide' | 'recover' | 'stun' | 'skill'
+    // ax, az: aceleração do último passo (m/s², no mundo, até 20); w: giro do corpo
+    // (rad/s). Medidos em savePrev, venham de onde vierem; a animação lê o peso daqui.
+    this.vx = 0; this.vz = 0; this.pvx = 0; this.pvz = 0; this.ax = 0; this.az = 0; this.w = 0; this.pw = 0;
+    // ação em curso: 'none' | 'tackle' | 'slide' | 'recover' | 'stun' | 'skill' | 'queda' (queda.js) | 'acro' (acrobatics.js) | 'header' (heading.js)
     this.action = 'none'; this.actionT = 0; this.adx = 0; this.adz = 0; this.hit = false;
     // Drible em curso (carry.js, dados em skills.js). Lidos pela animação:
     // skill = id do drible em skills.js · skillT = s desde o começo · skillDur =
@@ -62,15 +70,22 @@ export class Player {
     // (armT: há quanto tempo o humano arma o chute, com o botão apertado; armAt: em que passo)
     this.armT = 0; this.armAt = -1;
     this.kick = null; this.kickKind = 'pass'; this.kickDur = 1; this.kickWind = 0; this.kickFoot = 1; this.kickAng = 0;
-    this.diveSpeed = 0; this.diveH = 1; this.downT = 0; // mergulho do goleiro
+    // Mergulho do goleiro; caído por downT s, de um total de downT0 (downDive: caiu do mergulho,
+    // não do abafa); última defesa e quando foi (m.time).
+    this.diveSpeed = 0; this.diveH = 1; this.downT = 0; this.downT0 = 0; this.downDive = false; this.gkSave = ''; this.gkSaveAt = -9;
+    this.noChao = false; // se levantando de um carrinho
     this.tvx = 0; this.tvz = 0; // velocidade que o jogador quer atingir
     this.touchT = 0; this.touchCd = 0; this.touchSide = 0;
+    // Domínio combinado (carry.js, preparaPe): em quantos passos a bola chega (-1: não vem),
+    // onde vai estar (frente, lado, altura), o rumo do pé, com que pé e com que parte dele.
+    this.gkMode = ''; this.gkClaim = ''; this.kickWeak = false; // (o desenho lê: declarados aqui, a repetição os grava)
+    this.rcvN = -1; this.rcvF = 0; this.rcvS = 0; this.rcvY = 0; this.rcvB = 0; this.rcvFoot = 0; this.rcvK = 'dentro'; this.rcvTick = -9;
     this.kickT = 0; this.tackleCd = 0;
     this.diveT = 0; this.diveDir = 0; this.threatT = 0; this.holdT = 0;
     this.aiT = 0; this.aiDx = 0; this.aiDz = 0; this.aiSprint = false; this.aiMove = false; this.aiShield = 0; this.aiShieldFrom = null;
-    // Jogo aéreo: action 'header' é o salto/cabeceio; headKind diz o que saiu dele
-    // ('goal' | 'clear' | 'pass' | 'flick'); kickStyle 'volley' marca o chute de primeira no ar.
-    this.headCd = 0; this.headKind = ''; this.kickStyle = '';
+    // Jogo aéreo: action 'header' é o cabeceio, com ou sem salto (heading.js, com os campos dele);
+    // kickStyle 'volley' marca o chute de primeira no ar.
+    this.headCd = 0; this.headKind = ''; this.headOpp = -1; this.kickStyle = '';
     // Movimentação sem bola: runT > 0 é um desmarque em curso (para runX, runZ);
     // call = está pedindo a bola; mark = adversário que ele marca.
     this.runT = 0; this.runX = 0; this.runZ = 0; this.runCd = 0; this.call = false; this.mark = null;
@@ -83,6 +98,7 @@ export class Player {
     // burstT: arrancada do desmarque recém-escolhido (tactics.js, s).
     this.runCue = false; this.runDur = 0; this.callShort = false; this.callT = 0; this.callX = 0; this.callZ = 0;
     this.cueHuman = false; this.burstT = 0;
+    this.tabJ = ''; this.tabCom = -1; this.tabX = 0; this.tabEm = 0; this.olhaAte = 0; // tabela (tabela.js)
     // Defesa. jockey: cercando (de frente para quem tem a bola, passos laterais);
     // shield: protegendo a bola com o corpo; tackleKind: forma do bote em curso
     // ('poke' esticar o pé | 'block' entrar com o corpo | '' nenhum); tackleWon:
@@ -98,6 +114,8 @@ export class Player {
     this.gkHand = '';     // goleiro repondo com a mão: 'roll' (rolando) | 'over' (por cima do ombro)
     // Sem a bola (offball.js): lado (±1) para onde o corpo está aberto em relação ao rumo; recuando de costas.
     this.openS = 0; this.back = false;
+    // Para onde o corpo está virando (rad; miraV 1: em relação ao rumo da corrida) e com que ganho (0: só segue a corrida). A passada prevê o giro com isto.
+    this.mira = this.miraV = this.miraK = 0;
     // Para a animação: goleiro recuando de costas, duração total da ação em curso
     // (action/actionT) e força do chute ou passe já no armar (0 a 1).
     this.backpedal = false; this.actionDur = 0; this.kickPower = 0;
@@ -115,7 +133,11 @@ export class Player {
     //   cruzamento alto, tenso no primeiro pau, rasteiro | 'throw').
     // kickHold: 0 a 1 enquanto o humano segura o botão do passe (perna armada,
     //   esperando soltar); 0 no resto do tempo.
-    this.setPiece = ''; this.kickVariant = ''; this.kickHold = 0;
+    // kickFam: que passe é (passes.js: 'chapa', 'trivela'...; '' = não é passe); kickPrim:
+    // passe de primeira armado, com a bola ainda a caminho (kicks.js, armaPrimeira); primSeq: em
+    // que bola a IA já decidiu isso; kickErra: furou (kicks.js, desarma), a perna passa por onde
+    // a bola estaria.
+    this.setPiece = ''; this.kickVariant = ''; this.kickFam = ''; this.kickPrim = false; this.kickErra = false; this.primSeq = -1; this.kickHold = 0;
     // kickLock: depois de um chute parado (ou de bola parada), tempo que ele
     //   ainda fica no lugar terminando o gesto (s).
     // gkJumpT: goleiro saltando na bola alta (s que faltam; o salto dura PLAYER.gkJumpTime).
@@ -124,17 +146,33 @@ export class Player {
     //   'down' do time que sofreu); celebKind: a comemoração de quem marcou
     //   (id em CELEBRATIONS, celebration.js); celebT: s desde o gol; celebS: s desde
     //   que parou; celebRole/celebQ: jeito do companheiro e quem ele procura.
-    // volleyQ: voleio armado esperando a bola chegar ({ t, clear, seq }, aerial.js);
-    // volleySeq: a bola (kickSeq) sobre a qual ele já decidiu se vai de voleio.
+    // volleyQ: voleio armado esperando a bola chegar ({ t, clear, seq, x, z, F }: quanto falta, e
+    //   onde e virado para onde ele tem de estar; acrobatics.js);
+    // volleySeq, volleyVai: a bola (kickSeq) sobre a qual ele já decidiu, e o quê (volleyChoice).
+    // volleyLado, volleyX, volleyZ, volleyF: para o desenho — a perna passa por fora (bola alta), e
+    //   onde e virado para onde o corpo vai estar no contato.
     // volleyArmed: para o desenho — voleio armado, a bola ainda vem pelo ar
     //   (kickWind é o tempo até o contato, como num chute).
     this.volleyArmed = false;
-    this.kickLock = 0; this.gkJumpT = 0; this.gkCatchFly = 0; this.volleyQ = null; this.volleySeq = -1;
+    this.baque = 0; this.baqueS = 0; this.baqueF = 0; // trombada deste passo (bodies.js), para o desenho e o som
+    this.kickLock = 0; this.gkJumpT = 0; this.gkCatchFly = 0; this.volleyQ = null; this.volleySeq = -1; this.volleyVai = null; this.volleyLado = false; this.volleyX = 0; this.volleyZ = 0; this.volleyF = 0;
     this.gkCatchX = 0; this.gkCatchY = 1; this.gkCatchZ = 0; this.gkCatchV = 6; // ponto do encaixe (relativo ao corpo) e velocidade da bola até ele
+    // Depois da bola (after.js) e a queda de quem bateu desequilibrado (queda.js).
+    this.depT = -1; this.depD = 0; this.depK = ''; this.depJ = ''; this.depM = 0; this.depP = 0; this.depA = 0; this.depF = 1; this.depV = 0; this.depV0 = 0; this.depH = 0; this.depB = 0; this.depR = 0;
+    this.quedaK = ''; this.quedaL = 1; this.quedaT = 0; this.quedaS = 0; this.quedaF = 0;
+    // Finalização no ar (acrobatics.js) e cabeceio (heading.js). acro: o plano dela (de onde e em que passo bate); acroSeq: em que bola a IA já decidiu.
+    this.acro = null; this.acroSeq = -1; this.acroVai = false; this.acroK = ''; this.acroL = 1; this.acroT = 0; this.acroO = 0; this.acroC = 0; this.acroG = 0; this.acroOk = 0;
+    this.acroX = 0; this.acroY = 0; this.acroZ = 0; this.acroA = 0; this.acroH = 0; this.acroV = 0; this.acroF = 0; this.acroF0 = 0; this.acroW0 = 0;
+    this.acroE = 0; this.acroPX = 0; this.acroPZ = 0; this.acroV0X = 0; this.acroV0Z = 0; this.acroV1X = 0; this.acroV1Z = 0;
     this.celeb = ''; this.celebKind = ''; this.celebT = 0; this.celebPhase = ''; this.celebX = 0; this.celebZ = 0; this.celebS = 0; this.celebRole = ''; this.celebQ = -1;
   }
 
-  savePrev() { this.px = this.x; this.pz = this.z; this.pFacing = this.facing; this.pStride = this.stride; }
+  savePrev() {
+    const ax = (this.vx - this.pvx) / SIM_DT, az = (this.vz - this.pvz) / SIM_DT, k = Math.min(1, 20 / Math.max(1e-6, Math.hypot(ax, az)));
+    this.ax = ax * k; this.az = az * k; this.pvx = this.vx; this.pvz = this.vz;
+    this.w = this.pw = clamp(angleDiff(this.pFacing, this.facing) / SIM_DT, -10, 10);
+    this.px = this.x; this.pz = this.z; this.pFacing = this.facing; this.pStride = this.stride;
+  }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get busy() { return this.action !== 'none'; }

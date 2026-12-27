@@ -20,11 +20,12 @@ export function setOptions(c, o) {
   if (o.difficulty && DIFFICULTY[o.difficulty]) c.options.difficulty = o.difficulty;
   if (o.duration) c.options.duration = Math.max(120, Math.min(1200, Math.round(o.duration)));
   if (o.control === 'jogador' || o.control === 'time') c.options.control = o.control;
+  if (o.scenes === 'completas' || o.scenes === 'resumo') c.options.scenes = o.scenes;
   return { ...c.options };
 }
 
 // ---------- andamento ----------
-export { now, advance, choose, matchSpec, applyMatch, simulateMatch, openLive, playLive, liveView, subLive, tacticsLive, closeLive, answerRetire, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
+export { now, advance, choose, playScene, matchSpec, applyMatch, simulateMatch, openLive, playLive, liveView, subLive, tacticsLive, closeLive, answerRetire, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
 export { skipTo, autoStep } from './auto.js';
 
 // ---------- jogador ----------
@@ -35,6 +36,11 @@ export { negotiate, askWeight } from './deals.js';
 export const myOffers = (c) => c.me.offers.map((o) => deals.offerView(c, o));
 export const askRenewal = (c) => deals.askRenewal(c, rngOf(c));
 export const askOut = (c, kind) => deals.askOut(c, kind);
+
+// ---------- vida fora de campo ----------
+export {
+  lifeView, cityView, placeView, doAct, visit, shopView, buy, use, sell, paintCost, closetView, wear, outfit, barberBill, barber, phoneView, chatView, markRead, reply, bankView, feedView, post, storyView,
+} from './vida.js';
 
 // ---------- técnico ----------
 export { lineupView, setLineup, setTactics, squadTraining, setSquadTraining, academyView, promote, dropYouth, bossView } from './manager-mode.js';

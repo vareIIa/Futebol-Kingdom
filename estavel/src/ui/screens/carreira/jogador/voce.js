@@ -1,9 +1,11 @@
 // Aba Você: o dossiê do personagem. À esquerda o índice; o foco nele já vira a página.
 import { esc, nav, carteirinha, radar, trend, item, fact, crest } from '../../../kit.js';
 import { themeOf, hex } from '../../../theme.js';
+import { miniatura } from '../../../arte/objetos.js';
 import { me, teamOf, money, comma, plural, upper, narrow, longName } from '../pecas.js';
+import { PORTA } from '../vida/comum.js';
 
-const PAGES = [['ficha', 'Ficha'], ['evolucao', 'Evolução'], ['metas', 'Objetivos'], ['marcas', 'Características'], ['equipe', 'Equipe pessoal'], ['bens', 'Patrimônio']];
+const PAGES = [['ficha', 'Ficha'], ['evolucao', 'Evolução'], ['metas', 'Objetivos'], ['marcas', 'Características'], ['equipe', 'Equipe pessoal'], ['vida', 'Vida']];
 const stars = (n, of = 5) => `<span class="estrelas" aria-label="${n} de ${of}">${'★'.repeat(n)}<i>${'★'.repeat(of - n)}</i></span>`;
 const meters = (h) => `${comma(h, 2)} m`;
 
@@ -44,8 +46,16 @@ export const selfTab = ({ flow, run, K }) => {
     equipe() {
       return `<div class="dossie-lista" data-group="equipe"><p class="aparte">Pagos do seu bolso, todo mês. Cancele quando quiser.</p>${K.hiresView(run.c).map((h) => item({ id: `equipe:${h.id}`, act: 'hire', data: { hire: h.id }, title: h.label, sub: h.desc, end: `${h.on ? '<em class="selo-on">Contratado</em>' : ''}<span class="num">${money(h.cost)}</span>`, ok: h.on ? 'Dispensar' : 'Contratar', off: h.on || h.afford ? null : `Custa ${money(h.cost)} por mês e você tem ${money(run.c.me.cash)}.` })).join('')}</div>`;
     },
-    bens() {
-      return `<div class="dossie-lista" data-group="bens" data-scroll="bens">${K.assetsView(run.c).map((a) => item({ id: `bem:${a.id}`, act: 'buy', data: { asset: a.id }, title: a.label, sub: `${a.effect}. ${a.desc}`, end: a.owned ? '<em class="selo-on">Seu</em>' : `<span class="num">${money(a.cost)}</span>`, ok: 'Comprar', off: a.owned ? 'Já é seu.' : a.afford ? null : `Faltam ${money(a.cost - run.c.me.cash)}.` })).join('')}</div>`;
+    // O que é dele fora do campo; cada linha abre a tela daquilo.
+    vida() {
+      const L = K.lifeView(run.c), b = K.bankView(run.c), R = K.closetView(run.c), A = K.assetsView(run.c), meus = A.filter((a) => a.owned), sobra = b.income - b.out, veste = R.partes.filter((x) => x.now), top = R.partes[0].items.find((x) => x.id === R.partes[0].now.id), [, a1, a2] = top.cores[R.partes[0].now.color];
+      const linha = (porta, media, title, sub, end) => item({ id: `vida:${porta}`, act: 'porta', data: { porta }, media, title, sub, end, ok: 'Abrir' });
+      return `<div class="dossie-vida"><div class="linha-fatos">${fact('na conta', money(b.cash))}${fact('sobra por mês', money(sobra))}${fact('seguidores', L.fol)}${fact('estilo', esc(L.estilo.label))}</div><div class="dossie-lista" data-group="vida" data-scroll="vida">
+        ${linha('loja:casa', miniatura('casa', L.home.id), L.home.nome, L.home.desc, L.home.mes ? `<span class="num">${money(L.home.mes)}</span><small>por mês</small>` : '')}
+        ${linha('garagem', L.car ? miniatura('carro', L.car.id, { cor: L.car.color }) : miniatura('onibus'), L.car ? L.car.nome : 'A pé e de ônibus', L.car ? L.car.desc : 'Sem carro, ir ao Bairro Novo cansa e custa passagem.', L.cars.length ? `<span>${plural(L.cars.length, 'carro', 'carros')}</span>` : '')}
+        ${linha('guarda-roupa', miniatura('roupa', top.id, { tipo: top.tipo, cor: a1, cor2: a2, arte: top.arte }), 'Guarda-roupa', veste.map((x) => x.now.nome).join(', '), `<span>${plural(R.partes.reduce((s, x) => s + x.items.length, 0), 'peça', 'peças')}</span>`)}
+        ${linha('loja:celular', `<i class="mini-fone" style="--casco:${hex(L.phone.cor)}"></i>`, L.phone.nome, L.phone.desc, L.phone.mes ? `<span class="num">${money(L.phone.mes)}</span><small>por mês</small>` : '')}
+        ${linha('loja:projeto', miniatura('planta'), 'Projetos', meus.length ? meus.map((x) => x.label).join(', ') : 'Dinheiro parado não joga. O empresário tem ideias.', `<span>${meus.length} de ${A.length}</span>`)}</div></div>`;
     },
   };
 
@@ -60,10 +70,7 @@ export const selfTab = ({ flow, run, K }) => {
     act: {
       claim: (el) => say(K.claimMark(run.c, el.dataset.mark)),
       hire: (el) => { const h = K.hiresView(run.c).find((x) => x.id === el.dataset.hire); say(K.setHire(run.c, h.id, !h.on)); },
-      buy: async (el) => {
-        const a = K.assetsView(run.c).find((x) => x.id === el.dataset.asset);
-        if (await flow.confirm({ title: `${a.label}?`, text: `Custa ${money(a.cost)} e você tem ${money(run.c.me.cash)}. ${a.effect}.`, ok: 'Comprar' })) say(K.buyAsset(run.c, a.id));
-      },
+      porta: (el) => { const [tela, o] = PORTA[el.dataset.porta]; flow.go(tela, { ...o }); },
     },
     scene: () => (narrow() ? null : { print: { kind: 'letras', lines: [upper(run.c.players[run.c.me.id].name)], box: [0.042, 0.115, 0.27, 0.24] }, models: [me(run, { pose: 'maos_cintura' })], view: 'corpo', side: -0.36, up: -0.05, zoom: 0.95, cut: false }),
   };

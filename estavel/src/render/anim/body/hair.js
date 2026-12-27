@@ -153,13 +153,14 @@ const FAR = { social: 0.012, risca: 0.012, curto: 0.013, topete: 0.012, franja: 
 // Folga lateral da faixa de cabeça por cima deste cabelo.
 export const bandLift = (style) => (HEIGHT[style] ? HEIGHT[style](0, 0.05, 0.075) : (FAR[style] || 0) * 0.55);
 const lump = (x, y, z) => 0.5 * Math.sin(x * 190 + 1.3 * Math.sin(z * 160)) * Math.sin(y * 210 + z * 90) + 0.35 * Math.sin(z * 330 + x * 120) * Math.sin(y * 370 - x * 260) + 0.25 * Math.sin(x * 610 + y * 540) * Math.sin(z * 580 + 1.0);
-function shell(M, style, height, G, kind, rough) {
+function* shell(M, style, height, G, kind, rough) {
   const W = G.W, map = new Int32Array(G.R * W).fill(-1), P = G.P, H = new Float32Array(G.R * W), n = [0, 0, 0], V = [];
   let last = 0; const ramp = RAMP[style] || 0.005;
   for (let j = 0; j < G.R; j++) for (let k = 0; k < W; k++) {
     const i = (j * W + k) * 3, x = P[i], y = P[i + 1], z = P[i + 2], m = y < -0.085 ? 0 : smooth(kind === 4 ? 0.03 : 0.15, kind === 4 ? 0.95 : 0.5, hairDensity(style, x, y, z)); // a altura acompanha a máquina
     H[j * W + k] = m; if (m > 0.02) last = j;
   }
+  yield;
   for (let j = 0; j <= Math.min(G.R - 1, last + 1); j++) for (let k = 0; k < W; k++) {
     const i = (j * W + k) * 3, x = P[i], y = P[i + 1], z = P[i + 2], m = H[j * W + k], e = m * smooth(-0.002, ramp, y > 0.112 ? 1 : hairEdge(style, x, y, z));
     skullDist(x, y, z, n);
@@ -169,6 +170,7 @@ function shell(M, style, height, G, kind, rough) {
     M.v(V[V.length - 3], V[V.length - 2], V[V.length - 1], n[0], n[1], n[2], kind === 4 ? V[V.length - 3] : (k / G.N) * 330, kind === 4 ? V[V.length - 2] : 0.55, kind === 4 ? V[V.length - 1] : 0.3, kind);
     if (kind === 4) M.HU.push(k / G.N, G.T[j]);
   }
+  yield;
   const base = M.P.length / 3 - V.length / 3, F = [];
   for (let j = 0; j <= Math.min(G.R - 2, last); j++) for (let k = 0; k < G.N; k++) {
     const a = j * W + k, b = a + 1, c = a + W, d = c + 1;
@@ -211,9 +213,10 @@ const COMB = {
   cachos: { n: 300, long: true, f(p, n, r) { const t = isTop(p), o = away(p, [-0.03, 0.10, 0]), a = r() * 6.28, m = 0.9 * smooth(0.45, 0.95, n[1]); return { dir: [o[0] + 0.15 + 0.7 * (r() - 0.5) + m * Math.cos(a), o[1] * 0.3, o[2] + 0.7 * (r() - 0.5) + m * Math.sin(a)], lift: (0.8 + 0.5 * r()) * (1 - 0.45 * m), len: lerp(0.062, 0.085, t) * (0.8 + 0.4 * r()), grav: 0.27, lay: (s) => (0.008 + 0.016 * r.k * (0.4 + 0.6 * t)) * smooth(0, 0.25, s), w: 0.0066, th: 0.0044, cap: 0.036, curl: 0.0062, turns: 2.0 + r(), segs: 16 }; } },
 };
 
-function tie(M, style, knot, r, q, o) {
+function* tie(M, style, knot, r, q, o) {
   // Puxado para trás até o nó.
-  for (const R of roots(style, o.n * q, r)) {
+  for (const [i, R] of roots(style, o.n * q, r).entries()) {
+    if (i % 24 === 23) yield;
     r.k = r();
     const D = Math.hypot(R.p[0] - knot[0], R.p[1] - knot[1], R.p[2] - knot[2]);
     const path = grow(R, { dir: toward(R.p, knot), len: D * 1.10, n: Math.max(5, Math.round(o.segs * (q < 0.9 ? 0.5 : 1))), lift: 0.05, grav: 0, flow: (p, t) => { const f = toward(p, knot); return [f[0] * 1.4, f[1] * 1.4, f[2] * 1.4]; }, lay: (t) => (0.0024 + 0.0034 * r.k) * smooth(0, 0.3, t) + 0.004 * smooth(0.6, 1, t) });
@@ -237,10 +240,11 @@ function ringTie(M, c, ax, R, th) { // elástico em volta do nó
 }
 
 // Cordas penduradas de uma grade no couro.
-function gridRopes(M, style, r, q, o) {
+function* gridRopes(M, style, r, q, o) {
   const st = GRID * (q < 0.4 ? 1.9 : (o.step || 1) * (q < 0.9 ? 1.18 : 1)), n = [0, 0, 0];
   const ni = Math.ceil(0.082 / (st * 0.9)), nj = Math.ceil((2.3 * 0.088) / st);
   for (let i = -ni; i < ni; i++) for (let j = -nj; j <= nj; j++) {
+    if (j === -nj && i & 1) yield;
     const s = (i + 0.5) * st * 0.9, f = ((j + 0.25 * (i & 1 ? 1 : -1)) * st) / 0.088;
     if (Math.abs(s) > 0.082) continue;
     const z = Math.sin(clamp(s / 0.082, -1.4, 1.4)), c = Math.sqrt(Math.max(0, 1 - z * z)), p = scalp([c * Math.sin(f), c * Math.cos(f), z], n);
@@ -252,15 +256,16 @@ function gridRopes(M, style, r, q, o) {
 }
 
 // Monta o cabelo. q: 1 vitrine, 0,5 perto na partida, 0 longe.
-export function hairMesh(style, seed, q) {
+export function hairMesh(style, seed, q) { const S = hairSteps(style, seed, q); for (;;) { const r = S.next(); if (r.done) return r.value; } }
+export function* hairSteps(style, seed, q) { // o mesmo, aos pedaços
   const M = new Mesh(); if (style === 'careca' || style === 'raspado') return M;
   const r = rng(seed ^ 0x9e37), far = q < 0.4, hero = q > 0.9;
   if (HEIGHT[style]) {
     const G = far ? baseGrid(16, 20) : hero ? baseGrid(144, 144) : baseGrid(52, 56);
-    shell(M, style, HEIGHT[style], G, 4, far ? 0 : { black: 0.0042, crespo: 0.0030, quadrado: 0.0022, degrade: 0.0013 }[style] || 0.0005);
+    yield* shell(M, style, HEIGHT[style], G, 4, far ? 0 : { black: 0.0042, crespo: 0.0030, quadrado: 0.0022, degrade: 0.0013 }[style] || 0.0005);
     return M;
   }
-  if (far) shell(M, style, (x, y) => FAR[style] * lerp(0.45, 1, up(y)), baseGrid(16, 20), 2, 0);
+  if (far) yield* shell(M, style, (x, y) => FAR[style] * lerp(0.45, 1, up(y)), baseGrid(16, 20), 2, 0);
   if (style === 'nago') {
     if (far) return M;
     const n = [0, 0, 0];
@@ -278,12 +283,12 @@ export function hairMesh(style, seed, q) {
     }
     return M;
   }
-  if (style === 'box') { gridRopes(M, style, r, q, { step: 0.72, bump: braid, twist: 0.7, f: (p, n, r) => ({ dir: [-0.45, 0, Math.sign(p[2] + (r() - 0.5) * 0.02) * 0.6], lift: 0.35, hug: 0.18, long: true, len: 0.17 + 0.035 * r(), grav: 0.45, flow: (s) => [-0.20 * smooth(0.0, 0.05, s[0]) * smooth(0.11, 0.05, s[1]), 0, 0], lay: () => 0.006 + 0.010 * r.k, R: 0.0044 }) }); return M; }
-  if (style === 'dreads') { gridRopes(M, style, r, q, { step: 0.86, bump: () => (l, g) => 0.90 + 0.10 * Math.sin(l * 520 + g * 2 + 1) + 0.06 * Math.sin(l * 1300 - g * 3), twist: 1.2, f: (p, n, r) => ({ dir: [-0.35, 0, Math.sign(p[2] + (r() - 0.5) * 0.03) * 0.6], lift: 0.50, hug: 0.14, long: true, len: 0.125 + 0.04 * r(), grav: 0.42, flow: (s) => [-0.17 * smooth(0.02, 0.06, s[0]) * smooth(0.11, 0.05, s[1]), 0, 0], lay: () => 0.008 + 0.012 * r.k, R: 0.0066 }) }); return M; }
-  if (style === 'twist') { gridRopes(M, style, r, q, { step: 0.50, bump: coil, twist: 1.0, f: (p, n, r) => ({ dir: [0.3 * (r() - 0.5) + 0.12, 0.1, 0.4 * (r() - 0.5)], lift: 1.1, len: lerp(0.012, 0.030, isTop(p)) * (0.85 + 0.3 * r()), grav: 0.16, lay: () => 0.004, R: 0.0056 }) }); return M; }
-  if (style === 'dreads_presos') { const K = [-0.100, 0.078, 0]; tie(M, style, K, r, q, { n: 120, segs: 13, rope: true }); ringTie(M, [K[0] - 0.012, K[1] + 0.006, 0], [-1, 0.5, 0], 0.0175, 0.0045); tail(M, [K[0] - 0.014, K[1] + 0.008, 0], r, q, far ? 7 : 17, 0.125, 0.0066, { spread: 0.012, up: 0.75, rope: true }); return M; }
+  if (style === 'box') { yield* gridRopes(M, style, r, q, { step: 0.72, bump: braid, twist: 0.7, f: (p, n, r) => ({ dir: [-0.45, 0, Math.sign(p[2] + (r() - 0.5) * 0.02) * 0.6], lift: 0.35, hug: 0.18, long: true, len: 0.17 + 0.035 * r(), grav: 0.45, flow: (s) => [-0.20 * smooth(0.0, 0.05, s[0]) * smooth(0.11, 0.05, s[1]), 0, 0], lay: () => 0.006 + 0.010 * r.k, R: 0.0044 }) }); return M; }
+  if (style === 'dreads') { yield* gridRopes(M, style, r, q, { step: 0.86, bump: () => (l, g) => 0.90 + 0.10 * Math.sin(l * 520 + g * 2 + 1) + 0.06 * Math.sin(l * 1300 - g * 3), twist: 1.2, f: (p, n, r) => ({ dir: [-0.35, 0, Math.sign(p[2] + (r() - 0.5) * 0.03) * 0.6], lift: 0.50, hug: 0.14, long: true, len: 0.125 + 0.04 * r(), grav: 0.42, flow: (s) => [-0.17 * smooth(0.02, 0.06, s[0]) * smooth(0.11, 0.05, s[1]), 0, 0], lay: () => 0.008 + 0.012 * r.k, R: 0.0066 }) }); return M; }
+  if (style === 'twist') { yield* gridRopes(M, style, r, q, { step: 0.50, bump: coil, twist: 1.0, f: (p, n, r) => ({ dir: [0.3 * (r() - 0.5) + 0.12, 0.1, 0.4 * (r() - 0.5)], lift: 1.1, len: lerp(0.012, 0.030, isTop(p)) * (0.85 + 0.3 * r()), grav: 0.16, lay: () => 0.004, R: 0.0056 }) }); return M; }
+  if (style === 'dreads_presos') { const K = [-0.100, 0.078, 0]; yield* tie(M, style, K, r, q, { n: 120, segs: 13, rope: true }); ringTie(M, [K[0] - 0.012, K[1] + 0.006, 0], [-1, 0.5, 0], 0.0175, 0.0045); tail(M, [K[0] - 0.014, K[1] + 0.008, 0], r, q, far ? 7 : 17, 0.125, 0.0066, { spread: 0.012, up: 0.75, rope: true }); return M; }
   if (style === 'coque') {
-    const K = [-0.092, 0.080, 0], c = [-0.112, 0.094, 0]; tie(M, style, K, r, q, { n: 230, segs: 11 }); ringTie(M, [-0.098, 0.084, 0], [-1, 0.7, 0], 0.0165, 0.004);
+    const K = [-0.092, 0.080, 0], c = [-0.112, 0.094, 0]; yield* tie(M, style, K, r, q, { n: 230, segs: 11 }); ringTie(M, [-0.098, 0.084, 0], [-1, 0.7, 0], 0.0165, 0.004);
     // Coque: mechas enroladas numa bola, com miolo.
     rope(M, [-1, -0.92, -0.7, -0.35, 0, 0.35, 0.7, 0.92, 1].map((t) => ({ p: [c[0] - 0.021 * t * 0.75, c[1] + 0.021 * t * 0.66, 0], n: [0, 0, 1] })), 0.021, 0.4, far ? 5 : 12, (l, g, t) => Math.sqrt(Math.max(0.0004, 1 - (2 * t - 1) * (2 * t - 1))));
     for (let i = 0, n = far ? 6 : hero ? 26 : 14; i < n; i++) {
@@ -293,10 +298,11 @@ export function hairMesh(style, seed, q) {
     }
     return M;
   }
-  if (style === 'rabo') { const K = [-0.106, 0.052, 0]; tie(M, style, K, r, q, { n: 230, segs: 11 }); ringTie(M, [-0.114, 0.054, 0], [-1, 0.25, 0], 0.0150, 0.004); tail(M, [-0.114, 0.055, 0], r, q, far ? 5 : 30, 0.165, far ? 0.016 : 0.0088, { spread: 0.011, up: 0.35, curl: 0.0025 }); return M; }
+  if (style === 'rabo') { const K = [-0.106, 0.052, 0]; yield* tie(M, style, K, r, q, { n: 230, segs: 11 }); ringTie(M, [-0.114, 0.054, 0], [-1, 0.25, 0], 0.0150, 0.004); tail(M, [-0.114, 0.055, 0], r, q, far ? 5 : 30, 0.165, far ? 0.016 : 0.0088, { spread: 0.011, up: 0.35, curl: 0.0025 }); return M; }
   const K = COMB[style]; if (!K || (far && !K.long)) return M;
   const count = far ? 30 : K.n * (hero ? 1 : 0.42), wide = far ? 2.7 : hero ? 1 : 1.55;
-  for (const R of roots(style, count, r, K.ok)) {
+  for (const [i, R] of roots(style, count, r, K.ok).entries()) {
+    if (i % 24 === 23) yield;
     r.k = r();
     const s = K.f(R.p, R.n, r), segs = far ? 4 : Math.max(4, Math.round((s.segs || 7) * (hero ? 1 : 0.6)));
     const path = grow(R, { ...s, n: segs, ph: r() * 6.28, curl: far ? 0 : s.curl });
@@ -308,7 +314,7 @@ export function hairMesh(style, seed, q) {
 // Barba com volume: fios curtos por cima da pele já erguida (shape.js) e, na longa,
 // até o peito do queixo.
 export const RISE = 0.72; // quanto do comprimento a pele sobe
-export function beardMesh(style, seed, q) {
+export function* beardSteps(style, seed, q) { // aos pedaços
   const M = new Mesh(), long = BEARD[style] ? BEARD[style][1] : 0; if (q < 0.4 || long < (q > 0.9 ? 0.002 : 0.005)) return M;
   const r = rng(seed ^ 0x51ab), hero = q > 0.9, G = baseGrid(96, 96), list = [], keep = hero ? 0.62 : 0.10, thick = smooth(0.002, 0.007, long);
   for (let j = 30; j < G.R; j++) for (let k = 8; k < G.N - 8; k++) {
@@ -321,7 +327,7 @@ export function beardMesh(style, seed, q) {
     const h = long * RISE * m0 - 0.0006, w = 0.0012 * (r() - 0.5);
     list.push({ p: [p[0] + m[0] * h, p[1] + m[1] * h + w, p[2] + m[2] * h + w], n: m, m0 });
   }
-  list.sort((a, b) => a.p[1] - b.p[1]);
+  yield; list.sort((a, b) => a.p[1] - b.p[1]);
   for (const R of list) {
     const p = R.p, az = Math.abs(p[2]), chin = smooth(-0.070, -0.100, p[1]) * smooth(0.05, 0.02, az), mus = p[1] > -0.064 && p[0] > 0.066 && az < 0.034, sg = Math.sign(p[2]) || 1;
     // Bigode: penteado do meio para fora, rente ao lábio.

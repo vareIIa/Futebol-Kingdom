@@ -39,6 +39,13 @@ export class UiSound {
   // Carimbo: baque na mesa e o estalo da borracha soltando.
   ok() { const [c, t] = this.go('ok'); if (!c) return; this.thud(c, t, 190, 70, 0.075, 0.5); this.paper(c, t, 1500, 700, 0.03, 0.3, 0.7); this.paper(c, t + 0.075, 2600, 3600, 0.022, 0.07, 1.4); }
   back() { const [c, t] = this.go('back'); if (c) { this.paper(c, t, 3800, 1300, 0.1, 0.16); this.paper(c, t + 0.05, 2300, 900, 0.07, 0.08); } }
+  page() { const [c, t] = this.go('page'); if (c) this.paper(c, t, 2100, 3300, 0.045, 0.09); }
+  // Uma sílaba de quem fala na cena, no tom de cada um: nota abafada, sem palavra.
+  voz(f = 160) {
+    const [c, t] = this.go('voz'); if (!c) return;
+    const s = this.s, o = c.createOscillator(), b = c.createBiquadFilter(), n = f * (0.92 + Math.random() * 0.17); o.type = 'sawtooth'; o.frequency.setValueAtTime(n, t); o.frequency.linearRampToValueAtTime(n * 0.94, t + 0.07);
+    b.type = 'bandpass'; b.frequency.value = 520 + f * 1.1 + Math.random() * 260; b.Q.value = 1.6; o.connect(b).connect(s.env(c, t, 0.075, 0.012, 0.055, s.ui)); o.start(t); o.stop(t + 0.12);
+  }
   error() { const [c, t] = this.go('error'); if (c) { this.wood(c, t, 330, 0.24, 0.05); this.wood(c, t + 0.085, 262, 0.24, 0.07); } }
 
   // Registro do personagem: a caneta riscando o papel (dur em s) e o carimbo de mesa,

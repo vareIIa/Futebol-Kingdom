@@ -8,3 +8,6 @@
 Thumbs.db
 .DS_Store
 *.tmp
+
+# Modelos originais da IA (pesados); no jogo entram os de assets/modelos, feitos em tools/modelos
+/modelos/

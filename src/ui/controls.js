@@ -58,7 +58,8 @@ export function controlSections(family = 'keyboard') {
   return [
     ['Com a bola', [
       [g('pass'), 'Passe (segure para mais força)'],
-      [plus('finesse', 'pass'), 'Passe forte; da ponta, cruzamento rasteiro'],
+      [plus('finesse', 'pass'), 'Passe forte fatiado; da ponta, rasteiro'],
+      [plus('chip', 'pass'), 'Tabela: toca, aponta e corre'],
       [plus('close', 'pass'), 'Passe no espaço apontado'],
       [g('through'), 'Profundidade, na corrida do companheiro'],
       [plus('chip', 'through'), 'Profundidade por cima da defesa'],
@@ -72,6 +73,10 @@ export function controlSections(family = 'keyboard') {
       [g('close'), 'Segure: conduzir curto e proteger a bola'],
       [g('chip'), 'Toque: mandar o companheiro correr'],
       [g('finesse'), 'Toque: chamar o companheiro para perto'],
+    ]],
+    ['Bola chegando', [
+      [g('pass') + g('shoot'), 'De primeira; no alto, de cabeça'],
+      [plus('close', 'pass') + g('shoot'), 'No alto: bicicleta, voleio ou peixinho'],
     ]],
     ['Movimento', [
       [g('move'), 'Mover'],

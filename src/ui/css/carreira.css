@@ -270,17 +270,6 @@
 .liga-linha.foco { background: var(--tinta); color: var(--papel); transform: translateX(.45rem); }
 .liga-folha .aparte { padding: .8rem 0; } .liga-portas { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
 
-/* Primeira página do jornal: a manchete com a foto e as notas embaixo. */
-.primeira { margin-left: 28%; min-width: 0; align-self: start; max-height: 100%; box-sizing: border-box; padding: 1.2rem 1.9rem 1.4rem; }
-.primeira header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: .26rem double var(--tinta); padding-bottom: .4rem; font-size: 1.2rem; } .primeira header b { font-size: 3.3rem; font-weight: 900; font-stretch: 66%; line-height: 1; word-spacing: .08em; }
-.primeira-capa { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.6rem; width: 100%; box-sizing: border-box; padding: 1.1rem .8rem; border-bottom: .18rem solid var(--tinta); transition: background var(--t-foco); }
-.primeira-capa b { display: block; font-size: 3.6rem; font-weight: 900; font-stretch: 66%; line-height: .95; word-spacing: .08em; text-wrap: balance; } .primeira-capa b + span { display: block; font-size: 1.5rem; line-height: 1.36; padding-top: .8rem; }
-.primeira-foto .foto { border: 0; box-shadow: none; filter: contrast(1.05) saturate(.8); }
-.primeira-notas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1.2rem; }
-.primeira-nota { padding: .7rem .6rem .8rem; border-bottom: 1px solid var(--fio); display: flex; flex-direction: column; justify-content: flex-start; }
-.primeira-nota small { font-size: 1.05rem; opacity: .75; } .primeira-nota b { font-size: 1.4rem; font-weight: 820; font-stretch: 78%; line-height: 1.12; padding: .1rem 0 .2rem; } .primeira-nota span { font-size: 1.15rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.primeira-nota.foco { background: var(--tinta); color: var(--papel); } .primeira-capa.foco { background: var(--papel-2); outline: .3rem solid var(--tinta); }
-
 /* ---------- acontecimento ---------- */
 .evento-folha > header b { font-size: 2.3rem; font-weight: 870; font-stretch: 66%; line-height: 1; word-spacing: .08em; }
 .evento-folha .fala { font-size: 1.85rem; line-height: 1.38; padding: .3rem 0 1rem; }
@@ -345,12 +334,16 @@
 .onze > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--fio-forte); stroke-width: 1.4; } .onze > svg * { vector-effect: non-scaling-stroke; }
 .onze-peca { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; width: 12.5rem; } .onze-peca .uniforme { overflow: visible; } .onze-peca b { max-width: 100%; margin-top: -.2rem; padding: .1rem .5rem; background: var(--papel); font-size: 1.2rem; font-weight: 760; font-stretch: 74%; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; } .onze-peca.eu b { background: var(--tinta); color: var(--papel); }
 .caminho { list-style: none; margin: 0; padding: 0; } .caminho li { display: grid; grid-template-columns: auto minmax(0, 1fr) 38%; align-items: center; gap: .9rem; padding: .5rem 0; border-bottom: 1px solid var(--fio); } .caminho b { font-size: 1.4rem; font-weight: 800; font-stretch: 80%; line-height: 1.1; display: block; } .caminho span { font-size: 1.12rem; color: var(--tinta-2); }
-.caminho i { position: relative; height: .9rem; background: var(--papel-2); } .caminho i::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--de) * 100%); right: calc((1 - var(--ate)) * 100%); background: var(--clube); box-shadow: inset 0 0 0 .1rem var(--tinta); }
+.fim-vida { display: grid; grid-template-columns: 1.25fr 1fr auto auto; align-items: center; gap: 1.4rem; margin-bottom: .9rem; } .fim-vida p { display: flex; align-items: center; gap: .8rem; } .fim-vida .mini { flex: none; width: 6.4rem; height: auto; } .fim-vida p b { font-size: 1.4rem; font-weight: 800; font-stretch: 80%; line-height: 1.1; } .fim-vida small { font-size: 1.12rem; font-weight: 600; }
+.caminho i { position: relative; height: .9rem; background: var(--papel-2); } .caminho u { position: absolute; top: 0; bottom: 0; left: calc(var(--de) * 100%); right: calc((1 - var(--ate)) * 100%); background: var(--clube); box-shadow: inset 0 0 0 .1rem var(--tinta); }
+/* Quem passou por muitos clubes: duas colunas, sem a régua dos anos. */
+.caminho.em-colunas { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--linhas), auto); grid-auto-columns: minmax(0, 1fr); gap: 0 1.6rem; } .caminho.em-colunas li { grid-template-columns: auto minmax(0, 1fr); padding: .4rem 0; } .caminho.em-colunas i { display: none; }
 
 /* Tela mais quadrada (4:3): menos cartaz, mais folha. */
 @media (max-aspect-ratio: 3/2) {
+  .fim-vida { grid-template-columns: 1fr 1fr; gap: .6rem 1.4rem; }
   .central-semana { grid-template-columns: minmax(0, 52fr) minmax(0, 48fr); }
-  .treino-folha, .dossie, .primeira { margin-left: 0; }
+  .treino-folha, .dossie { margin-left: 0; }
   .tela-propostas { padding-left: var(--margem); }
   .car-topo p span { display: none; }
   .pos-nota b { font-size: 11.4rem; } .pos-nota span { padding-top: 2.1rem; }

@@ -2,16 +2,16 @@
 
 ## Onde estamos
 
-Jogo de futebol original em three.js, 11 contra 11, sem etapa de build: menus próprios, criação de personagem, carreira de jogador e de técnico, partida rápida.
+Jogo de futebol original em three.js, 11 contra 11, sem etapa de build: menus próprios, criação de personagem, carreira de jogador (com vida fora de campo e história) e de técnico, partida rápida.
 
 - **Simulação** (`src/sim/`): 60 passos por segundo, independente do desenho. Condução por toques do pé, 25 dribles por estrelas, passe, lançamento, profundidade e chute com preparação, faltas, cartões, pênalti, impedimento, fôlego, lesão, banco e trocas, goleiro com mergulho, soco e abafa, IA por função.
 - **Desenho** (`src/render/`): corpo em malha contínua animado por código, com pés e mãos levados até a bola; rosto, cabelo e uniforme por jogador; vitrine 3D para os menus.
-- **Carreira** (`src/career/`, guia em `docs/carreira.md`): motor puro, sem tela, que anda de parada em parada e se salva sozinho.
+- **Carreira** (`src/career/`, guias em `docs/carreira.md`, `docs/vida.md` e `docs/historia.md`): motor puro, sem tela, que anda de parada em parada e se salva sozinho.
 - **Telas** (`src/ui/`, formatos em `docs/contrato.md`): tudo com teclado, controle e mouse.
 - **Entrada e som** (`src/core/input.js`, `src/audio/`): teclado e controles (Xbox, PlayStation, Switch, genéricos); som e trilha sintetizados, sem arquivos.
 - **Ferramentas** (`tools/`): `filmstrip.html` e `conducao.html` desenham e medem lances quadro a quadro; `validate.html` roda partidas inteiras; `carreira.html` confere o motor da carreira; `carreira-telas.html` percorre as telas dela.
 
-Os números da última conferência estão na entrada mais nova da Fase 5.
+Os números das últimas conferências estão nos resultados das Fases 6 e 7.
 
 ## O teto do que temos
 
@@ -261,21 +261,108 @@ Pedido do usuário: acabamento de jogo grande, menus bem feitos, modo carreira, 
 - **Sem bola, goleiro e reações** (`gestures/{react,feet,hands,menu}.js`, `aerial.js`, `keeper.js`, `celebrate.js`): reações a lance perdido, falta e gol, doze comemorações, poses de menu, pé que fica onde pisou no cabeceio, na reposição e ao levantar.
 - **Números**: 2,75 e 3,00 gols por partida de IA contra IA (sementes 2100 e 4200), 90 a 91% dos passes no alvo, nenhuma perda de bola sozinho, determinismo igual à referência nova; saída de bola certa nos 380 confrontos dos 20 clubes; motor da carreira com 301 mil conferências sem falha. Pé longe da bola no toque: de 25% para até 2% dos toques em partida; chute sai 50 a 58 ms depois de soltar o botão, passe curto 100 ms depois do aperto. Os 22 bonecos custam 0,55 a 0,64 ms por quadro; o quadro inteiro, 3,5 ms em 1080p (pior 7,2) e 5,6 ms em 4K (pior 8,8), na placa deste PC. Medido pelo agente da partida: com 12 pontos ou mais de vantagem o melhor time vence 58% e perde 8% (60 partidas); jogador simulado, fácil 5,6 a 0,25, normal 2,5 a 1,0, difícil 1,9 a 1,4.
 
+### Movimento com peso, dribles e IA de defesa e ataque (22 de dezembro)
+
+Pedido do usuário: dribles melhores, fim da dureza e da pressa para virar com e sem a bola, e IA de defesa e de ataque com o mesmo polimento. A linguagem do movimento e a divisão dos arquivos estão em `docs/movimento.md`.
+
+- **Peso** (`sim/motion.js`, usado por quem corre e pela previsão da condução): arrancada que some conforme embala, freada em alguns passos, curva com raio, corpo que acelera e freia o próprio giro. Meia-volta trotando em 0,77 s (era 0,37), em pique 1,3 s; giros de estalo (acima de 650°/s), de 435 por minuto para nenhum.
+- **Pernas e tronco** (`anim/passos.js`, `upper.js`, `contact.js`, `locomotion.js`, `layers.js`): cada pisada é planejada do lado contrário ao da aceleração; olhar, ombros, quadril e pés respondem em sequência; braços e cabeça têm massa. Nenhuma perna salta mais de um lugar para outro (o pior salto num passo caiu de 115 para menos de 50 cm).
+- **Bola no pé**: a simulação combina o toque, o domínio e o pé antes de a bola chegar, e o desenho só leva o pé até lá. Contato a até 1 cm; chute sai 50 a 67 ms depois de soltar o botão, passe a 100 ms do aperto. Bola que vem de trás corre até o lado do corpo antes do domínio.
+- **Dribles** (`skills.js`, `skill.js`, `skillplans.js`, `dribble.js`): preparação, gesto e saída com o corpo embalado; a finta engana o marcador que se joga. A IA dribla 14 vezes por partida (eram 8), com mais finta e pedalada, e engana ou passa o marcador 1,5 vez (era 0,5).
+- **Corpo com corpo** (`sim/bodies.js`, `lunge.js`): trombada troca embalo; o bote é um impulso de verdade (a aceleração chegava a 512 m/s²). Câmera sem trancos e impactos sentidos no lance (`camera.js`, `watch.js`).
+- **Defesa** (`ai-defense.js`, `ai-duel.js`, `tactics-defense.js`): bloco 6 m mais curto entre as linhas, cerco que espera a hora do bote, cobertura e segundo homem por gatilho.
+- **Ataque** (`ai-attack.js`, `ai-ball.js`, `ai-pass.js`, `ai-runs.js`, `tactics-attack.js`): dez lugares pelos cinco corredores, repartidos de uma vez. Alguém prende a última linha em 73% do tempo (era 30%), corridas nas costas de 5 para 12,5 por time, inversões de 0,8 para 5,6, guinadas secas de quem conduz de 21,5 para 1,9 por minuto. Passe forte, cruzamento no primeiro pau e rasteiro agora também são da IA.
+- **Goleiro** (`keeper.js`, `gestures/keeper.js`): o mergulho cai com a gravidade, deita, apoia a mão, ajoelha e sobe (antes ele ficava pendurado de lado, com o quadril a 57 cm do chão, e o defeito já vinha da versão anterior). Abraça a bola no peito, tira com a ponta dos dedos para escanteio e se atira nos pés do atacante com a mesma queda. No cruzamento, ataca a bola em velocidade e salta na hora em que ela passa por ele.
+- **Faltas** (`defense.js`, `restarts.js`): voltaram ao jogo. Bote atrasado ou por trás derruba, cerca de 1 por partida, com vantagem quando há campo à frente e cartão na parada seguinte.
+- **Parada de bola** (`sim/parada.js`, `ui/passagem.js`): lateral, escanteio, tiro de meta, falta e fim de tempo terminam no embalo do lance, e a troca de lugar acontece dentro de uma passagem de imagem de 0,32 s. Antes a bola e os jogadores pulavam de lugar em toda reposição. Apito no fim de cada tempo.
+- **Escanteios** (`aerial.js`): zagueiro de frente para o próprio gol põe a bola pela linha de fundo, em vez de afastar sempre para a frente: de 0,25 para 2,5 por partida.
+- **Carreira, só com o personagem**: o lugar indicado no chão alterna entre a função e vir buscar numa linha livre, e os companheiros procuram antes quem não toca na bola.
+- **Números**: 2,75 gols e 11 finalizações por partida entre os clubes (2,3 gols entre times iguais); contra um jogador simulado, por partida: fácil 3,0 a 0,9, normal 2,2 a 1,2, difícil 1,1 a 1,9. Nenhum salto de bola ou de jogador, nem nas paradas. Cerca de 4 ms por quadro, simulação e desenho juntos, com o PC ocupado.
+
+## Fase 6 — toque, passe, cruzamento e finalização com vida
+
+Pedido do usuário (23 de dezembro): depois de tocar, passar ou chutar o corpo "desliga"; quer o jogador vivo depois da bola, passes de famílias diferentes, tabela no LB + A, passe forte fatiado no RB + A, cruzamento que chega, voleio e bicicleta com LT. A versão estável só muda no fim, com tudo conferido.
+
+### Mapa de hoje (medido antes de mexer)
+
+| Assunto | Hoje |
+|---|---|
+| Depois do toque | O gesto dura 0,32 a 0,53 s e acaba junto com o contato resolvido. Quem passou volta no mesmo instante à corrida comum e a IA o leva para outro lado; não olha a bola nem reage a passe bom |
+| Famílias de passe | Duas (chapa e fora) mais o forte; bola rasteira sem efeito nenhum |
+| LB + A | Igual ao A. Tabela só existe entre jogadores da IA, sem apontar |
+| RB + A | Sai em 0,06 s: não dá para ver que vai ser forte |
+| Cruzamento da IA (33 em 3 partidas) | O ataque toca primeiro em 36%, a defesa em 30%, o goleiro em 12%, ninguém em 21%; passa a 3,5 m do atacante mais perto |
+| Cruzamento de quem joga | Alto: ataque 69%, mas a 11,6 m do gol e a 2,2 m de altura, só serve de cabeça. Primeiro pau: goleiro 41%, ataque 35%. Rasteiro: defesa 51%, ataque 46% |
+| No ar | Voleio só abaixo de 1,15 m e de frente para o gol; sem bicicleta, sem peixinho, e LT não muda nada |
+| Queda e comemoração | Ninguém cai depois de chutar; a comemoração começa no mesmo passo do gol |
+
+### Passos, na ordem
+
+1. **Corpo que continua** (`sim/after.js`, `gestures/after.js`): depois do contato o jogador segue no embalo alguns passos, abre o corpo para a bola, acompanha com os olhos e assenta os braços. O jeito sai da situação (força, corrida, equilíbrio, marcação): segue, freia, salta e pousa no pé do chute, tropeça ou cai e levanta. Passe que dá certo tem resposta (aceno, palma, polegar) sem parar de correr. Gol com queda: levanta primeiro, comemora depois.
+   *Pronto quando*: corpo com gesto próprio por 0,8 s ou mais depois do contato; nenhuma junta mais rápida que os limites de hoje; queda em 3 a 6% dos chutes.
+2. **Famílias de passe** (`sim/passes.js`, `gestures/kick.js`): chapa, chapa com curva, três dedos, tapa de primeira, calcanhar, forte fatiado (RB + A, com preparo que se lê antes) e lançamento fatiado. A bola rasteira ganha efeito de verdade, e a mira já conta a curva.
+   *Pronto quando*: cinco famílias ou mais por partida; 88% ou mais dos passes no alvo; nenhum salto de bola.
+3. **Tabela** (LB + A): toca, aponta (de vários jeitos) e corre para o espaço mais livre, em pique, em diagonal ou trotando de lado de frente para a bola, sem sair da linha do impedimento.
+   *Pronto quando*: termina livre (3 m ou mais) ou atrás da linha em 80% das vezes, sempre em posição legal.
+4. **Cruzamento** (`sim/crosses.js`): bola para uma zona (primeiro pau, marca do pênalti, segundo pau) na hora em que alguém chega nela, fora do alcance do goleiro, com o efeito do pé que bate. A área se enche assim que o cruzamento se arma, também para quem joga.
+   *Pronto quando*: o ataque toca primeiro em 55% ou mais na partida, ninguém em 8% ou menos, bola a até 1,5 m do atacante, de 6 a 10 m do gol, com 2,1 a 3,4 gols por partida.
+5. **LT no ar** (`sim/acrobatics.js`, `gestures/acro.js`): segurando LT com A, X ou B, o atacante escolhe pelo lugar da bola entre cabeceio, peixinho, voleio de frente, voleio de lado, tesoura, bicicleta e ajeitada, com corrida até o ponto, pé na bola, queda e levantada.
+   *Pronto quando*: pé a até 3 cm da bola no contato; corpo cai pela gravidade e nada atravessa o gramado; a bola nunca é puxada.
+6. **Conferência**: partidas inteiras, tiras de imagem de cada gesto, tela de controles, documentos, e só então a versão estável.
+
+### Resultado (24 de dezembro)
+
+Como cada parte funciona está em `docs/movimento.md`, seção 4.
+
+| Passo | Antes | Agora |
+|---|---|---|
+| Corpo depois da bola | parava com o contato | nenhum instante parado depois de tocar; oito jeitos; 15 respostas a passe bom por partida; de cada 100 chutes, 3 acabam em queda (ele levanta e só então comemora) e 8 em tropeço |
+| Famílias de passe | 2 | 14 por partida, 93% dos passes certos, nenhum salto de bola |
+| Tabela | só da IA, sem apontar | LB + A: quem toca fica livre em 87% (IA, nunca impedido) e 81% (quem joga) |
+| Cruzamento da IA | ataque toca primeiro em 36%, ninguém em 21%, a 3,5 m do atacante | 69%, 1% e 1,1 m, a 9 m do gol; 63% terminam em finalização e 16% em gol |
+| Cruzamento de quem joga | ataque de 35 a 69% | altos: 77 a 85%, e quase todos terminam em finalização; rasteiro (RB + A na ponta): 49% e 40% |
+| No ar | só voleio de frente | LT com A, X ou B: bicicleta, tesoura, peixinho, voleio de frente e de lado, cabeceio saltando ou em pé; pé ou testa a até 3 cm da bola, menos em um cabeceio em pé no limite do alcance (5,7 cm) |
+
+- **Gols**: 2,9 por partida entre times da IA (59 partidas); 4 de cada 10 vêm de cruzamento.
+- **Domínio com o pé de trás**: quem recebe livre deixa a bola cruzar à frente do corpo e a leva de dentro, sem quebrar a corrida. São 7 de cada 10 passes rasteiros; antes eram 3, e o resto saía com o lado de fora do pé.
+- **Toque e domínio**: o pé é combinado antes e não troca no fim; a perna pulava até a bola em 11% dos toques, agora em 1%. Domínio ruim sai comprido e ele vai buscar, sem a bola grudar.
+- **Pé certo na hora certa**: o pé sai do lado em que a bola vai estar no contato (a perna cruzava o corpo em 11% dos passes e chutes, agora em 0,1%). Bola fora de jeito leva mais um toque; se ela escapa, o gesto é cancelado, ou ele fura, quando a perna já ia descer.
+- **Pernas que saltam**: de 9,4 para 2 quadros por minuto de jogador, medido em partida. Freando com a bola, o quadril não despenca mais até o chão.
+- **Roleta**: o último toque sai de frente, no fim da volta; antes a perna se contorcia atrás da bola e o pé tremia.
+- **Correr olhando para outro lado**: o quadril abre para o rumo da corrida e os pés se desviam um do outro. Pernas que se atravessam, correndo rápido de lado, caíram de 13 para 9% dos quadros; trotando, de 7 para 3%.
+- **Fora do que foi planejado**: LT no ar sempre finaliza; ajeitar para um companheiro não entrou.
+
+## Fase 7 — a vida fora de campo
+
+Pedido do usuário (26 de dezembro): carreira divertida, com vários caminhos e coisas para fazer, em que o personagem compra carro, celular, casa e roupa; clima de vida na cidade. Primeiro os menus e a base, com textos e cenas que se pulam rápido, seguindo um guia de história escrito por nós.
+
+### Resultado (26 de dezembro)
+
+Como funciona está em `docs/vida.md`; quem é quem, o tom e o prompt para escrever cenas novas, em `docs/historia.md`.
+
+- **Semana com folgas**: de 1 a 4 por semana, para gastar num mapa com 11 lugares e 31 programas. Quem não quer saber disso segue de jogo em jogo.
+- **Compras que aparecem**: 9 casas, 8 carros, 5 celulares, 37 peças de roupa em 82 cores e barbearia, com vitrine e provador no boneco. Aluguel, contas, revenda e extrato.
+- **Celular**: mensagens com resposta, Resenha (rede social), jornal, banco e história, na cara do aparelho que ele tem.
+- **História**: 33 cenas, do prólogo ao epílogo, com cinco fios de visitas e seis finais; bonecos 3D, câmera de conversa e 25 lugares desenhados. Enter completa a fala, Esc pula para a pergunta, e "Só o resumo" deixa as cenas em uma linha.
+- **Carreira salva** na versão anterior abre com a vida montada a partir do que já tinha.
+- **Números**: nenhuma tela ou cena com texto cortado em 16:9 e 4:3; motor com mais de 440 mil conferências sem falha; oito carreiras antigas levadas até a aposentadoria; partida inteira sem erro nem salto de bola, no mesmo custo por quadro de antes (metade dos quadros em até 2,7 ms, 95% em até 8,6 ms).
+
 ### Fila da próxima etapa
 
-- **Torcida e estádio**: a torcida ainda é feita de caixas e é o ponto mais fraco da imagem, visível de perto na entrada em campo.
-- **Dribles**: em quadros isolados a chuteira entra na bola (chapéu de costas, pior caso); em cerca de 3% dos apoios o pé sai do chão rente à grama nos dois últimos quadros; elástico invertido com um estalo de joelho.
-- **Pisada sem a bola**: sobram deslizes de 10 a 16 cm, raros, quase todos na corrida.
-- **Chute sobre chute**: quando um passe ou chute começa com a perna ainda no ar do anterior, ela dá um tranco (6 em 1.713 chutes).
-- **Goleiro**: no cruzamento de teste na pequena área ele soca sempre, nunca agarra.
-- **IA**: companheiros ainda se aglomeram perto do portador; cruzamento rasteiro, no primeiro pau e passe forte só existem para o jogador.
+- **Cidade**: hoje é um mapa com lugares para entrar. Andar e dirigir por ela em 3D seria outra etapa, e das grandes.
+- **Programas para jogar**: pelada, kart e prova da carteira se resolvem em texto e sorteio; são os primeiros candidatos a virar minijogo.
+- **História**: os passos 4 e 5 de cada fio (dez cenas) estão no guia e ainda não no jogo.
+- **Modelos 3D**: faltam 23 dos 33; a ordem do que mais rende está em `docs/modelos-ia.md`.
+- **Dribles**: em quadros isolados a chuteira ainda entra na bola (até 7 cm, no chapéu de costas), e a cada quatro dribles um pé vai e volta rápido demais por um ou dois quadros.
+- **Pisada**: em partida, perto de 1% dos apoios sem a bola desliza mais de 3 cm; o goleiro, em passos curtos longe do lance, até 16 cm.
+- **Goleiro**: no cruzamento disputado ele quase sempre soca; agarrar no alto ainda é raro. E, como a bola agora vai longe dele, quase nunca é o primeiro a tocar nela.
+- **IA**: contra o jogador ela ainda lança bolas altas demais e perde metade delas. Nunca dá carrinho, e a disputa de ombro entre dois da IA quase não aparece.
 
 ### Pendências conhecidas
 
 - **Só o usuário julga**: som, trilha e a sensação do controle físico (testado só por comandos simulados).
 - **Fluidez em sessão longa**: medido o custo por quadro com a janela escondida, não uma hora de jogo na tela.
 - **Fácil**: a IA quase não finaliza contra quem pressiona.
-- **Dribles da IA**: a taxa de perda por drible e a finta de lado não foram reavaliadas nesta rodada.
 - **Goleiro personagem**: a criação não oferece goleiro na carreira de jogador.
 
 ## Decisão que depende de você

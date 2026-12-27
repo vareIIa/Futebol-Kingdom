@@ -24,6 +24,10 @@ import { standings } from '../src/career/calendar.js';
 import { overallExact, slotsOf } from '../src/career/positions.js';
 import { PLAYER_EVENTS } from '../src/career/events-player.js';
 import { MANAGER_EVENTS } from '../src/career/events-manager.js';
+import { PRINCIPAL } from '../src/career/historia.js';
+import { CENAS_DOS_FIOS } from '../src/career/fios.js';
+import { RECADOS } from '../src/career/recados.js';
+import { ATOS } from '../src/career/passeios.js';
 import { MIN_SQUAD, MAX_SQUAD, MIN_GK } from '../src/career/market.js';
 import { newWorld } from '../src/career/flow.js';
 import { budgetOf } from '../src/career/finance.js';
@@ -46,7 +50,7 @@ const show = () => { out.textContent = JSON.stringify(R, null, 1); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const mean = (l) => l.reduce((s, v) => s + v, 0) / Math.max(1, l.length), r2 = (v) => Math.round(v * 100) / 100;
 
-const BAD = /undefined|NaN|\[object|[{}]| {2}|\bnull\b| [.,;:]|\.\.(?!\.)/;
+const BAD = /undefined|NaN|\[object|[{}]| {2}|\bnull\b| [.,;:]|(?<!\.)\.\.(?!\.)/;
 // Procura texto quebrado e número que não é número em qualquer objeto.
 function scan(o, path = '', acc = []) {
   if (acc.length > 4) return acc;
@@ -105,6 +109,32 @@ function checkSeason(c, at, S) {
 }
 const stats = () => ({ games: 0, goals: 0, draws: 0, home: 0, big: 0, uneven: 0, upset: 0, champ: [], last: [], order: [] });
 
+// Uma semana de vida ao acaso: cidade, compras, roupa, recados e post. Confere que tudo que
+// a tela diz que dá para fazer dá mesmo, e que o que ela tranca não passa.
+function live(c, r, one) {
+  if (K.now(c).type !== 'week') return;
+  const ok = (o, name, info) => check(o.ok, name, [info, o.message]);
+  for (const p of K.phoneView(c).people) { for (const m of K.chatView(c, p.id).msgs) if (m.re && m.esc == null && r() < 0.6) ok(K.reply(c, m.n, Math.floor(r() * m.re.length)), 'recado sem resposta', m.id); K.markRead(c, p.id); }
+  check(!K.lifeView(c).unread, 'recado lido continua novo');
+  for (const kind of ['celular', 'casa', 'carro', 'roupa']) {
+    const L = K.shopView(c, kind).items, q = one(L), cash = c.me.cash;
+    if (q.owned) { if (r() < 0.3) ok(K.use(c, kind, q.id), 'usar o que é dele', q.id); else if (r() < 0.05 && q.back) ok(K.sell(c, kind, q.id), 'vender', q.id); }
+    else if (q.can && r() < (q.cost < cash * 0.3 ? 0.3 : 0.05)) { ok(K.buy(c, kind, q.id, 0), 'comprar', q.id); check(c.me.cash === cash - q.cost && K.shopView(c, kind).items.find((x) => x.id === q.id).use, 'compra não ficou em uso', q.id); }
+    else if (!q.can) check(!K.buy(c, kind, q.id, 0).ok && c.me.cash === cash, 'comprou o que estava trancado', q.id);
+  }
+  const part = one(K.closetView(c).partes), it = part.items.length ? one(part.items) : null;
+  if (it) ok(K.wear(c, part.id, it.id, Math.floor(r() * it.cores.length)), 'vestir', it.id);
+  const F = K.feedView(c); if (F.can && r() < 0.6) ok(K.post(c, one(F.options).id), 'postar', F.why);
+  for (let i = 0; i < 6 && K.now(c).type === 'week' && K.lifeView(c).free > 0; i++) {
+    const P = K.placeView(c, one(K.cityView(c).lugares).id), call = P.chamados[0], a = P.atos.length ? one(P.atos) : null, free = c.me.life.free;
+    if (call && r() < 0.6) { ok(K.visit(c, call.id), 'visita', call.id); break; }
+    if (!a) continue;
+    const o = K.doAct(c, a.id, a.modos ? Math.floor(r() * a.modos.length) : 0);
+    check(o.ok === a.can, 'ato trancado abriu, ou o contrário', [a.id, a.why, o.message]);
+    if (o.ok) { atos[a.id] = (atos[a.id] || 0) + 1; check(c.me.life.free === free - a.folga, 'folga não gastou', a.id); if (!o.scene) { const b = scan(o); check(o.text && !b.length, 'ato com texto quebrado', b); } }
+  }
+}
+const atos = {}, one_ = (r, l) => l[Math.floor(r() * l.length)];
 // Mexe em tudo que o usuário poderia mexer numa semana, ao acaso.
 function chaos(c, r) {
   const n = (k) => Math.floor(r() * k), one = (l) => l[n(l.length)];
@@ -114,7 +144,8 @@ function chaos(c, r) {
     if (r() < 0.3) K.setTraining(c, { focus: one(T.focus).id, intensity: one(T.intensity).id });
     if (T.energy < 50) K.setTraining(c, { focus: 'descanso' }); else if (T.plan.focus === 'descanso') K.setTraining(c, { focus: one(T.focus).id });
     if (r() < 0.05) K.setHire(c, one(K.hiresView(c)).id, r() < 0.7);
-    for (const a of K.assetsView(c)) if (a.afford && !a.owned && r() < 0.05) check(K.buyAsset(c, a.id).ok, 'compra', a.id);
+    for (const a of K.assetsView(c)) if (a.cost <= c.me.cash && !a.owned && r() < 0.05) check(K.buyAsset(c, a.id).ok, 'compra', a.id);
+    live(c, r, one);
     for (const m of K.marksView(c)) if (m.ready && r() < 0.5 && K.marksView(c).find((x) => x.id === m.id).ready) check(K.claimMark(c, m.id).ok, 'marco pronto não abriu', m.id);
     if (r() < 0.04) K.askRenewal(c);
     if (r() < 0.1) K.askChance(c);
@@ -147,7 +178,7 @@ function chaos(c, r) {
 const readAll = (c) => {
   const o = [K.now(c), K.hub(c), K.table(c, 1), K.cup(c), K.calendar(c), K.news(c), K.history(c), K.goalScorers(c, 1, 5)];
   if (c.clubId) o.push(K.clubCard(c, c.clubId), K.squad(c), K.finances(c));
-  if (c.mode === 'player') o.push(K.meView(c), K.marksView(c), K.trainingOptions(c), K.hiresView(c), K.assetsView(c), K.chanceView(c), K.playerCard(c, c.me.id)); else o.push(K.bossView(c), K.bidsView(c), K.scoutView(c), K.lineupView(c), K.squadTraining(c), K.academyView(c), K.searchMarket(c, { limit: 5 }), K.dealView(c, K.searchMarket(c, { limit: 1 }).list[0].id));
+  if (c.mode === 'player') o.push(K.lifeView(c), K.cityView(c), K.phoneView(c), K.bankView(c), K.feedView(c), K.storyView(c), K.closetView(c), K.outfit(c), ...K.cityView(c).lugares.map((q) => K.placeView(c, q.id)), ...K.phoneView(c).people.map((q) => K.chatView(c, q.id)), ...['casa', 'carro', 'celular', 'roupa'].map((k) => K.shopView(c, k)), K.meView(c), K.marksView(c), K.trainingOptions(c), K.hiresView(c), K.assetsView(c), K.chanceView(c), K.playerCard(c, c.me.id)); else o.push(K.bossView(c), K.bidsView(c), K.scoutView(c), K.lineupView(c), K.squadTraining(c), K.academyView(c), K.searchMarket(c, { limit: 5 }), K.dealView(c, K.searchMarket(c, { limit: 1 }).list[0].id));
   return o;
 };
 
@@ -244,6 +275,30 @@ const TESTS = {
     R.numbers.acontecimentosVistos = `${Object.keys(ev).length} de ${PLAYER_EVENTS.length + MANAGER_EVENTS.length}`; R.numbers.nuncaVistos = [...PLAYER_EVENTS, ...MANAGER_EVENTS].map((e) => e.id).filter((id) => !ev[id]);
     football(S);
   },
+  // Vida fora de campo: carreiras inteiras ao acaso. Nada quebra, e o que foi escrito aparece.
+  async vida() {
+    const seen = {}, got = {}, fol = [], cash = [], n = +(Q.get('n') || 5), from = +(Q.get('de') || 1), r = rngFrom(hash('vida', from));
+    for (let s = from; s < from + n; s++) {
+      const c = begin('player', s * 57), F = [], M = [];
+      for (let i = 0; i < 9000 && !c.over; i++) {
+        const t = K.now(c), b = scan(t, t.id || t.type); check(!b.length, 'parada com texto quebrado', b);
+        if (t.type === 'scene') {
+          check(t.opcoes.length >= 2 && t.opcoes.some((o) => o.can), 'cena sem saída', t.id);
+          const o = K.playScene(c, one_(r, t.opcoes.filter((q) => q.can)).index), e = scan(o); check(o.ok && !e.length, 'resposta quebrada', [t.id, e]);
+        } else {
+          if (t.type === 'week') { chaos(c, r); if (i % 60 === 0) for (const v of readAll(c)) { const e = scan(v); check(!e.length, 'consulta quebrada', e); } }
+          if (t.type === 'season') { F.push(c.me.life.fol); M.push(`${K.money(c.me.cash)} (${K.money(c.players[c.me.id].wage)}, ${c.players[c.me.id].ovr})`); }
+          Object.assign(got, c.me.life.got); K.autoStep(c, (k) => Math.floor(r() * k));
+        }
+        if (i % 5 === 0) await breathe();
+      }
+      check(c.over && c.over.life && !scan(c.over).length, 'fim da carreira', scan(c.over)); fol.push(F.join(' ')); cash.push(M.filter((v, i) => i % 2 === 0));
+      for (const id in c.me.life.seen) seen[id] = (seen[id] || 0) + 1;
+    }
+    const every = [...PRINCIPAL, ...CENAS_DOS_FIOS].map((q) => q.id);
+    R.numbers.cenas = seen; R.numbers.cenasNuncaVistas = every.filter((id) => !seen[id]); R.numbers.recadosNuncaVistos = RECADOS.map((q) => q.id).filter((id) => !(id in got)); R.numbers.atos = { ...atos }; R.numbers.atosNuncaFeitos = ATOS.map((a) => a.id).filter((id) => !atos[id] && !ATOS.find((a) => a.id === id).cena);
+    R.numbers.seguidores = fol; R.numbers.dinheiroSalarioNota = cash;
+  },
   // Mesma semente e mesmas escolhas dão o mesmo estado; salvar e abrir não muda nada.
   async igual() {
     for (const mode of ['player', 'manager']) {
@@ -275,7 +330,7 @@ const TESTS = {
         const t = K.now(c).type, p = c.players[c.me.id];
         if (t === 'week') wise(c);
         if (t === 'season') curve[c.year - p.born] = p.ovr;
-        if (t === 'retire') K.answerRetire(c, K.now(c).age >= 37); else K.autoStep(c);
+        if (t === 'retire') K.answerRetire(c, K.now(c).age >= 36); else K.autoStep(c);
         if (i % 5 === 0) await breathe();
       }
       const p = c.players[c.me.id], o = c.over || {};

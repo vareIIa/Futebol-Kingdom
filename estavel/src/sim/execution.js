@@ -8,6 +8,7 @@
 import { PLAYER } from '../config.js';
 import { gauss } from './collide.js';
 import { attrOf } from './attributes.js';
+import { noChao } from './queda.js';
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -26,7 +27,7 @@ export function pressureOn(players, p) {
     const closing = d > 0.05 ? -((q.vx - p.vx) * dx + (q.vz - p.vz) * dz) / d : 0;
     c *= 1 + Math.max(0, Math.min(1, closing / 6)) * 0.5;
     if (d > 0.05 && (dx * fx + dz * fz) / d < -0.3) c *= 0.75; // por trás
-    if (q.action === 'stun' || q.action === 'recover') c *= 0.3; // caído não aperta
+    if (noChao(q)) c *= 0.3; // caído não aperta
     free *= 1 - Math.min(0.9, c * 0.75);
   }
   return 1 - free;
@@ -40,7 +41,7 @@ export function balanceOf(p, kickAngle = 0) {
   b -= 0.22 * sp * sp;                                   // no pique o corpo não assenta
   const a = Math.abs(kickAngle);
   b -= 0.3 * smooth(0.9, 2.0, a) + 0.3 * smooth(2.0, 3.0, a); // bater cruzado ou de costas
-  if (p.action === 'recover' || p.action === 'stun') b -= 0.35;
+  if (noChao(p)) b -= 0.35;
   if (p.boostT > 0) b -= 0.06;                           // saindo de um drible
   return Math.max(0.1, b);
 }
@@ -60,7 +61,8 @@ const SKILL = {
 
 // Erro de um passe ou chute.
 //   kind: 'pass' | 'through' | 'lob' | 'cross' | 'shot' | 'finesse' | 'chip' | 'header' | 'volley' | 'clear'
-//   ctx: { pressure, balance, weak (pé ruim), firstTime (de primeira), ballSpeed (m/s, bola chegando), power (0 a 1) }
+//   ctx: { pressure, balance, weak (pé ruim), firstTime (de primeira), ballSpeed (m/s, bola chegando), power (0 a 1),
+//          gesto (quanto a parte do pé é mais difícil que a chapa: passes.js) }
 // Devolve { angle: desvio em radianos (com sinal), power: multiplicador da força,
 //           lift: elevação extra em radianos, difficulty } — difficulty serve para
 //           o som, a torcida e a animação saberem que o lance era difícil.
@@ -72,6 +74,7 @@ export function kickError(p, kind, ctx, rng) {
   diff *= 1 + 1.5 * pressure * (1.3 - cool);                 // sangue frio segura a pressão
   diff *= 1 + 1.3 * (1 - balance);
   if (ctx.weak) diff *= 1 + 1.6 * (1 - (p.weakFoot == null ? 0.6 : p.weakFoot));
+  if (ctx.gesto) diff *= ctx.gesto;
   if (ctx.firstTime) diff *= 1.35 + Math.min(0.6, (ctx.ballSpeed || 0) / 30);
   if (ctx.power != null) diff *= 1 + 0.5 * Math.max(0, ctx.power - 0.6) / 0.4; // força demais custa
   diff *= 1 + 0.4 * (1 - (p.stamina == null ? 1 : p.stamina));

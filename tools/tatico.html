@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Tático — carregando</title>
+  <style>body { margin: 0; background: #1b1f27; color: #dfe6f0; font: 12px ui-monospace, Consolas, monospace; } canvas { display: block; }</style>
+</head>
+<body>
+  <canvas id="out" width="1" height="1"></canvas>
+  <!--
+    Ferramenta de desenvolvimento: o campo visto de cima, para julgar a IA. Só
+    simulação e um canvas (sem WebGL).
+
+    ?seed=2100   semente da partida IA contra IA      ?de=20 segundo em que começa (tempo de bola rolando)
+    ?cada=1.2    segundos entre um quadro e outro      ?n=12 quadros   ?cols=3   ?tw=440 largura de cada um
+    ?zoom=1      fecha o quadro em volta da bola (28 m)   ?raiz=/estavel/src  outra cópia do jogo
+    No console: desenha({ seed, de, cada, n, cols, tw, zoom }) · momento(seed, f) acha os segundos em
+    que f(m) vira verdadeiro (ex.: momento(2100, (m) => m.passTarget && m.passTarget.runT > 0))
+
+    No desenho: rastro = o caminho desde o quadro anterior (mais claro = mais novo); risco = para
+    onde o corpo aponta; anel branco = quem tem a bola; anel amarelo = vai na bola; linha fina = quem ele
+    marca; tracejado = passe a caminho; letra: C cobre, A apoia, D desmarca, B vem buscar, P fecha a saída;
+    linha vertical clara = impedimento do time azul e do vermelho.
+  -->
+  <script type="module">
+    const q = new URLSearchParams(location.search), raiz = q.get('raiz') || new URL('../src', location.href).pathname, DT = 1 / 60;
+    const { Match } = await import(raiz + '/sim/match.js');
+    const { PITCH } = await import(raiz + '/config.js');
+    const HL = PITCH.halfLength, HW = PITCH.halfWidth, COR = ['#3f8cff', '#ff5a4d'];
+    const out = document.getElementById('out');
+
+    window.desenha = ({ seed = 2100, de = 20, cada = 1.2, n = 12, cols = 3, tw = 440, zoom = 0 } = {}) => {
+      const m = new Match({ seed, demo: true }), g = out.getContext('2d'), th = Math.round(zoom ? tw * 0.72 : tw * (HW + 2) / (HL + 2));
+      out.width = tw * cols; out.height = (th + 16) * Math.ceil(n / cols);
+      const R = m.players.map(() => []), B = [];
+      let k = 0;
+      const passo = () => { m.step(DT); m.events.length = 0; if (m.phase === 'play') { m.players.forEach((p, i) => R[i].push([p.x, p.z])); B.push([m.ball.x, m.ball.z, m.ball.y]); } };
+      for (let i = 0; m.time < de && i < 60 * 900; i++) { passo(); if (m.time < de - cada) { R.forEach((r) => { r.length = 0; }); B.length = 0; } }
+      for (; k < n && m.phase !== 'fulltime'; k++) {
+        const ox = (k % cols) * tw, oy = Math.floor(k / cols) * (th + 16) + 16;
+        const cx = zoom ? Math.max(-HL + 12, Math.min(HL - 12, m.ball.x)) : 0, cz = zoom ? Math.max(-HW + 8, Math.min(HW - 8, m.ball.z)) : 0;
+        const e = zoom ? tw / 38 : tw / (2 * HL + 4), X = (x) => ox + tw / 2 + (x - cx) * e, Z = (z) => oy + th / 2 + (z - cz) * e;
+        g.save(); g.beginPath(); g.rect(ox, oy, tw - 2, th - 2); g.clip();
+        g.fillStyle = '#2f7a38'; g.fillRect(ox, oy, tw, th);
+        g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1;
+        const caixa = (x0, z0, x1, z1) => g.strokeRect(X(x0), Z(z0), (x1 - x0) * e, (z1 - z0) * e);
+        caixa(-HL, -HW, HL, HW); for (const s of [-1, 1]) { caixa(s < 0 ? -HL : HL - PITCH.boxDepth, -PITCH.boxHalfWidth, s < 0 ? -HL + PITCH.boxDepth : HL, PITCH.boxHalfWidth); caixa(s < 0 ? -HL - 2 : HL, -PITCH.goalHalfWidth, s < 0 ? -HL : HL + 2, PITCH.goalHalfWidth); }
+        g.beginPath(); g.moveTo(X(0), Z(-HW)); g.lineTo(X(0), Z(HW)); g.stroke(); g.beginPath(); g.arc(X(0), Z(0), 9.15 * e, 0, 7); g.stroke();
+        for (const t of [0, 1]) { const x = m.offLine[t]; if (Number.isFinite(x)) { g.strokeStyle = COR[t]; g.globalAlpha = 0.45; g.beginPath(); g.moveTo(X(x), Z(-HW)); g.lineTo(X(x), Z(HW)); g.stroke(); g.globalAlpha = 1; } }
+        m.players.forEach((p, i) => {
+          if (p.sentOff) return;
+          const r = R[i];
+          g.strokeStyle = COR[p.team]; g.lineWidth = 2;
+          for (let j = 4; j < r.length; j += 4) { g.globalAlpha = 0.12 + 0.6 * j / r.length; g.beginPath(); g.moveTo(X(r[j - 4][0]), Z(r[j - 4][1])); g.lineTo(X(r[j][0]), Z(r[j][1])); g.stroke(); }
+          g.globalAlpha = 1;
+          if (p.mark) { g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(p.x), Z(p.z)); g.lineTo(X(p.mark.x), Z(p.mark.z)); g.stroke(); }
+        });
+        g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); B.forEach(([x, z], j) => (j ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke();
+        if (m.passTarget) { g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(m.ball.x), Z(m.ball.z)); g.lineTo(X(m.passTarget.x), Z(m.passTarget.z)); g.stroke(); g.setLineDash([]); }
+        const rr = zoom ? 8 : 6;
+        for (const p of m.players) {
+          if (p.sentOff) continue;
+          const x = X(p.x), z = Z(p.z);
+          g.fillStyle = p.role === 'GK' ? '#222' : COR[p.team]; g.beginPath(); g.arc(x, z, rr, 0, 7); g.fill();
+          g.strokeStyle = p === m.owner ? '#fff' : m.chasers[p.team] === p ? '#ffe04a' : 'rgba(0,0,0,.5)'; g.lineWidth = p === m.owner || m.chasers[p.team] === p ? 2.5 : 1; g.stroke();
+          g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + Math.cos(p.facing) * rr, z + Math.sin(p.facing) * rr); g.lineTo(x + Math.cos(p.facing) * (rr + 6), z + Math.sin(p.facing) * (rr + 6)); g.stroke();
+          const l = p.runT > 0 ? 'D' : p.callT > 0 ? 'B' : p.tacPress ? 'P' : p.cover ? 'C' : p.support ? 'A' : '';
+          g.fillStyle = '#fff'; g.font = `bold ${zoom ? 9 : 8}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l || (p.slot + 1), x, z + 0.5);
+        }
+        g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 1; g.beginPath(); g.arc(X(m.ball.x), Z(m.ball.z), 3 + m.ball.y * 0.8, 0, 7); g.fill(); g.stroke();
+        g.restore();
+        g.fillStyle = '#dfe6f0'; g.font = '11px ui-monospace, Consolas'; g.textAlign = 'left'; g.textBaseline = 'top';
+        g.fillText(`${m.time.toFixed(1)} s  ${m.score.join('-')}  ${m.phase}${m.deadBall ? ' ' + m.deadBall : ''}  bola: ${m.owner ? ['azul', 'verm'][m.owner.team] + ' ' + (m.owner.slot + 1) : m.passTarget ? 'passe p/ ' + (m.passTarget.slot + 1) : 'solta'}  ataca ${m.half === 2 ? 'azul←' : 'azul→'}`, ox + 4, oy - 14);
+        const t1 = m.time + cada; R.forEach((r) => { r.length = 0; }); B.length = 0;
+        for (let i = 0; m.time < t1 && i < 60 * 60 && m.phase !== 'fulltime'; i++) passo();
+      }
+      return k;
+    };
+    window.momento = (seed, f, max = 20) => {
+      const m = new Match({ seed, demo: true }), L = []; let antes = false;
+      for (let i = 0; m.phase !== 'fulltime' && i < 60 * 900 && L.length < max; i++) { m.step(DT); m.events.length = 0; const v = m.phase === 'play' && !!f(m); if (v && !antes) L.push(+m.time.toFixed(1)); antes = v; }
+      return L;
+    };
+    const num = (k, d) => +(q.get(k) || d);
+    if (q.get('auto') !== '0') window.desenha({ seed: num('seed', 2100), de: num('de', 20), cada: num('cada', 1.2), n: num('n', 12), cols: num('cols', 3), tw: num('tw', 440), zoom: num('zoom', 0) });
+    document.title = 'pronto';
+  </script>
+</body>
+</html>

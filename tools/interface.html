@@ -28,7 +28,7 @@
     import { Input } from '../src/core/input.js';
 
     const root = document.getElementById('screen');
-    const palco = new Palco(document.getElementById('fundo'), { active: false, clear() {}, setBackdrop() {}, turn() {} });
+    const palco = new Palco(document.getElementById('fundo'), new Proxy({ active: false }, { get: (o, k) => (k in o ? o[k] : () => {}) }));
     const flow = new Flow({ root, palco });
     const st = { club: 0, alt: false, vol: 60, dif: 1, on: true, cor: 2, op: 'b', sort: { key: 'geral', dir: -1 }, nome: '' };
     const club = () => { const t = TEAM_DB[st.club]; return st.alt && t.alt ? { ...t, kit: t.alt } : t; };

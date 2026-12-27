@@ -6,12 +6,70 @@
 //
 // Cadeia: cada som → bus (efeitos | torcida → jogo; interface; música) → master (volume/mudo)
 // → compressor → saída. Cada bus tem o volume da opção dele; a pausa cala só o jogo.
+// from(pan) escolhe de que lado da tela saem os efeitos tocados em seguida.
 
 import { TESTE, store } from '../core/store.js';
 
 const STORE_KEY = 'futebol-arcade-audio';
 // Ganho de cada bus com a opção em 100%.
 const BUS_GAIN = { sfx: 0.9, crowd: 0.55, ui: 1.6, music: 1 };
+const PANS = [-0.7, -0.35, 0, 0.35, 0.7]; // lados prontos: a panorâmica não cria nó a cada som
+
+// ---------- corpo: chuteira, gramado e trombada ----------
+//
+// Desenhados uma vez em memória, com algumas versões de cada um: tocar custa dois
+// nós. Grama é ruído quebradiço (muitos estalinhos, poucos fortes) entre 900 e
+// 5000 Hz; terra e corpo são baques abaixo de 120 Hz.
+//   step     passada: a trava entra (baque surdo) e a grama cede; calcanhar e ponta
+//   scrape   corte e freada: a trava rasga a grama, do agudo ao grave
+//   dig      arranque: baque curto e um puxão de grama
+//   slide    carrinho: a perna cai e o corpo escorrega, chiando até parar
+//   shoulder ombro a ombro: corpo contra corpo, sem estalo
+const RATE = 44100, TAU = Math.PI * 2;
+const BODY = {
+  step: [4, 0.13, (x) => { thud(x, 92, 58, 0.016, 0.55); grass(x, 0.001, 0.002, 0.016, [3300, 3300], 0.5); grass(x, 0.024, 0.004, 0.02, [2500, 2500], 0.38); }],
+  scrape: [3, 0.26, (x) => { thud(x, 84, 52, 0.028, 0.5); grass(x, 0, 0.014, 0.05, [3000, 1100], 1); grass(x, 0.004, 0.02, 0.04, [700, 420], 0.6); }],
+  dig: [3, 0.17, (x) => { thud(x, 88, 48, 0.034, 0.9); grass(x, 0.002, 0.005, 0.026, [2300, 1500], 0.55); }],
+  slide: [2, 0.75, (x) => { thud(x, 72, 44, 0.05, 0.8); grass(x, 0.02, 0.05, 0.17, [2100, 750], 0.8); grass(x, 0.03, 0.08, 0.13, [4600, 3000], 0.22); }],
+  shoulder: [2, 0.2, (x) => { thud(x, 116, 62, 0.036, 1); grass(x, 0, 0.004, 0.022, [520, 380], 0.45); }],
+};
+// Baque: fundamental que cai de f0 a f1 e some (fall: tempo de cair a 1/e, s).
+function thud(x, f0, f1, fall, gain) {
+  for (let i = 0, ph = 0; i < x.length; i++) {
+    const t = i / RATE;
+    x[i] += Math.sin(ph) * gain * Math.min(1, t / 0.002) * Math.exp(-t / fall);
+    ph += TAU * (f1 + (f0 - f1) * Math.exp(-t / (fall * 0.7))) / RATE;
+  }
+}
+// Grama: ruído de poucos grãos fortes por um filtro que anda de band[0] a band[1] Hz.
+function grass(x, at, attack, fall, band, gain) {
+  const i0 = Math.round(at * RATE), n = x.length - i0, y = new Float32Array(n);
+  let low = 0, mid = 0, top = 1e-9;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, r = Math.random() * 2 - 1, f = 2 * Math.sin(Math.PI * (band[1] + (band[0] - band[1]) * Math.exp(-t / (fall * 1.2))) / RATE);
+    low += f * mid; mid += f * (Math.sign(r) * Math.abs(r) ** 3 - low - 1.1 * mid);
+    y[i] = mid * Math.min(1, t / attack) * Math.exp(-Math.max(0, t - attack) / fall);
+    top = Math.max(top, Math.abs(y[i]));
+  }
+  for (let i = 0; i < n; i++) x[i0 + i] += y[i] / top * gain;
+}
+// Pico em 1 e pontas em zero, para nada estalar.
+function bodySound([, dur, draw]) {
+  const x = new Float32Array(Math.round(dur * RATE)), n = Math.round(0.02 * RATE);
+  draw(x);
+  let top = 1e-9;
+  for (const v of x) top = Math.max(top, Math.abs(v));
+  for (let i = 0; i < x.length; i++) x[i] *= Math.min(1, i / 8, (x.length - 1 - i) / n) / top;
+  return x;
+}
+
+// Toque por parte do pé: baque (de, até, duração, força) e estalo (Hz, Q, duração, força).
+const TOUCH = {
+  dentro: [215, 105, 0.055, 0.24, 1800, 1.1, 0.026, 0.12],
+  fora: [260, 130, 0.04, 0.19, 2700, 1.5, 0.02, 0.13],
+  peito: [195, 82, 0.06, 0.32, 2300, 1.2, 0.03, 0.18],
+  sola: [150, 85, 0.06, 0.22, 800, 0.7, 0.045, 0.1],
+};
 
 export class Sound {
   constructor() {
@@ -66,6 +124,9 @@ export class Sound {
     this.game = ctx.createGain(); this.game.gain.value = this.paused ? 0 : 1; this.game.connect(this.master);
     const bus = (k, to) => { const g = ctx.createGain(); g.gain.value = BUS_GAIN[k] * this.buses[k]; g.connect(to); return g; };
     this.sfx = bus('sfx', this.game);
+    const lift = ctx.createGain(); lift.gain.value = Math.SQRT2; lift.connect(this.sfx); // (o panorâmico tira 3 dB do centro)
+    this.sides = PANS.map((v) => { const p = ctx.createStereoPanner(); p.pan.value = v; p.connect(lift); return p; });
+    this.dest = this.sides[2];
     this.crowdBus = bus('crowd', this.game);
     this.ui = bus('ui', this.master);
     this.music = bus('music', this.master); // trilha dos menus (music.js)
@@ -81,8 +142,15 @@ export class Sound {
     let last = 0;
     for (let i = 0; i < n; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = last * 3.5; }
 
+    this.waves ||= Object.fromEntries(Object.entries(BODY).map(([k, d]) => [k, Array.from({ length: d[0] }, () => bodySound(d))]));
+    this.body = {};
+    for (const k in this.waves) this.body[k] = this.waves[k].map((x) => { const b = ctx.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); return b; });
+
     this.startCrowd(ctx);
   }
+
+  // De que lado saem os próximos efeitos: -1 (esquerda da tela) a 1.
+  from(pan = 0) { if (this.sides) this.dest = this.sides[Math.max(0, Math.min(4, Math.round(pan * 2) + 2))]; }
 
   // Torcida de fundo: duas camadas de ruído filtrado em laço, com ganho controlado
   // pela empolgação (setCrowd) e uma ondulação lenta para não soar como chiado fixo.
@@ -186,15 +254,34 @@ export class Sound {
     const o = ctx.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(f0, t);
     o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    o.connect(this.env(ctx, t, peak, 0.003, dur, this.sfx));
+    o.connect(this.env(ctx, t, peak, 0.003, dur, this.dest));
     o.start(t); o.stop(t + dur + 0.05);
   }
 
   slap(ctx, t, freq, q, dur, peak) {
     const s = this.noiseSrc(ctx, t, dur);
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-    s.connect(f).connect(this.env(ctx, t, peak, 0.002, dur, this.sfx));
+    s.connect(f).connect(this.env(ctx, t, peak, 0.002, dur, this.dest));
   }
+
+  // Som do corpo: uma das versões, um pouco mais grave ou aguda a cada vez.
+  play(type, gain, rate = 1) {
+    if (gain < 0.004) return;
+    const ctx = this.go(type); if (!ctx) return;
+    const B = this.body[type], s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = B[Math.random() * B.length | 0]; s.playbackRate.value = rate * (0.92 + Math.random() * 0.16);
+    g.gain.value = gain;
+    s.connect(g).connect(this.dest);
+    s.start(ctx.currentTime + 0.002);
+  }
+
+  // near: 0..1, quanto se ouve daqui. pace: 0 andando, 1 no pique (mais curta, mais
+  // aguda e um pouco mais forte). force: 0..1.
+  step(near = 1, pace = 0.5) { this.play('step', near * (0.06 + 0.13 * pace), 0.85 + 0.35 * pace); }
+  scrape(near = 1, force = 0.7) { this.play('scrape', near * (0.07 + 0.2 * force), 1.15 - 0.25 * force); }
+  dig(near = 1, force = 0.7) { this.play('dig', near * (0.08 + 0.17 * force), 1.1 - 0.15 * force); }
+  slide(near = 1) { this.play('slide', near * 0.27); }
+  shoulder(near = 1, force = 0.7) { this.play('shoulder', near * (0.12 + 0.24 * force)); }
 
   // Chute e passe: baque grave do pé + estalo de couro, ambos proporcionais à força.
   // power 0..1; kind muda só o timbre (chute é mais encorpado).
@@ -207,12 +294,15 @@ export class Sound {
     this.slap(ctx, t, shot ? 1500 : 2200, 1.2, shot ? 0.07 : 0.045, 1.5 * ((shot ? 0.35 : 0.18) + 0.4 * p));
   }
 
-  // Toque de condução: curto e discreto, senão cansa.
-  touch(strength = 0.5) {
+  // Toque de condução: curto e discreto, senão cansa. part: parte do pé (touch.js). O
+  // peito do pé é o mais seco; o lado de dentro, redondo; o de fora, um tapinha; a
+  // sola quase não estala, abafa. Mais força, mais couro.
+  touch(strength = 0.5, part = 'dentro') {
     const ctx = this.go('touch'); if (!ctx) return;
-    const t = ctx.currentTime + 0.003;
-    this.thump(ctx, t, 230, 110, 0.05, 0.16 + 0.14 * strength);
-    this.slap(ctx, t, 2600, 1.5, 0.025, 0.08 + 0.07 * strength);
+    const t = ctx.currentTime + 0.003, [f0, f1, dur, low, hz, q, tail, high] = TOUCH[part] || TOUCH.dentro;
+    const up = 1 + 0.12 * strength + (Math.random() - 0.5) * 0.06;
+    this.thump(ctx, t, f0 * up, f1, dur, low * (0.5 + 0.75 * strength));
+    this.slap(ctx, t, hz * up, q, tail, high * (0.35 + 1.1 * strength));
   }
 
   // Bola chega e é dominada.
@@ -239,7 +329,7 @@ export class Sound {
     for (const [f, a, d] of parts) {
       const o = ctx.createOscillator(); o.type = 'sine';
       o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.01);
-      o.connect(this.env(ctx, t, a, 0.002, d, this.sfx));
+      o.connect(this.env(ctx, t, a, 0.002, d, this.dest));
       o.start(t); o.stop(t + d + 0.1);
     }
     this.thump(ctx, t, 170, 70, 0.12, 0.5);
@@ -257,14 +347,17 @@ export class Sound {
     this.thump(ctx, t, 110, 60, 0.12, 0.25 * k + 0.1);
   }
 
-  // Bote / carrinho: pancada seca.
-  tackle() {
+  // Bote: pancada seca, com o estalo da chuteira na bola. No carrinho e com o corpo
+  // ('slide', 'block') o baque pesa mais; no ombro ('shoulder') não há chuteira.
+  tackle(kind = 'poke') {
+    if (kind === 'shoulder') { this.shoulder(1, 1); return; }
     const ctx = this.go('tackle'); if (!ctx) return;
-    const t = ctx.currentTime + 0.003;
-    this.thump(ctx, t, 140, 55, 0.12, 0.45);
+    const t = ctx.currentTime + 0.003, k = kind === 'poke' ? 0.75 : 1.1;
+    this.thump(ctx, t, 150, 55, 0.08 + 0.04 * k, 0.5 * k);
+    this.slap(ctx, t, 1900, 0.9, 0.035, 0.3);
     const s = this.noiseSrc(ctx, t, 0.12);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
-    s.connect(f).connect(this.env(ctx, t, 0.25, 0.004, 0.12, this.sfx));
+    s.connect(f).connect(this.env(ctx, t, 0.22 * k, 0.004, 0.12, this.dest));
   }
 
   // Apito: tom agudo com o "trinado" da bolinha (modulação rápida de frequência).
@@ -295,7 +388,7 @@ export class Sound {
   }
   whistleShort() { this.whistle([[0, 0.22]], 'whistle'); }
   whistleKickoff() { this.whistle([[0, 0.45]], 'whistleKickoff'); }
-  whistleEnd() { this.whistle([[0, 0.3], [0.42, 0.3], [0.84, 0.9]], 'whistleEnd'); }
+  whistleEnd(half = 2) { this.whistle(half === 1 ? [[0, 0.3], [0.42, 0.8]] : [[0, 0.3], [0.42, 0.3], [0.84, 0.9]], 'whistleEnd'); } // intervalo: dois apitos; fim: três
 
   // Massa de vozes: ruído passando por três "formantes" de vogal aberta.
   voices(ctx, t, peak, attack, hold, release, formants, sweep = 1) {
@@ -342,9 +435,9 @@ export class Sound {
   // Depuração: toca cada som num OfflineAudioContext e mede o volume (RMS) do
   // resultado. Prova por código que cada som gera sinal, sem precisar de alto-falante.
   async selfTest() {
-    const names = ['kick', 'shot', 'touch', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'crowd'];
+    const names = ['kick', 'shot', 'touch', 'step', 'scrape', 'dig', 'slide', 'shoulder', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'crowd'];
     const out = {};
-    const saved = { ctx: this.ctx, master: this.master, game: this.game, sfx: this.sfx, crowdBus: this.crowdBus, ui: this.ui, comp: this.comp,
+    const saved = { ctx: this.ctx, master: this.master, game: this.game, sfx: this.sfx, crowdBus: this.crowdBus, ui: this.ui, comp: this.comp, sides: this.sides, dest: this.dest, body: this.body,
       noise: this.noise, brown: this.brown, crowdLow: this.crowdLow, crowdMid: this.crowdMid, counts: this.counts, played: this.played };
     for (const name of names) {
       const ctx = new OfflineAudioContext(1, 44100 * 2.5, 44100);

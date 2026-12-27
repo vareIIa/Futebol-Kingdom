@@ -153,12 +153,15 @@ export function printLines(g, lines, { x = 0, y = 0, w, h, color = 0x15181c, gap
     top += lh + (space / Math.max(1, n - 1)) * shrink;
   });
   g.restore();
-  if (worn > 0) {
-    g.save();
-    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = worn;
-    g.fillStyle = g.createPattern(wearTile(), 'repeat');
-    g.fillRect(x, y, w, h);
-    g.restore();
-  }
+  if (worn > 0) gasta(g, x, y, w, h, worn);
   return boxes;
+}
+
+// Fura o que já está impresso na caixa: as falhas mostram o que houver atrás do papel.
+export function gasta(g, x, y, w, h, worn = 0.6) {
+  g.save();
+  g.globalCompositeOperation = 'destination-out'; g.globalAlpha = worn;
+  g.fillStyle = g.createPattern(wearTile(), 'repeat');
+  g.fillRect(x, y, w, h);
+  g.restore();
 }

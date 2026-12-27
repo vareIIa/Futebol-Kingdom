@@ -1,6 +1,7 @@
 // Estádio: entorno, placas, arquibancadas, cobertura e torres de iluminação.
 import * as THREE from 'three';
-import { HL, HW, STAND, CORNERS, tagEnv } from './common.js';
+import { HL, HW, STAND, tagEnv } from './common.js';
+import { arquibancada } from './torcida/concreto.js';
 
 // Placas de publicidade com mensagens inventadas (nada de marcas reais).
 function boardTexture() {
@@ -32,8 +33,8 @@ function boardTexture() {
   return tex;
 }
 
-// Devolve { group, lamps }: lamps são os painéis acesos das torres (o brilho
-// muda com o horário).
+// Devolve { group, lamps, setLights, pinta }: lamps são os painéis acesos das torres (o brilho
+// muda com o horário); pinta põe as cores dos times nas faixas da arquibancada.
 export function buildStadium() {
   const grp = tagEnv(new THREE.Group());
   const ground = new THREE.Mesh(
@@ -41,14 +42,14 @@ export function buildStadium() {
     new THREE.MeshLambertMaterial({ color: 0x2c5f2c }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.02;
+  ground.position.y = -0.08; // (longe o bastante do gramado para a profundidade nunca confundir os dois)
   ground.receiveShadow = true;
   grp.add(ground);
   // Placas: uma faixa longa por lado, textura repetida.
   const tex = boardTexture();
-  const boardMat = (rep) => {
+  const leds = [], boardMat = (rep) => {
     const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rep, 1);
-    return new THREE.MeshBasicMaterial({ map: t }); // básico: placa de LED, não depende da luz
+    const m = new THREE.MeshBasicMaterial({ map: t }); leds.push(m); return m; // básico: placa de LED, não depende da luz
   };
   const back = new THREE.MeshLambertMaterial({ color: 0x15181e });
   const board = (len, x, z, ry) => {
@@ -67,60 +68,22 @@ export function buildStadium() {
   board(HL * 2 + 10, 0, HW + 4.2, Math.PI);
   for (const s of [-1, 1]) for (const c of [-1, 1]) board(HW - 6, s * (HL + 5.5), c * (HW / 2 + 3.5), -s * Math.PI / 2);
 
-  // Arquibancadas: blocos inclinados de concreto (poucas malhas grandes).
-  const concrete = new THREE.MeshLambertMaterial({ color: 0x7d838c });
-  const wall = new THREE.MeshLambertMaterial({ color: 0x2b3445 });
-  const stand = (len, rows, along, cx, cz, ry) => {
-    // along: 'x' arquibancada lateral (cresce em z), 'z' atrás do gol (cresce em x),
-    // 'r' girada por ry (cantos).
-    const depth = rows * STAND.rowDepth, rise = rows * STAND.rowRise;
-    const g = new THREE.Group();
-    // Cunha maciça: perfil (muro da frente + rampa dos degraus) extrudado no comprimento.
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 0); sh.lineTo(0, STAND.baseH); sh.lineTo(depth, STAND.baseH + rise); sh.lineTo(depth, 0); sh.closePath();
-    const wedge = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false });
-    wedge.rotateY(Math.PI / 2); // perfil vai para -z (para trás), extrusão para +x
-    wedge.translate(-len / 2, 0, 0);
-    g.add(new THREE.Mesh(wedge, concrete));
-    const front = new THREE.Mesh(new THREE.BoxGeometry(len, STAND.baseH, 0.3), wall);
-    front.position.set(0, STAND.baseH / 2, 0.1);
-    g.add(front);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(len, STAND.baseH + rise + 3, 0.6), wall);
-    back.position.set(0, (STAND.baseH + rise + 3) / 2, -depth - 0.3);
-    g.add(back);
-    // Orienta: a frente da arquibancada olha para o campo.
-    g.position.set(cx, 0, cz);
-    if (along === 'x') g.rotation.y = cz < 0 ? 0 : Math.PI;
-    else if (along === 'z') g.rotation.y = cx < 0 ? Math.PI / 2 : -Math.PI / 2;
-    else g.rotation.y = ry;
-    grp.add(g);
-    return { depth, rise };
-  };
-  const sideLen = HL * 2 + 24, endLen = HW * 2 + 14;
-  const far = stand(sideLen, STAND.rowsFar, 'x', 0, -HW - STAND.gapSide);
-  stand(sideLen, STAND.rowsNear, 'x', 0, HW + STAND.gapSide);
-  for (const s of [-1, 1]) stand(endLen, STAND.rowsEnd, 'z', s * (HL + STAND.gapEnd), 0);
-  // Cantos: arquibancada em diagonal que nasce no encontro das duas vizinhas.
-  // As partes que ficam fora do canto entram nas vizinhas e não aparecem; sem
-  // isso o céu aparecia entre as arquibancadas.
-  for (const c of CORNERS) {
-    const D = c.rows * STAND.rowDepth;
-    stand(2 * D + 4, c.rows, 'r', c.x, c.z, c.ry);
-  }
+  // Arquibancadas: degraus, escadas, túneis, muros e faixas (torcida/concreto.js).
+  const arq = arquibancada(); grp.add(arq.malha);
+  const sideLen = HL * 2 + 24, far = { depth: STAND.rowsFar * STAND.rowDepth, rise: STAND.rowsFar * STAND.rowRise };
 
-  // Cobertura da arquibancada principal (do outro lado da câmera).
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0xc9ced6, side: THREE.DoubleSide });
-  const roofD = far.depth * 0.75;
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(sideLen * 0.9, 0.35, roofD), roofMat);
-  roof.position.set(0, STAND.baseH + far.rise + 7, -HW - STAND.gapSide - far.depth + roofD / 2 - 0.5);
-  roof.rotation.x = -0.08;
-  grp.add(roof);
-  const colMat = new THREE.MeshLambertMaterial({ color: 0x59616e });
-  for (let i = -3; i <= 3; i++) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, STAND.baseH + far.rise + 7, 8), colMat);
-    col.position.set(i * sideLen * 0.13, (STAND.baseH + far.rise + 7) / 2, -HW - STAND.gapSide - far.depth - 0.2);
-    grp.add(col);
-  }
+  // Cobertura da arquibancada principal (do outro lado da câmera): telha clara, tesouras de
+  // ferro por baixo, testeira na beirada e pilares.
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0xd3d8df, emissive: 0x2a2f36 }), colMat = new THREE.MeshLambertMaterial({ color: 0x6b7480, emissive: 0x0d0f12 });
+  const roofD = far.depth * 0.75, roofL = sideLen * 0.9, roofY = STAND.baseH + far.rise + 7, roofZ = -HW - STAND.gapSide - far.depth + roofD / 2 - 0.5;
+  const cob = new THREE.Group(); cob.position.set(0, roofY, roofZ); cob.rotation.x = -0.08; grp.add(cob);
+  const peca = (w, h, d, x, y, z, m, rx = 0) => { const q = new THREE.BoxGeometry(w, h, d); q.rotateX(rx); q.translate(x, y, z); m.push(q); };
+  const ferro = [], telha = []; peca(roofL, 0.18, roofD, 0, 0.35, 0, telha); peca(roofL, 0.9, 0.16, 0, 0.1, roofD / 2, telha);
+  for (let i = 0, n = 18; i <= n; i++) { const x = (i / n - 0.5) * (roofL - 1); peca(0.14, 0.16, roofD - 0.4, x, -0.75, 0, ferro); peca(0.18, 0.2, roofD - 0.2, x, 0.18, 0, ferro); for (let k = 0; k < 6; k++) { const z = (k / 6 - 0.5) * roofD + roofD / 12; peca(0.09, 1.15, 0.09, x, -0.28, z, ferro, k % 2 ? 0.75 : -0.75); } }
+  for (const z of [-0.36, 0, 0.36]) peca(roofL - 1, 0.12, 0.12, 0, 0.12, z * roofD, ferro);
+  cob.add(new THREE.Mesh(junta(telha), roofMat), new THREE.Mesh(junta(ferro), colMat));
+  const pil = []; for (let i = -3; i <= 3; i++) { const q = new THREE.CylinderGeometry(0.35, 0.35, roofY, 10); q.translate(i * sideLen * 0.13, roofY / 2, -HW - STAND.gapSide - far.depth - 0.2); pil.push(q); }
+  grp.add(new THREE.Mesh(junta(pil), colMat));
 
   // Torres de iluminação nos cantos, com painéis acesos.
   const poleMat = new THREE.MeshLambertMaterial({ color: 0x4a515c });
@@ -177,15 +140,23 @@ export function buildStadium() {
   const screenBase = new THREE.Color(0xffffff);
   // Acende/apaga conforme o horário. Valores acima de 1 passam do limiar do
   // brilho no pós-processamento.
-  const shaded = [concrete, wall, roofMat, colMat].map((m) => [m, m.color.clone()]);
-  const setLights = (lamp, glow, screen, shade = 1) => {
+  const shaded = [...arq.mats, roofMat, colMat].map((m) => [m, m.color.clone()]);
+  const setLights = (lamp, glow, screen, shade = 1, boards = 1) => {
     for (const [m, c] of shaded) m.color.copy(c).multiplyScalar(shade);
     if (lamp > 0) lampMat.color.copy(lampBase).multiplyScalar(lamp); else lampMat.color.copy(off);
     glowMat.opacity = glow;
     for (const g of glows) g.visible = glow > 0.01;
     screenMat.color.copy(screenBase).multiplyScalar(screen);
+    arq.janelas.emissiveIntensity = lamp > 2 ? 0.95 : lamp > 0 ? 0.6 : 0.16;
+    for (const m of leds) m.color.setScalar(boards);
   };
-  return { group: grp, lampMat, lamps, setLights };
+  return { group: grp, lampMat, lamps, setLights, pinta: arq.pinta };
+}
+
+// Várias peças numa malha só: um desenho em vez de dezenas.
+function junta(l) {
+  const P = [], N = [], I = []; for (const g of l) { const o = P.length / 3; for (const v of g.attributes.position.array) P.push(v); for (const v of g.attributes.normal.array) N.push(v); for (const v of g.index.array) I.push(v + o); g.dispose(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); return g;
 }
 
 // Halo radial para os refletores.

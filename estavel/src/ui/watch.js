@@ -2,7 +2,7 @@
 // chute/passe no instante do contato, toque de condução, domínio e quique.
 // Só lê a partida. Chame tick() uma vez depois de cada match.step().
 //
-// Devolve uma lista de { type: 'kick'|'touch'|'trap'|'bounce', ... } do tick.
+// Devolve uma lista de { type: 'kick'|'touch'|'trap'|'bounce'|'duel', ... } do tick.
 
 export class Watch {
   constructor(match) {
@@ -15,6 +15,7 @@ export class Watch {
     const n = this.match.players.length;
     this.kick = new Array(n).fill(null);  // chute armado no tick anterior (tipo)
     this.touchT = new Array(n).fill(0);
+    this.duelT = new Array(n).fill(0);     // passos desde o último encosto no ombro a ombro
     this.owner = null;
     this.vy = 0;
     this.phase = this.match.phase;
@@ -36,6 +37,11 @@ export class Watch {
       // Toque de condução: o tempo do gesto da perna é rearmado.
       if (p.touchT > this.touchT[p.id] + 0.04 && m.owner === p) out.push({ type: 'touch', p, speed: p.speed });
       this.touchT[p.id] = p.touchT;
+      // Corpo com corpo: a trombada (e: quanto foi forte, 0..1) e, no ombro a ombro, o
+      // primeiro encosto e de novo de tempos em tempos enquanto dura.
+      if (this.duelT[p.id] > 0) this.duelT[p.id]--;
+      const e = p.baque > 1 ? Math.min(1, 0.25 + (p.baque - 1) / 4) : p.duel ? 0.6 : 0;
+      if (e && this.duelT[p.id] === 0) { this.duelT[p.id] = 24; out.push({ type: 'duel', p, e }); }
     }
 
     if (m.owner && m.owner !== this.owner && live && this.owner === null) {

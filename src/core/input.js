@@ -62,14 +62,14 @@ const NAV_RATE = 0.11;  // ...as seguintes (segundos)...
 const NAV_FAST = 0.05;  // ...e depois de NAV_WARM delas, para atravessar listas longas
 const NAV_WARM = 9;
 // Direção de menu dominante de um vetor (só um eixo, para não andar na diagonal).
-const navDir = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 0.5 ? 0
+const navDir = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 0.42 ? 0
   : Math.abs(x) > Math.abs(z) ? (x > 0 ? 2 : -2) : (z > 0 ? 1 : -1));
 
 // Teclado sem segundo analógico: com U (drible) segurado, WASD vira o analógico
 // direito (aimX/aimZ) e o jogador mantém o último rumo por no máximo isto (s).
 const KB_AIM_HOLD = 0.5;
 
-const DEAD_IN = 0.18;  // zona morta radial interna (absorve folga/drift do analógico)
+const DEAD_IN = 0.16;  // zona morta radial interna (absorve folga/drift do analógico)
 const DEAD_OUT = 0.05; // zona externa: muitos analógicos não chegam a 1.0 exato
 const TRIG_ON = 0.35;  // gatilho analógico conta como apertado a partir daqui...
 const TRIG_OFF = 0.25; // ...e só solta abaixo disto (histerese evita "tremer")
@@ -159,6 +159,15 @@ export function radial(x, y) {
   return [(x / m) * s, (y / m) * s];
 }
 
+// Analógico de andar: a mesma direção, com a força nascendo macia na borda da zona
+// morta (sem degrau nem quina) e chegando ao pique cheio no fim do curso. No meio
+// dele cabe o andar e o trote.
+const MOVE_POW = 1.45;
+export function stick(x, y) {
+  const [a, b] = radial(x, y), m = Math.hypot(a, b), k = m > 0 ? m ** (MOVE_POW - 1) : 0;
+  return [a * k, b * k];
+}
+
 // Hat: valor = -1 + 2·dir/7 (dir 0 = cima, sentido horário); fora de [-1, 1] = solto.
 const HAT_DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 function hat(v) {
@@ -188,6 +197,8 @@ export class Input {
     this.device = 'keyboard'; // 'keyboard' | 'pad' — última entrada, para a legenda
     this.onDeviceChange = null;
     this.lastInfo = '';
+    this.vibrate = true;     // opção "Vibração do controle"
+    this.buzz = { until: 0, amp: 0 }; // vibração em curso
     // Navegação de menu: toque travado até o sample() (some entre quadros lentos se
     // dependesse só da tecla segurada) e repetição ao segurar.
     this.navTap = 0; this.navHeld = 0; this.navNext = 0; this.navCount = 0;
@@ -287,7 +298,7 @@ export class Input {
     st.sprint = trigger(P.r2, 'r2');
     st.pagePrev = st.close; st.pageNext = st.sprint;
 
-    let [mx, mz] = radial(X[P.lx] || 0, X[P.ly] || 0);
+    let [mx, mz] = stick(X[P.lx] || 0, X[P.ly] || 0);
     if (!mx && !mz) {
       // Direcional digital: botões, eixo hat ou par de eixos, conforme o perfil.
       let dx = 0, dz = 0;
@@ -400,8 +411,13 @@ export class Input {
     this.poll();
     const k = this.keys;
     const has = (codes) => codes.some((c) => k.has(c));
-    let moveX = (has(KEYS.right) ? 1 : 0) - (has(KEYS.left) ? 1 : 0);
-    let moveZ = (has(KEYS.down) ? 1 : 0) - (has(KEYS.up) ? 1 : 0);
+    // Dois lados opostos ao mesmo tempo (quem vira depressa aperta um antes de soltar o
+    // outro): vale o último. Anulando, a virada passava por um instante parado.
+    let moveX = 0, moveZ = 0;
+    for (const c of k) {
+      if (KEYS.right.includes(c)) moveX = 1; else if (KEYS.left.includes(c)) moveX = -1;
+      else if (KEYS.down.includes(c)) moveZ = 1; else if (KEYS.up.includes(c)) moveZ = -1;
+    }
     if (moveX && moveZ) { moveX *= Math.SQRT1_2; moveZ *= Math.SQRT1_2; } // diagonal com módulo 1
     const now = performance.now() / 1000;
     // Teclado: U segurado transforma WASD no analógico direito; o jogador
@@ -520,9 +536,14 @@ export class Input {
   }
 
   // Vibração curta no controle ativo, só se ele é o dispositivo em uso.
+  // Uma nova corta a anterior: a mais fraca espera a mais forte acabar (a freada não
+  // apaga a do gol).
   // Melhor esforço: vibrationActuator existe no Chrome/Edge; Firefox e Safari ignoram.
   rumble(ms, strong, weak) {
-    if (this.device !== 'pad' || !this.active) return false;
+    if (!this.vibrate || this.device !== 'pad' || !this.active) return false;
+    const now = performance.now(), amp = Math.max(strong, weak);
+    if (now < this.buzz.until && amp < this.buzz.amp) return false;
+    this.buzz.until = now + ms; this.buzz.amp = amp;
     try {
       const gp = navigator.getGamepads()[this.active.index];
       const act = gp && gp.vibrationActuator;

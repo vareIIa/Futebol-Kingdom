@@ -2,6 +2,7 @@
 import { button, selector, describe, crest, stamp, nameLines, esc } from '../../../kit.js';
 import { themeOf, themeVars } from '../../../theme.js';
 import { teamOf, doll, me, plural, ofThe } from '../pecas.js';
+import { armario } from '../cenario.js';
 import { letters } from '../consultas/comum.js';
 import { clubPaper } from './clubes.js';
 import { stepMoney } from './acoes.js';
@@ -61,7 +62,8 @@ export function registerParadas(flow, app, run) {
         <div class="folha papel"><header>${crest(t, 58)}<b>${esc(t.name)}</b></header><p class="carta-texto">${esc(p.s.text)}</p>${stamp({ around: `${t.name.toLocaleUpperCase('pt-BR')} · DIRETORIA · `, center: 'RESCINDIDO', r: 5 })}${button({ id: 'go', act: 'go', label: 'Esvaziar o armário', strong: true, first: true })}</div></section>`;
     },
     act: { go }, start: go, startLabel: 'Seguir', theme: (p) => teamOf(p.s.club.id),
-    scene: () => ({ models: [me(run, { club: run.s && run.s.club ? run.s.club.id : undefined, pose: 'maos_cintura' })], view: 'corpo', side: -0.02 }),
+    // O armário dele, já sem nada dentro.
+    scene: () => { const id = run.s && run.s.club ? run.s.club.id : undefined; return { models: [me(run, { club: id, pose: 'maos_cintura' })], props: armario(teamOf(id), [], { x: -0.62, z: -0.72, yaw: 0.16 }), view: 'corpo', side: -0.02 }; },
   }, 'manager');
 
   // ---------- convites ----------

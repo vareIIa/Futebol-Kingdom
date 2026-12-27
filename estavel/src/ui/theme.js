@@ -156,6 +156,9 @@ export function themeOf(team) {
   return theme;
 }
 
+// Tema com as tintas dadas (o céu de um lugar): a letra é a que se lê melhor sobre elas.
+export const themeOfInks = (id, inks, main = inks[1]) => build(id, inks, worst(PAPER, inks) >= worst(INK, inks) ? PAPER : INK, main);
+
 export const gradient = (theme, dir = '180deg') => `linear-gradient(${dir} in oklab, ${theme.inks.map(hex).join(', ')})`;
 
 // Tema como variáveis CSS, para um elemento qualquer da tela (o cartaz inteiro ou

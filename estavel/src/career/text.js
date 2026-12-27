@@ -23,12 +23,13 @@ export const does = (id, one, many) => `${the(id)} ${isPlural(id) ? many : one}`
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // Troca {chave} pelo valor. {t} é o nome do time; {o t}, {do t}, {no t}, {ao t}, {pelo t} levam artigo;
-// {t:ganha|ganham} é o verbo no número do time.
-export function fill(s, v) {
-  return s.replace(/\{(\w+):([^|}]*)\|([^}]*)\}/g, (m, k, one, many) => (isPlural(v[k]) ? many : one)).replace(/\{(?:(o|do|no|ao|pelo) )?(\w+)\}/g, (m, art, k) => {
+// {t:ganha|ganham} é o verbo no número do time. frase: começa toda frase com maiúscula.
+export function fill(s, v, frase = true) {
+  const out = s.replace(/\{(\w+):([^|}]*)\|([^}]*)\}/g, (m, k, one, many) => (isPlural(v[k]) ? many : one)).replace(/\{(?:(o|do|no|ao|pelo) )?(\w+)\}/g, (m, art, k) => {
     if (v[k] == null) return m;
     return art ? form(art)(v[k]) : k === 't' || k === 'u' || k === 'rival' ? teamName(v[k]) : v[k];
-  }).replace(/(^|[.!?] )([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase());
+  });
+  return frase ? out.replace(/(^|[.!?] )([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()) : out;
 }
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export const listOf = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`);

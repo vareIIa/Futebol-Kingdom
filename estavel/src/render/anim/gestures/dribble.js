@@ -8,8 +8,10 @@
 // com a simulação e pode terminar um pouco depois dela (a saída do drible).
 import { angleDiff, clamp, lerpAngle } from '../../../sim/util.js';
 import { PLAYER, SIM_DT } from '../../../config.js';
+import { skillPorId } from '../../../sim/skills.js';
 import { smooth } from '../rig.js';
 import { applyGesture, gestureSpan } from '../timeline.js';
+import { mola } from '../upper.js';
 
 // Atraso das partes: a cabeça antecipa (olha para onde vai), o quadril lidera o
 // corpo, o tronco vem logo atrás e os braços por último.
@@ -157,6 +159,25 @@ export function dribbleGesture(v, t, hasBall, dt) {
   applyGesture(t, D.G, D.t, D.dir, 1, v.style.lag, D.scale);
 }
 
+// Drible pedido, bola ainda fora do pé (p.sklEsp, até 0,4 s): o corpo responde na hora.
+// O quadril baixa, os braços abrem, e os olhos e os ombros vão para o lado da finta (sem
+// finta de lado, para o da saída, conferindo por cima do ombro). Ao começar, o drible
+// parte desta pose, e ela se desfaz por baixo dele.
+function armaDrible(v, t, hasBall, dt) {
+  const p = v.p, E = hasBall && p.action === 'none' && p.sklEsp && p.sklEsp.id ? p.sklEsp : null, A = v.arma || (v.arma = { w: { x: 0, v: 0 }, l: { x: 0, v: 0 } });
+  if (!E && Math.abs(A.w.x) + Math.abs(A.l.x) < 0.003) { A.w.x = A.w.v = A.l.x = A.l.v = 0; return; }
+  if (E && A.id !== E.id + E.lado) {
+    const S = skillPorId(E.id), f = (S.fintas || []).find((q) => q.lado), r = S.saida.rumo;
+    A.id = E.id + E.lado; A.lado = E.lado * (f ? f.lado : 0.6 * Math.sign(r || S.fases[S.fases.length - 1].corpo.giro));
+  } else if (!E) A.id = null;
+  const w = mola(A.w, E ? 1 : 0, E ? 32 : 14, 1, dt), l = mola(A.l, E ? A.lado : 0, E ? 32 : 14, 1, dt);
+  // (Na pose de base também: a mistura das camadas, calma na corrida, o atrasaria 0,1 s.)
+  for (const P of [t, v.loco]) {
+    P.drop += 0.075 * w; P.lean -= 0.05 * w; P.nod -= 0.15 * w; P.abd += 0.2 * w; P.elL += 0.15 * w; P.elR += 0.15 * w;
+    P.head += 0.42 * l; P.twist -= 0.26 * l; P.sway += 0.07 * l; P.shift += 0.02 * l;
+  }
+}
+
 export function carryPose(v, t, hasBall, dt) {
   const p = v.p, gk = p.role === 'GK';
   // Condução curta ou marcação de frente: centro de gravidade baixo, braços abertos.
@@ -196,17 +217,16 @@ export function carryPose(v, t, hasBall, dt) {
     v.toqS = (v.toqS || 0) + (sgT * w - (v.toqS || 0)) * k(18);
     t.drop += 0.022 * v.toqW; t.shift -= 0.016 * v.toqS; t.sway += 0.03 * v.toqS;
     t.twist += (0.07 + 0.05 * fast) * v.toqS; t.lean -= (0.03 + 0.04 * fast) * v.toqW;
-    // Virada: o comando já aponta para o lado novo e o corpo ainda não virou. O
-    // tronco e a cabeça vão antes, o corpo baixa e deita para dentro, os braços
-    // abrem (o de fora mais): é o que se vê antes de a bola sair.
+    // Virada: o comando já aponta para o lado novo e o corpo ainda não virou: com a bola
+    // ele também baixa e abre os braços. (Olhar, ombros e a deitada: upper.js.)
     const yaw = lerpAngle(p.pFacing, p.facing, v.alpha), tvs = Math.hypot(p.tvx, p.tvz);
     const wa = tvs > 0.3 && p.action === 'none' ? angleDiff(yaw, Math.atan2(p.tvz, p.tvx)) : 0;
     const tW = clamp(wa / 1.2, -1, 1) * smooth(0.25, 0.7, Math.abs(wa));
     v.turnW = (v.turnW || 0) + (tW - (v.turnW || 0)) * k(Math.abs(tW) > Math.abs(v.turnW || 0) ? 16 : 9);
-    const q = v.turnW, aq = Math.abs(q);
-    t.twist -= 0.34 * q; t.roll += 0.15 * q; t.head += 0.35 * q; t.sway -= 0.06 * q;
-    t.drop += 0.055 * aq; t.abd += 0.22 * aq; t.abA -= 0.12 * q; t.elL += 0.15 * aq; t.elR += 0.15 * aq;
+    const aq = Math.abs(v.turnW);
+    t.drop += 0.055 * aq; t.abd += 0.12 * aq;
   } else v.lookD = undefined;
+  armaDrible(v, t, hasBall, dt);
   dribbleGesture(v, t, hasBall, dt);
   if (p.action === 'skill' && p.skill === 'spin' && hasBall) {
     // Giro: volta completa sobre a bola (a rotação do corpo inteiro).

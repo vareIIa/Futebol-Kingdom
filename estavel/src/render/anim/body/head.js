@@ -33,6 +33,14 @@ function rod(x, y, z, ax, ay, az, bx, by, bz, ra, rb) {
   const t = clamp((px * dx + py * dy + pz * dz) / (dx * dx + dy * dy + dz * dz), 0, 1), u = px - dx * t, v = py - dy * t, w = pz - dz * t;
   return Math.sqrt(u * u + v * v + w * w) - (ra + (rb - ra) * t);
 }
+// Pescoço: coluna, músculos da frente, trapézio, pomo. EIXO: o x em volta do qual ele é um anel.
+const EIXO = -0.022;
+function pescoco(x, y, z) {
+  let n = rod(x, y, z * 0.95, -0.016, -0.050, 0, -0.026, -0.230, 0, 0.0470, 0.0530);
+  n = smin(n, rod(x, y, z, -0.032, -0.040, 0.050, 0.012, -0.215, 0.018, 0.0085, 0.0095), 0.022);
+  n = smin(n, rod(x, y, z, -0.050, -0.060, 0.016, -0.050, -0.230, 0.060, 0.022, 0.030), 0.034);
+  return smin(n, ell(x - 0.0215, y + 0.1430, z, 0.0095, 0.0135, 0.0090), 0.016);
+}
 function sculpt(x, y, z) {
   z = Math.abs(z);
   let d = ell(x + 0.014, y - 0.036, z, 0.095, 0.0805, 0.0765);                               // crânio
@@ -58,12 +66,7 @@ function sculpt(x, y, z) {
   d = smin(d, rod(x, y, z, 0.0900, -0.0710, 0, 0.0790, -0.0658, 0.0230, 0.0072, 0.0016), 0.0065);
   d = smax(d, -rod(x, y, z, 0.1010, -0.0485, 0, 0.1000, -0.0555, 0, 0.0028, 0.0030), 0.0045);
   d = smax(d, -ell(x - 0.0985, y + 0.0820, z, 0.0085, 0.0040, 0.0190), 0.010);               // vinco sob o lábio
-  // Pescoço: coluna, músculos da frente, trapézio, pomo.
-  let n = rod(x, y, z * 0.95, -0.016, -0.050, 0, -0.026, -0.230, 0, 0.0470, 0.0530);
-  n = smin(n, rod(x, y, z, -0.032, -0.040, 0.050, 0.012, -0.215, 0.018, 0.0085, 0.0095), 0.022);
-  n = smin(n, rod(x, y, z, -0.050, -0.060, 0.016, -0.050, -0.230, 0.060, 0.022, 0.030), 0.034);
-  n = smin(n, ell(x - 0.0215, y + 0.1430, z, 0.0095, 0.0135, 0.0090), 0.016);
-  return smin(d, n, 0.018);
+  return smin(d, pescoco(x, y, z), 0.018);
 }
 
 // ---------- grade ----------
@@ -135,7 +138,7 @@ export function baseGrid(N, M) {
   // No pescoço cada fileira é um anel: o ponto só anda na horizontal, para longe
   // ou para perto do eixo.
   const ring = (j, k) => {
-    const i = at(j, k), ax = -0.022, a = angU(k / N);
+    const i = at(j, k), ax = EIXO, a = angU(k / N);
     let r = Math.hypot(P[i] - ax, P[i + 2]), hx = (P[i] - ax) / (r || 1), hz = P[i + 2] / (r || 1);
     const m = smooth(0.87, 0.95, T[j]); hx += (Math.cos(a) - hx) * m; hz += (Math.sin(a) - hz) * m;
     const l = Math.hypot(hx, hz) || 1; hx /= l; hz /= l;
@@ -340,3 +343,19 @@ export function jawWeight(x, y, z) {
 }
 // Parte do pescoço que ainda é cabeça (o resto segue a coluna).
 export const headWeight = (x, y) => smooth(-0.150, -0.098, y + 0.22 * (x - 0.02));
+// Quanto o queixo faz sombra na frente do pescoço.
+export const sobQueixo = (x, y) => 0.38 * smooth(-0.108, -0.122, y) * smooth(0.075, 0.03, x) * smooth(-0.01, 0.02, x);
+// Contorno do pescoço na altura y, para o decote da roupa terminar encostado nele: ponto no ângulo
+// a (0 na frente), a `dentro` metros da pele. w: peso do campo neck (faceWeights).
+export function noPescoco(y, a, w, dentro) {
+  const hx = Math.cos(a), hz = Math.sin(a), o = [0, 0, 0]; let r = 0.055;
+  for (let q = 0; q < 8; q++) r -= pescoco(EIXO + hx * r, y, Math.abs(hz * r)) * 0.9;
+  r -= dentro; FIELDS.neck(EIXO + hx * r, y, hz * r, o);
+  return [EIXO + hx * r + o[0] * w, y, hz * r + o[2] * w];
+}
+// Para onde a pele do pescoço aponta perto de um ponto.
+export function normalPescoco(x, y, z, o) {
+  const e = 0.0006, s = z < 0 ? -1 : 1, a = Math.abs(z), d = pescoco(x, y, a);
+  o[0] = pescoco(x + e, y, a) - d; o[1] = pescoco(x, y + e, a) - d; o[2] = (pescoco(x, y, a + e) - d) * s;
+  const l = Math.hypot(o[0], o[1], o[2]) || 1; o[0] /= l; o[1] /= l; o[2] /= l;
+}

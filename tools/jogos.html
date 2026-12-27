@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Os jogos da cidade em conta, sem 3D: traçado, física e corrida desenhados de cima.
+     No console: J.volta({ritmo}) mede a volta do piloto automático; J.corrida(seed) roda uma
+     corrida inteira e devolve tempos, batidas e ultrapassagens. -->
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Jogos: conta</title><style>body { margin: 0; background: #20242a; color: #f3f5f4; font: 14px/1.4 sans-serif; } canvas { display: block; } pre { margin: 8px; white-space: pre-wrap; }</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script></head>
+<body><canvas id="c" width="1500" height="860"></canvas><pre id="t"></pre>
+<script type="module">
+  import { pista, ritmo, onde, lugar, LARGADA } from '../src/jogos/kart/pista.js';
+  import * as V from '../src/jogos/veiculo.js';
+  const P = pista(), cv = document.getElementById('c'), g = cv.getContext('2d'), E = 9.4, ox = 750, oy = 430, X = (x) => ox + x * E, Z = (z) => oy + z * E;
+  const poli = (n) => { g.beginPath(); for (let i = 0; i <= P.n; i++) { const a = i % P.n, v = typeof n === 'function' ? n(a) : n; g.lineTo(X(P.x[a] - P.tz[a] * v), Z(P.z[a] + P.tx[a] * v)); } };
+  function mapa() {
+    g.fillStyle = '#2f5a3a'; g.fillRect(0, 0, cv.width, cv.height);
+    g.lineJoin = 'round'; for (const l of [-1, 1]) { poli((i) => (l < 0 ? -P.me[i] : P.md[i])); g.strokeStyle = '#e8483a'; g.lineWidth = 3; g.stroke(); }
+    for (let i = 0; i < P.n; i++) { const b = (i + 1) % P.n; g.strokeStyle = '#4a4f57'; g.lineWidth = P.w[i] * 2 * E; g.beginPath(); g.moveTo(X(P.x[i]), Z(P.z[i])); g.lineTo(X(P.x[b]), Z(P.z[b])); g.stroke(); }
+    for (const [l, q] of [[-1, P.zebra[0]], [1, P.zebra[1]]]) for (let i = 0; i < P.n; i++) if (q[i]) { const v = l * (P.w[i] + 0.4); g.fillStyle = i % 2 ? '#fff' : '#e8483a'; g.fillRect(X(P.x[i] - P.tz[i] * v) - 4, Z(P.z[i] + P.tx[i] * v) - 4, 8, 8); }
+    for (let i = 0; i < P.n; i++) { const b = (i + 1) % P.n, h = 220 - (P.vl[i] - 6) * 14; g.strokeStyle = `hsl(${h} 90% 60%)`; g.lineWidth = 4; g.beginPath(); g.moveTo(X(P.x[i] - P.tz[i] * P.linha[i]), Z(P.z[i] + P.tx[i] * P.linha[i])); g.lineTo(X(P.x[b] - P.tz[b] * P.linha[b]), Z(P.z[b] + P.tx[b] * P.linha[b])); g.stroke(); }
+    const q = Math.round(LARGADA / P.ds); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(X(P.x[q] + P.tz[q] * P.w[q]), Z(P.z[q] - P.tx[q] * P.w[q])); g.lineTo(X(P.x[q] - P.tz[q] * P.w[q]), Z(P.z[q] + P.tx[q] * P.w[q])); g.stroke();
+    g.fillStyle = '#fff'; g.font = '13px sans-serif'; for (let i = 0; i < P.n; i += 20) g.fillText(`${i}`, X(P.x[i]) - 8, Z(P.z[i]) + 4);
+  }
+  mapa();
+  const raio = Math.max(...P.k.map(Math.abs));
+  document.getElementById('t').textContent = `volta ${P.L.toFixed(1)} m · ideal ${P.tl.toFixed(2)} s · menor raio ${(1 / raio).toFixed(1)} m · vel ${Math.min(...P.vl).toFixed(1)} a ${Math.max(...P.vl).toFixed(1)} m/s · barreira ${Math.min(...P.me.map((v, i) => v - P.w[i])).toFixed(2)} / ${Math.min(...P.md.map((v, i) => v - P.w[i])).toFixed(2)}`;
+  const { Corrida, DT } = await import('../src/jogos/kart/corrida.js');
+  // Um kart sozinho, dirigido pelo piloto automático: tempos de volta e por onde passou.
+  function volta(o = {}, voltas = 4) {
+    const C = new Corrida({ modo: 'recorde', voltas, pilotos: [{ nome: 'eu', ritmo: 1, mao: 1, ...o }], seed: o.seed || 1 }), k = C.karts[0], rastro = []; let i = 0, solto = 0, fora = 0, bate = 0;
+    while (C.fase !== 'fim' && ++i < 120 * 240) { C.passo(DT, null); if (i % 6 === 0) rastro.push([k.v.x, k.v.z, k.v.u, k.chao]); solto += k.v.derrapa > 0.3; fora += k.chao === 'grama'; bate += C.sinais.filter((s) => s.tipo === 'barreira').length; C.sinais.length = 0; }
+    return { voltas: k.voltas.map((t) => +t.toFixed(2)), top: Math.max(...rastro.map((r) => r[2])).toFixed(1), min: Math.min(...rastro.slice(40).map((r) => r[2])).toFixed(1), solto: (solto / i).toFixed(2), fora: (fora / 120).toFixed(1), bate, rastro };
+  }
+  function corrida(seed = 1, pilotos = null, voltas = 3) {
+    const lista = pilotos || [{ nome: 'eu', ritmo: 0.95, mao: 0.9 }, ...['Tiziu', 'Barreto', 'Neco', 'Lira', 'Dudu'].map((nome, i) => ({ nome, ritmo: 0.99 - i * 0.025, coragem: 0.3 + 0.15 * i, mao: 0.8 - 0.08 * i }))];
+    const C = new Corrida({ modo: 'corrida', voltas, pilotos: lista, seed }), n = {}, trocas = []; let i = 0, ant = '', pior = 0; const t0 = performance.now(), rastros = C.karts.map(() => []);
+    while (C.fase !== 'fim' && ++i < 120 * 300) { C.passo(DT, null); for (const s of C.sinais) n[s.tipo] = (n[s.tipo] || 0) + 1; C.sinais.length = 0; const o = C.ordem.map((k) => k.id).join(''); if (o !== ant) { if (C.t > 6) trocas.push(+C.t.toFixed(0)); ant = o; } if (i % 12 === 0) C.karts.forEach((k, q) => rastros[q].push([k.v.x, k.v.z])); for (const k of C.karts) if (!Number.isFinite(k.v.x)) throw new Error('NaN ' + k.id); }
+    return { ms: +(performance.now() - t0).toFixed(0), t: +C.t.toFixed(1), res: C.resultado().map((r) => `${r.nome} ${r.t.toFixed(1)} (${r.melhor.toFixed(2)})`), n, trocas: trocas.length, rastros, C };
+  }
+  const risca = (r, cor = '#fff') => { g.strokeStyle = cor; g.lineWidth = 1.5; g.beginPath(); r.forEach(([x, z]) => g.lineTo(X(x), Z(z))); g.stroke(); };
+  window.J = { volta, corrida, risca, Corrida, DT, P, V, g, X, Z, E, mapa, ritmo, onde, lugar, LARGADA };
+</script></body></html>

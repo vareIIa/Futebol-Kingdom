@@ -18,7 +18,7 @@
   <script type="module">
     import {
       SKILLS, BASE, PARTES, GESTOS, DIRECOES, MODS, PONTO_CONDUCAO, ALCANCE_PERNA,
-      bolaNoInstante, velocidadeDaBola, corpoNoInstante, toquesDe, duracao, janelaEm, efeitoNoBote,
+      bolaNoInstante, velocidadeDaBola, corpoNoInstante, corpoDoDrible, caminhoDoDrible, toquesDe, duracao, janelaEm, efeitoNoBote,
       estrelasDe, dribblesPara, resolverComando, promover, podeEmendar, execucao, chanceFinta,
       escolherDribleIA, chaveComando, textoComando, setorDe, EFEITO_FINTA,
     } from '../src/sim/skills.js';
@@ -187,7 +187,7 @@
       const c = SKILLS.corte;
       if (janelaEm(c, 0.12) !== 'protegido' || efeitoNoBote(c, 0.12).estado !== 'passa') f('janelaEm/efeitoNoBote no protegido do corte');
       if (janelaEm(c, 0.07, { protecao: 0.5 }) === 'protegido') f('proteção não encolhe com o marcador cercando');
-      if (efeitoNoBote(c, 0.25).bonus <= 0) f('vulnerável sem bônus no bote');
+      if (efeitoNoBote(c, 0.4).bonus <= 0) f('vulnerável sem bônus no bote');
     });
 
     // 8. Compostos: o começo é igual ao do prefixo até o ponto de decisão.
@@ -349,6 +349,26 @@
         if (Math.abs(e.s + n.s) > 1e-9) f(`${sk.id}: espelho não inverte o lado`);
         const c = corpoNoInstante(sk, T);
         if (Math.abs(wrap(c.rumo - sk.saida.rumo)) > 0.25) f(`${sk.id}: corpoNoInstante termina fora do rumo`);
+      }
+    });
+
+    // 14. O corpo que obedece à ficha: chega ao rumo da saída dentro dos limites do gesto
+    // (docs/movimento.md), entrando na velocidade de referência.
+    regra('corpoSimulado', (f) => {
+      for (const sk of Object.values(SKILLS)) {
+        const C = caminhoDoDrible({ x: 0, z: 0, vx: sk.vRef, vz: 0, ax: 0, az: 0, facing: 0, w: 0 }, corpoDoDrible(sk, {}, 0, sk.vRef), 0);
+        const n = Math.min(C.n, Math.round(duracao(sk) * 60)), volta = sk.fases.some((x) => Math.abs(x.corpo.giro) > 3.3);
+        let am = 0, jm = 0, wm = 0, gm = 0;
+        for (let i = 1; i <= n; i++) {
+          am = Math.max(am, Math.hypot(C.ax[i], C.az[i])); jm = Math.max(jm, Math.hypot(C.ax[i] - C.ax[i - 1], C.az[i] - C.az[i - 1]));
+          wm = Math.max(wm, Math.abs(C.w[i]) * 180 / Math.PI); gm = Math.max(gm, Math.abs(C.w[i] - C.w[i - 1]) * 180 / Math.PI);
+        }
+        const e = Math.abs(wrap(Math.atan2(C.vz[n], C.vx[n]) - sk.saida.rumo));
+        if (e > 0.25) f(`${sk.id}: o corpo sai ${r2(e)} rad fora do rumo`);
+        if (am > 32) f(`${sk.id}: aceleração de ${r2(am)} m/s²`);
+        if (jm > 12) f(`${sk.id}: a aceleração muda ${r2(jm)} m/s² num passo`);
+        if (wm > (volta ? 750 : 550)) f(`${sk.id}: gira a ${r2(wm)} graus/s`);
+        if (gm > 110) f(`${sk.id}: o giro muda ${r2(gm)} graus/s num passo`);
       }
     });
 

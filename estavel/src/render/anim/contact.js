@@ -4,10 +4,13 @@
 // Depois vem a altura do quadril, a perna de apoio plantada e a garantia de que
 // nenhum tornozelo fica abaixo do gramado.
 import * as THREE from 'three';
-import { PLAYER, SIM_DT } from '../../config.js';
+import { MOVE, PLAYER, SIM_DT } from '../../config.js';
 import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
 import { peNaBola } from '../../sim/touch.js';
-import { ANK, FOOT, IKO, LMAX, LegKin, SHIN, chutando, footDrop, lerp, smooth } from './rig.js';
+import { voando } from '../../sim/acrobatics.js';
+import { ALTO, ANK, FOOT, IKO, LMAX, LegKin, SHIN, chutando, footDrop, lerp, smooth } from './rig.js';
+import { PISA_MIN, curva } from './passos.js';
+import { mola } from './upper.js';
 import { ankleIK, footPt, legExact, supportAt } from './gestures/kick.js';
 import { skillFeet, skillOverlay } from './gestures/skill.js';
 
@@ -20,16 +23,10 @@ const LUNGE_H = 0.16, LUNGE_F = 0.12;
 // fica nela (num empurrão, só o contato; com a sola, a puxada) e o mínimo que
 // leva para voltar à passada.
 const LEAD = 0.2, HOLD = 0.017, PISA = 0.05, BACK = 0.17;
-const RCV_R = 0.72; // distância em que a posse começa e o pé encontra a bola no domínio (m)
-
-// Um passo dt do canal j (posição x, velocidade u) na cúbica que chega a X com
-// velocidade V em T s.
-function curva(x, u, j, X, V, T, dt) {
-  if (dt >= T) { x[j] = X; u[j] = V; return; }
-  const a = dt / T, a2 = a * a, a3 = a2 * a, x0 = x[j], u0 = u[j];
-  x[j] = (2 * a3 - 3 * a2 + 1) * x0 + (a3 - 2 * a2 + a) * T * u0 + (3 * a2 - 2 * a3) * X + (a3 - a2) * T * V;
-  u[j] = (6 * a2 - 6 * a) / T * (x0 - X) + (3 * a2 - 4 * a + 1) * u0 + (3 * a2 - 2 * a) * V;
-}
+// Domínio (s): quanto antes o pé vai ao encontro da bola. VPE: velocidade com que
+// um pé vai à bola (m/s, no corpo); a distância e ela dizem quando ele tem de sair
+// (saindo tarde, saltava). VMAX: a que nenhuma perna passa (limitaPes); a do chute, mais.
+const RCV = 0.3, VPE = 12, VMAX = 22, VCHUTE = 36;
 
 // Chuteira (tornozelo em x[0], x[1], x[2], virada de psi para a direita) que
 // entraria na bola: sai de lado, rente a ela, e perde a velocidade que a levava
@@ -126,36 +123,36 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     // perto do contato da linha do tempo.
     const w = Math.exp(-((v.tk.tr / 0.06) ** 2));
     reachLeg(v.tackleLeg, fwd - 0.08, side - v.tk.dir * 0.05, 0.1, w);
-  } else if (hasBall && p.role !== 'GK' && ball.y < 0.6) { // (bola nas mãos no lateral: nenhum pé vai nela)
+  } else if (hasBall && p.role !== 'GK' && (ball.y < 0.6 || p.tp)) { // (bola nas mãos no lateral: nenhum pé vai nela)
     hasBallReach();
   } else if (!hasBall && p.role !== 'GK' && p.action === 'none') receiveReach();
   function receiveReach() {
-    // Domínio: bola solta e rasteira vindo para ele (o passe, ou ele chegando
-    // nela). O pé do lado em que ela vai passar vai ao encontro dela com a parte
-    // de dentro (onde ela vai estar quando entrar no alcance da posse), esticando a
-    // perna e afundando se precisar, e chega lá junto com ela. O primeiro toque
-    // (plannedTouch) parte do peso em que ele está.
-    const M = v.constructor.match;
-    let tc = 9, pf = 0, ps = 0, b = 0;
-    if (M && !M.owner && ball.y < 0.4 && fwd * fwd + side * side < 9) {
-      const rvx = ball.vx - p.vx, rvz = ball.vz - p.vz, rf = rvx * cy + rvz * sy, rs = cy * rvz - sy * rvx;
-      const a2 = rf * rf + rs * rs, b2 = 2 * (fwd * rf + side * rs), c2 = fwd * fwd + side * side - RCV_R * RCV_R;
-      if (a2 > 0.25 && b2 < 0) {
-        const disc = b2 * b2 - 4 * a2 * c2;
-        tc = disc >= 0 ? Math.max(0, (-b2 - Math.sqrt(disc)) / (2 * a2)) : -b2 / (2 * a2);
-        pf = fwd + rf * tc; ps = side + rs * tc; b = Math.atan2(-rs, -rf);
-      }
-    }
-    if (tc >= 0.24 && !TQ[0].m && !TQ[1].m) return;
-    const leg = ps >= 0 ? 1 : 0;
+    // Domínio: bola solta vindo para ele (o passe, ou ele chegando nela), no chão ou
+    // quicando baixo. O pé combinado (carry.js, preparaPe) vai ao encontro dela com a
+    // parte combinada, no ponto e na altura em que ela vai estar, esticando a perna e
+    // afundando se precisar, e chega lá junto com ela. O primeiro toque (plannedTouch)
+    // parte do peso em que ele está.
+    const M = v.constructor.match, tc = M && !M.owner && p.rcvN > 0 ? (p.rcvN + 0.5 - alpha) * SIM_DT : 9;
+    if (tc >= RCV && !TQ[0].m && !TQ[1].m) return;
     passada();
     for (let i = 0; i < 2; i++) {
-      if (i === leg && tc < 0.24 && pf > -0.2 && (TQ[i].m || !v.gaitTmp[i].st || v.standing || tc < 0.1)) {
-        peNaBola(PE, 'dentro', i, pf, ps, b);
-        TQ[i].b = yaw + b;
-        indo(i, Math.max(tc, dt), 0, 0, false, false);
-      } else voltando(i);
+      if (tc < RCV && i === p.rcvFoot) {
+        peNaBola(PE, p.rcvK, i, p.rcvF, p.rcvS, p.rcvB, p.rcvY);
+        if (TQ[i].m || !v.gaitTmp[i].st || v.standing || tc < precisa(i)) {
+          TQ[i].b = yaw + p.rcvB;
+          indo(i, Math.max(tc, dt), 0, 0, false, false);
+          continue;
+        }
+      }
+      voltando(i);
     }
+  }
+  // Quanto tempo o pé i leva até o ponto PE sem passar de VPE: ele vem de onde a
+  // passada o tem, e no chão ainda anda para trás com o corpo enquanto espera.
+  function precisa(i) {
+    const Q = TQ[i], x = Q.m ? Q.x : Q.g, u = Q.m ? Q.u : Q.h, df = PE.f - x[0], ds = PE.s - x[1], D = Math.hypot(df, ds);
+    const foge = D > 1e-3 ? Math.max(0, -(df * u[0] + ds * u[1]) / D) : 0;
+    return clamp(1.5 * (D + 0.017 * foge) / (VPE - 0.25 * foge), 0.09, LEAD);
   }
   // Onde a passada põe cada pé neste quadro, e com que velocidade.
   function passada() {
@@ -190,8 +187,6 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     curva(x, u, 3, PE.psi, 0, T, dt); curva(x, u, 4, 1, 0, T, dt);
     pousa(i);
   }
-  // Quanto falta para o pé i, no ar, pisar (s).
-  function pisaEm(i) { return (1 - v.gaitTmp[i].a) * (1 - v.gait.duty) * 2 * Math.PI / Math.max(6, v.phRate); }
   // Pé voltando à passada: some só a diferença, no tempo que falta para ele pisar.
   // (Se pisar antes, pisa onde está: locomotion.js trava o pé ali.)
   function voltando(i) {
@@ -199,8 +194,10 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     if (!Q.m) return;
     if (Q.m !== 3) {
       const G = v.gaitTmp[i];
-      Q.m = 3; Q.T = Math.max(p.touchKind === 'sola' ? BACK + 0.03 : BACK, G.st ? 0 : Math.min(0.22, pisaEm(i)));
+      Q.m = 3; Q.T = Math.max(p.touchKind === 'sola' ? BACK + 0.03 : BACK, G.st ? 0 : Math.min(0.22, G.falta));
     }
+    // (Já pisou, e pisou onde estava: não anda mais.)
+    if (v.gaitTmp[i].st) for (let j = 0; j < 2; j++) { o[j] = 0; u[j] = Q.h[j]; }
     for (let j = 0; j < 5; j++) { x[j] = o[j]; u[j] -= Q.h[j]; curva(x, u, j, 0, 0, Q.T, dt); x[j] += Q.g[j]; u[j] += Q.h[j]; }
     if ((Q.T -= dt) <= 0) { Q.m = 0; return; }
     pousa(i);
@@ -284,24 +281,33 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     passada();
     for (let i = 0; i < 2; i++) {
       const Q = TQ[i];
-      if (age < hold && p.touchSide === i) {
+      // (E solta a tempo, se o próximo toque já é do mesmo pé.)
+      // (E o que ainda não chegou nela, num toque de emergência, chega: limitaPes.)
+      // (Alta, foi o peito ou a coxa: o pé só vai quando ela descer.)
+      if (ball.y < 0.6 && (age < (N && N.foot === i ? Math.min(hold, Math.max(HOLD, age + tc - 0.1)) : hold) || (Q.m === 2 && age < 0.05 && v.peFalta && v.peFalta[i] > 0.04)) && p.touchSide === i) {
         // (O pé segue virado como chegou, no mundo: o rumo do empurrão de verdade só se sabe no contato.)
         const b = angleDiff(yaw, Q.m === 1 || Q.m === 2 ? Q.b : p.touchAng), rvx = ball.vx - p.vx, rvz = ball.vz - p.vz;
         if (!Q.m) Q.b = p.touchAng;
         peNaBola(PE, p.touchKind || 'dentro', i, fwd, side, b, ball.py + (ball.y - ball.py) * alpha);
         indo(i, Math.max(dt, 0.02 - age), clamp(rvx * cy + rvz * sy, -4, 4), clamp(cy * rvz - sy * rvx, -4, 4), false, true);
         touching = true;
-      } else if (N && N.foot === i && tc < LEAD && (tc < 0.09 || (v.gaitTmp[i].st ? Q.m === 1 && Q.x[4] > 0.4 : Q.m === 1 || pisaEm(i) > tc - 0.09))) {
-        // (Pé que ainda pisa antes do toque: pisa primeiro; puxado já, ia arrastado.)
-        peNaBola(PE, N.kind, i, N.f, N.s, N.b, N.y);
+      } else if (N && N.foot === i && N.y < 0.6 && tc < LEAD && saiJa(i, N, tc)) {
         // O pé chega na bola já com a velocidade que vai dar a ela (em relação ao corpo na hora).
-        const ax = p.tvx - p.vx, az = p.tvz - p.vz, k = Math.max(0, 1 - PLAYER.accel * tc / Math.max(0.1, Math.hypot(ax, az)));
+        const ax = p.tvx - p.vx, az = p.tvz - p.vz, k = Math.max(0, 1 - MOVE.lat * tc / Math.max(0.1, Math.hypot(ax, az)));
         const wx = 0.15 * p.tvx + ax * k, wz = 0.15 * p.tvz + az * k, w = Math.hypot(wx, wz);
         const e = N.kind === 'sola' ? 0 : clamp(w, 1, 3.5), r = w > 1 ? Math.atan2(wz, wx) - yaw : N.b;
         Q.b = yaw + N.b;
         indo(i, Math.max(dt, tc), e * Math.cos(r), e * Math.sin(r), N.kind === 'sola', false);
       } else voltando(i);
     }
+  }
+  // Hora de o pé i sair para o toque N, a tc s dele? O que ainda pisa antes, pisa
+  // primeiro (puxado já, ia arrastado), se depois der tempo; o que está no chão fica
+  // até o último instante em que ainda chega sem saltar (precisa). Deixa o ponto em PE.
+  function saiJa(i, N, tc) {
+    const Q = TQ[i], G = v.gaitTmp[i];
+    peNaBola(PE, N.kind, i, N.f, N.s, N.b, N.y);
+    return tc < precisa(i) || (G.st ? Q.m === 1 && Q.x[4] > 0.4 : Q.m === 1 || G.falta > tc - 0.12);
   }
   v.touching = touching;
 
@@ -367,14 +373,32 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     v.condH = v.condH === undefined ? fora : v.condH + (fora - v.condH) * (1 - Math.exp(-12 * dt));
     ground = v.locoH + v.condH;
   } else v.condH = undefined;
-  // Altura final do quadril.
   const body = v.body.position;
+  // Saída de um drible: o quadril parte da altura em que ele o deixou (skill.js, entrega).
+  const SK = v.sk;
+  if (SK && SK.dH && (p.kickT > 0 || (p.action !== 'none' && p.action !== 'skill'))) SK.dH = 0;
+  if (SK && SK.hand && SK.dH !== 0 && t.fly < 0) {
+    if (TQ[0].q !== v.nq) ground = v.locoH; // (os pés já são os da passada: a altura também)
+    if (!SK.dH) SK.dH = { x: clamp(body.y - ground, -0.15, 0.15), v: 0 };
+    ground += mola(SK.dH, 0, 16, 1, dt);
+    if (Math.abs(SK.dH.x) < 1e-3 && Math.abs(SK.dH.v) < 0.01) SK.dH = 0;
+  }
+  // De volta ao chão depois de saltar: os joelhos cedem com a queda e o corpo sobe de novo.
+  const pouso = t.fly < 0 && v.pouso;
+  if (pouso) {
+    ground = v.locoH; // (os pés já são os da passada: a altura também)
+    pouso.x ??= clamp(body.y - ground, -0.15, 0.15);
+    ground += Math.max(-0.2, mola(pouso, 0, 14, 1, dt));
+    if (Math.abs(pouso.x) < 1e-3 && Math.abs(pouso.v) < 0.02) v.pouso = null;
+  } else v.pouso = null;
+  // Altura final do quadril.
   if (t.fly >= 0) {
     // No ar (mergulho, salto) ou levantando: a altura vem da pose, suavizada.
-    const r = p.action === 'header' ? 40 : 22;
-    body.y += (t.fly - body.y) * (1 - Math.exp(-r * dt));
+    const r = p.action === 'dive' || p.action === 'queda' || (v.gk && p.downT > 0) ? 60 : 22; // (a queda do goleiro já é a da gravidade)
+    body.y = voando(p) ? t.fly : body.y + (t.fly - body.y) * (1 - Math.exp(-r * dt)); // (indo na bola pelo ar a altura é exata: ele tem hora marcada com ela)
     v.airborne = true;
-  } else if (v.airborne && Math.abs(body.y - ground) > 0.03) {
+  } else if (pouso) body.y = ground;
+  else if (v.airborne && Math.abs(body.y - ground) > 0.03) {
     body.y += (ground - body.y) * (1 - Math.exp(-22 * dt));
   } else if (v.actW > 0.02) {
     // Entrando e saindo de um gesto, a altura muda de regra: um instante de
@@ -390,8 +414,8 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
   if (KK && t.fly < 0) {
     supportAt(KK, KK.el, rx, rz, cy, sy, c, v.hRef - 0.01, SUP);
     const wH = smooth(0, 0.05, KK.el) * (1 - smooth(KK.tRel0, KK.D, KK.el));
-    // (a regra geral, sem o piso do gesto, deixava o corpo afundar)
-    body.y = lerp(Math.max(body.y, v.hRef - 0.05), SUP.H, wH);
+    // (A regra geral, sem o piso do gesto, deixava o corpo afundar. Pousado o pé do chute, a altura é a da passada.)
+    body.y = lerp(v.chutePousou ? v.locoH : Math.max(body.y, v.hRef - 0.05), SUP.H, wH);
   }
   // Pé de apoio resolvido com a altura real (com a suavização acima, resolver
   // com a altura pedida deixava o pé atravessar o chão).
@@ -401,6 +425,15 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
   if (KK && t.fly < 0) {
     // Pé de apoio plantado ao lado da bola (o corpo passa por cima dele).
     const s = KK.sup, S = s ? 'R' : 'L';
+    // Perna que já é da passada (o apoio depois que saiu; a do chute depois que pousou): o pé fica
+    // onde ela o pôs, com a altura de verdade do quadril.
+    const daPassada = (i) => {
+      const F = v.feet[i], X = i ? 'R' : 'L';
+      K.exact(i, F.f, F.s, F.y, hipY, true);
+      K.take(i, 1);
+      c['an' + X] = F.pitch; c['am' + X] = F.mix;
+    };
+    if ((KK.run >= 0.15 || KK.anda) && (KK.solto || KK.el >= KK.tOff)) daPassada(s);
     if (SUP.w > 0) {
       // (Cinemática exata: a perna de apoio gira no quadril, hy, para o pé não girar com a pelve.)
       const LS = ankleIK(c, hipY, s, SUP.f, SUP.y, SUP.s);
@@ -419,18 +452,16 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
         KK.landEl = KK.el; KK.Lx = anK[12]; KK.Lz = anK[14];
       }
       const a = Math.max(smooth(KK.tLandK - 0.09, KK.tLandK, KK.el), KK.landEl === undefined ? 0 : smooth(KK.landEl, KK.landEl + 0.03, KK.el));
-      // Solta quando a corrida tira o pé do chão (sem arrastar o pé plantado).
-      // (Parado, fica plantado até o fim: a espera parada continua dali, kick.js.)
-      if (KK.offK === undefined && KK.run >= 0.15 && KK.el > KK.tRel0 + 0.04 &&(v.feet[KK.i].wc < 0.5 || KK.el > KK.D - 0.07)) KK.offK = KK.el;
-      const wL = a * (KK.offK === undefined ? 1 : 1 - smooth(KK.offK + 0.012, KK.offK + 0.07, KK.el));
-      if (wL > 0) {
+      if (v.chutePousou) {
+        // Correndo, dali em diante ela é da passada, que a pôs no mesmo lugar (passos.js).
+        daPassada(KK.i);
+      } else if (a > 0) {
+        // (Parado, fica plantado até o fim: a espera continua dali, kick.js.)
         const dx = KK.Lx - rx, dz = KK.Lz - rz;
-        // (ao soltar, o calcanhar sobe: a corrida leva o pé pelo ar, não arrastando)
-        const up = KK.offK === undefined ? 0 : 0.1 * smooth(KK.offK - 0.01, KK.offK + 0.03, KK.el);
-        K.plantIK(KK.i, dx * cy + dz * sy, cy * dz - sy * dx, FOOT + 0.07 * (1 - a) + up, hipY);
-        K.take(KK.i, wL);
-        c['an' + K2] += (0.08 * (1 - a) - c['an' + K2]) * wL;
-        c['am' + K2] *= 1 - wL;
+        K.plantIK(KK.i, dx * cy + dz * sy, cy * dz - sy * dx, FOOT + 0.07 * (1 - a), hipY);
+        K.take(KK.i, a);
+        c['an' + K2] += (0.08 * (1 - a) - c['an' + K2]) * a;
+        c['am' + K2] *= 1 - a;
       }
     }
     if (p.role !== 'GK' && KK.Ax !== undefined && KK.el < KK.T + 0.1) {
@@ -487,8 +518,8 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
   }
   // Último cuidado: nenhum tornozelo abaixo do chão. A perna que passa por
   // baixo do corpo (chute com o quadril baixo, giro) dobra o joelho em vez de
-  // atravessar o gramado. (No cabeceio também: ele sai e volta do chão.)
-  if (t.fly < 0 || p.action === 'header') {
+  // atravessar o gramado. (Pelo ar também: ele sai e volta do chão.)
+  if (t.fly < 0 || voando(p)) {
     for (let i = 0; i < 2; i++) {
       // A cinemática inversa não conta o giro da perna (hy): mira, confere com a
       // direta e corrige o alvo pela diferença (duas voltas bastam).
@@ -497,14 +528,15 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
         // Perna do chute: arma fora do chão, desce para o contato e, na continuação,
         // só pisa na hora do passo (mais cedo, a corrida ainda não a esperava ali e
         // o pé era arrastado). O que falta de altura vira caminho para a frente,
-        // com o mesmo comprimento de perna: segue o arco, rente à grama.
+        // com o mesmo comprimento de perna: segue o arco, rente à grama. (Menos quanto mais
+        // perto do quadril: ao passar por baixo dele o pé saltava meio metro.)
         const u = KK.el / Math.max(0.01, KK.T), post = KK.el > KK.T + 0.02;
-        const min = FOOT + (u < 1 ? 0.055 * smooth(0, 0.1, u) * (1 - smooth(0.5, 0.85, u)) : post ? 0.06 * clamp((KK.tLandK - KK.el) / 0.07, 0, 1) : 0);
+        const min = FOOT + (u < 1 ? 0.055 * smooth(0, Math.max(0.1, 0.07 / KK.T - 1), u) * (1 - smooth(0.5, 0.85, u)) : post ? 0.06 * clamp((KK.tLandK - KK.el) / 0.07, 0, 1) : 0);
         LQ.hx = K.hx[i]; LQ.hy = c[i ? 'hyR' : 'hyL']; LQ.th = K.th[i]; LQ.kn = K.kn[i]; LQ.aj = 0; LQ.ar = 0;
         footPt(c, hipY, i, LQ, 0, 0, 0, _O);
         if (_O.y >= min - 0.002) continue;
         const l2 = (_O.x - c.fwdS) ** 2 + (hipY - _O.y) ** 2 - (hipY - min) ** 2;
-        legExact(c, hipY, i, LQ, post && min > FOOT && _O.x > c.fwdS ? Math.max(_O.x, c.fwdS + Math.sqrt(Math.max(0, l2))) : _O.x, min, _O.z);
+        legExact(c, hipY, i, LQ, post && min > FOOT ? Math.max(_O.x, c.fwdS + Math.sqrt(Math.max(0, l2)) * smooth(0, 0.3, _O.x - c.fwdS)) : _O.x, min, _O.z);
         K.th[i] = LQ.th; K.kn[i] = LQ.kn; K.hx[i] = LQ.hx;
         continue;
       }
@@ -521,16 +553,6 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
       }
     }
   }
-  // Tornozelos no mundo e a velocidade deles: o próximo gesto parte daqui.
-  const aw = v.ankW || (v.ankW = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
-  const av = v.ankV || (v.ankV = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
-  for (let i = 0; i < 2; i++) {
-    const a = K.ankleAt(i, ANK);
-    const x = rx + a.f * cy - a.s * sy, z = rz + a.f * sy + a.s * cy, y = hipY + a.y;
-    if (dt > 0 && v.ankInit) { const k = 0.5; av[i].x += ((x - aw[i].x) / dt - av[i].x) * k; av[i].z += ((z - aw[i].z) / dt - av[i].z) * k; av[i].y += ((y - aw[i].y) / dt - av[i].y) * k; }
-    aw[i].x = x; aw[i].y = y; aw[i].z = z;
-  }
-  v.ankInit = true;
   return K;
 }
 
@@ -542,7 +564,7 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
 // Fora do chute (kick.js). Nos dribles do catálogo vale só para o pé que o plano
 // já devolveu à corrida (saída, recepção) e nunca no pé do toque; nos movimentos
 // de base (BASE_SK), sempre. Bola rápida passando pelo pé não puxa a perna.
-const BALL_R = 0.11, BG = { f: 0, s: 0, y: 0 }, LQ = { th: 0, kn: 0, hx: 0, hy: 0, aj: 0, ar: 0 };
+const BALL_R = 0.11, LQ = { th: 0, kn: 0, hx: 0, hy: 0, aj: 0, ar: 0 };
 const _O = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Z = new THREE.Vector3();
 const BASE_SK = new Set(['conducao', 'conducao_curta', 'toque_longo', 'mudanca_ritmo', 'parada', 'protecao', 'arrasto']);
 
@@ -608,6 +630,38 @@ function legsApart(v, K, c, hipY, rw, GW) {
     K.th[i] += IKO.th - t0; K.kn[i] += IKO.kn - k0; K.hx[i] += IKO.hx - h0;
   }
 }
+// Nenhum pé anda, em relação ao corpo, mais depressa do que uma perna consegue. O
+// toque de emergência, o bote que se adianta e a troca de um gesto por outro o
+// levavam a até 1 m num quadro só; ele chega um ou dois quadros depois, sem saltar.
+export function limitaPes(v, K, dt, ball, alpha, hasBall) {
+  const p = v.p, c = K.c, R = v.root.position, hipY = v.body.position.y, L = v.peL || (v.peL = { x: R.x, z: R.z, on: false, P: [new THREE.Vector3(), new THREE.Vector3()] });
+  const F = v.peFalta || (v.peFalta = [0, 0]), pulou = !L.on || Math.hypot(R.x - L.x, R.z - L.z) > Math.max(0.4, 14 * dt); // (reposto no campo)
+  L.x = R.x; L.z = R.z; L.on = dt > 0;
+  const drible = v.sk && v.sk.on && v.sk.cheio && !(v.sk.wOut >= 0.999); // (o plano dele já é contínuo, e na puxada para cima o pé vai como num chute)
+  const pe = (i, o) => { legLQ(v, K, c, i, v.reachW[i]); return footPt(c, hipY, i, LQ, 0, 0, 0, o); };
+  for (let i = 0; i < 2; i++) {
+    pe(i, _O);
+    const q = L.P[i], d = pulou ? 0 : _O.distanceTo(q), max = (drible || voando(p) || (p.kickT > 0 && v.kickOn && p.kickFoot === i) ? VCHUTE : VMAX) * dt;
+    F[i] = 0;
+    if (d > max) {
+      F[i] = d - max;
+      _O.lerpVectors(q, _O, max / d);
+      legExact(c, hipY, i, LQ, _O.x, _O.y, _O.z);
+      K.th[i] = LQ.th; K.kn[i] = LQ.kn; K.hx[i] = LQ.hx;
+    }
+    q.copy(_O);
+  }
+  // (Parado no caminho, ele pode ter ficado onde a bola passa.)
+  if (F[0] > 0 || F[1] > 0) { ballGuard(v, K, ball, alpha, hasBall); pe(0, L.P[0]); pe(1, L.P[1]); }
+  // Tornozelos no mundo, como ficaram desenhados, e a velocidade deles: o próximo gesto parte daqui.
+  const a = -v.root.rotation.y, cy = Math.cos(a), sy = Math.sin(a), k = pulou ? 0 : 0.5;
+  if (!v.ankW) { v.ankW = [{}, {}]; v.ankV = [{}, {}]; }
+  for (let i = 0; i < 2; i++) {
+    const q = L.P[i], o = v.ankW[i], u = v.ankV[i], x = R.x + q.x * cy - q.z * sy, z = R.z + q.x * sy + q.z * cy;
+    if (pulou) { u.x = p.vx; u.y = 0; u.z = p.vz; } else if (dt > 0) { u.x += ((x - o.x) / dt - u.x) * k; u.y += ((q.y - o.y) / dt - u.y) * k; u.z += ((z - o.z) / dt - u.z) * k; }
+    o.x = x; o.y = q.y; o.z = z;
+  }
+}
 export function ballGuard(v, K, ball, alpha, hasBall) {
   const p = v.p, BO = v.ballOut || (v.ballOut = [0, 0]);
   BO[0] = BO[1] = 0; // quanto cada pé saiu da bola neste quadro (a trava da locomoção pisa onde ele está)
@@ -616,18 +670,18 @@ export function ballGuard(v, K, ball, alpha, hasBall) {
   // que ela). O de apoio, só enquanto dá o último passo.
   const kk = v.kk, post = p.kickT > 0 && !!kk && kk.on && v.kickOn && p.kickKind !== 'throw';
   if (!K || (chutando(v) && !post) || v.airborne || v.throwing || (p.role === 'GK' && hasBall)) return;
-  if (p.action === 'slide' || p.action === 'dive' || p.action === 'header' || !(v.target.fly < 0)) return;
-  // Dribles do catálogo: o plano manda no pé enquanto o tem (sk.wl, modo cheio) e
+  if (p.action === 'slide' || p.action === 'dive' || !(v.target.fly < 0)) return;
+  // Dribles do catálogo: o plano manda no pé enquanto o tem (modo cheio) e
   // no pé do toque; o que ele já devolveu à corrida (saída, recepção) é guardado.
   const GW = v.bgW || (v.bgW = [1, 1]);
   GW[0] = GW[1] = 1;
-  if (post) GW[kk.sup] = kk.el < Math.min(kk.tLand, kk.T) ? 1 : 0; // (o de apoio, no último passo)
+  if (post) GW[kk.sup] = (kk.solto ? !kk.released : kk.el < Math.min(kk.tLand, kk.T)) ? 1 : 0; // (o de apoio, enquanto passa por ela)
   const sk = v.sk;
   if (sk && sk.on && !BASE_SK.has(sk.id)) {
     const plan = sk.cheio && !(sk.wOut >= 0.999);
     for (let i = 0; i < 2; i++) {
       const fo = sk.foot[i];
-      GW[i] = (plan ? 1 - clamp(sk.wl ? sk.wl[i] : 1, 0, 1) : 1) * (1 - (fo && fo.touch ? clamp(fo.wT, 0, 1) : 0));
+      GW[i] = (plan ? 0 : 1) * (1 - (fo && fo.touch ? clamp(fo.wT, 0, 1) : 0));
     }
     if (GW[0] <= 0.01 && GW[1] <= 0.01) return;
   }
@@ -657,18 +711,21 @@ export function ballGuard(v, K, ball, alpha, hasBall) {
       let nx = lx - clamp(lx, -0.06, 0.2), ny = ly - clamp(ly, -0.045, 0.045), nz = lz - clamp(lz, -0.055, 0.055);
       const d = Math.hypot(nx, ny, nz);
       let push;
-      if (post && kk.hit && kk.released && i === kk.i && d < BALL_R && rv > 1) {
+      if (post && kk.name !== 'voleio-lado' && kk.hit && kk.released && i === kk.i && rv > 1 && (d < BALL_R || kk.recuo > 0)) {
         // Depois do contato a bola sai na frente: o pé que ia mais rápido que ela
         // fica atrás, na linha em que ela vai (e não ao lado, abrindo a perna).
+        // (No voleio de lado ela corre ao longo do pé: por ali ele recuava 25 cm num quadro; sai pelo lado mais perto.)
         const ux = (vf * _X.x + ball.vy * _X.y + vs * _X.z) / rv, uy = (vf * _Y.x + ball.vy * _Y.y + vs * _Y.z) / rv, uz = (vf * _Z.x + ball.vy * _Z.y + vs * _Z.z) / rv;
         let r = 0;
         for (; r < 0.45; r += 0.01) {
           const x = lx + ux * r, y = ly + uy * r, z = lz + uz * r;
           if (Math.hypot(x - clamp(x, -0.06, 0.2), y - clamp(y, -0.045, 0.045), z - clamp(z, -0.055, 0.055)) >= BALL_R) break;
         }
+        // (Quando ela se afasta o pé volta ao balanço aos poucos: solto de uma vez, saltava 30 cm.)
+        kk.recuo = r = Math.max(r, (kk.recuo || 0) - 6 * (v.dtQ || 0));
         legExact(c, hipY, i, LQ, _O.x - vf / rv * r, Math.max(Math.min(ay, FOOT), ay - ball.vy / rv * r), _O.z - vs / rv * r);
         K.th[i] = LQ.th; K.kn[i] = LQ.kn; K.hx[i] = LQ.hx; BO[i] += r;
-        continue;
+        break;
       }
       if (d > 1e-4) { push = BALL_R + M - d; nx /= d; ny /= d; nz /= d; }
       else {
@@ -697,14 +754,13 @@ export function ballGuard(v, K, ball, alpha, hasBall) {
       // n aponta da chuteira para a bola: o pé anda ao contrário (de volta ao corpo).
       const df = -push * (nx * _X.x + ny * _Y.x + nz * _Z.x), ds = -push * (nx * _X.z + ny * _Y.z + nz * _Z.z);
       let dy = -push * (nx * _X.y + ny * _Y.y + nz * _Z.y);
-      if (ay + dy < FOOT) dy = Math.max(dy, Math.min(0, FOOT - ay));
+      // (Pé que a bola tira do chão sai por cima da grama, não arrastado de lado: passos.js o solta.)
+      const solta = v.plant[i].ar ? rw[i] < 0.05 : rw[i] < 0.3 && push > 0.005 && !v.standing && v.plant[i].t > PISA_MIN / 2;
+      if (!post && push > 0 && solta) dy = Math.max(dy, FOOT + ALTO - ay);
+      else if (ay + dy < FOOT) dy = Math.max(dy, Math.min(0, FOOT - ay));
       legExact(c, hipY, i, LQ, _O.x + df, ay + dy, _O.z + ds);
       K.th[i] = LQ.th; K.kn[i] = LQ.kn; K.hx[i] = LQ.hx;
       BO[i] += Math.abs(push);
-    }
-    if (BO[i] > 0 && v.ankW) {
-      const A = K.ankleAt(i, BG), aw = v.ankW[i];
-      aw.x = v.root.position.x + A.f * cy - A.s * sy; aw.z = v.root.position.z + A.f * sy + A.s * cy; aw.y = hipY + A.y;
     }
   }
 }

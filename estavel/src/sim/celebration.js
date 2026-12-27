@@ -6,12 +6,15 @@
 // chama updateCelebration); o desenho é de render/anim/gestures/celebrate.js.
 //
 // Campos (player.js): p.celeb ('scorer' | 'mate' | 'down'), p.celebKind (id em
-// CELEBRATIONS; o companheiro leva a de quem marcou), p.celebPhase ('run' | 'slide' |
-// 'stop', só de quem marcou), p.celebT (s desde o gol), p.celebS (s desde que parou),
+// CELEBRATIONS; o companheiro leva a de quem marcou), p.celebPhase ('levanta' | 'run' | 'slide' |
+// 'stop', só de quem marcou), p.celebT (s desde o gol, ou desde que levantou: quem chutou
+// caindo primeiro fica em pé, e a fase dura mais celebAtraso), p.celebS (s desde que parou),
 // p.celebRole (jeito do companheiro) e p.celebQ (id de quem ele procura).
 import { PITCH, PLAYER, MATCH } from '../config.js';
-import { angleDiff, clamp, stepLength, turnToward } from './util.js';
+import { angleDiff, clamp, stepLength } from './util.js';
 import { attackDir } from './sides.js';
+import { updateQueda } from './queda.js';
+import { atePe, updateAcro } from './acrobatics.js';
 
 const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 // As comemorações, na ordem da tela de criação. player.celebration (elenco) escolhe.
@@ -42,7 +45,7 @@ export const celebrationMethods = {
   startCelebration(team, lt) {
     let sc = lt && lt.team === team && lt.role !== 'GK' && !lt.sentOff ? lt : null;
     if (!sc) sc = this.nearestOutfield(team, this.ball.x, this.ball.z, null); // gol contra: o mais perto
-    this.celebBy = sc ? sc.id : -1;
+    this.celebBy = sc ? sc.id : -1; this.celebAtraso = 0;
     const goals = this.score[0] + this.score[1];
     for (const p of this.players) {
       p.celeb = ''; p.celebKind = ''; p.celebT = 0; p.celebS = 0; p.celebPhase = ''; p.celebRole = ''; p.celebQ = -1;
@@ -57,6 +60,12 @@ export const celebrationMethods = {
     // mexe no gerador da partida).
     const kind = sc.celebKind = IDS.includes(sc.celebration) ? sc.celebration : IDS[(sc.id * 5 + goals * 7) % IDS.length];
     sc.celebPhase = 'run';
+    if (sc.action === 'acro') { sc.celebPhase = 'levanta'; this.phaseT += this.celebAtraso = atePe(sc); } // ainda no ar
+    else if (sc.action === 'queda') {
+      sc.celebPhase = 'levanta';
+      if (sc.quedaT < sc.quedaS - 0.3) { sc.quedaF -= sc.quedaS - sc.quedaT - 0.3; sc.quedaS = sc.quedaT + 0.3; } // (viu entrar: levanta já)
+      this.phaseT += this.celebAtraso = Math.max(0, sc.quedaF - sc.quedaT);
+    }
     // Rumo: bandeira de escanteio mais perto (perto do gol) ou a lateral.
     const sx = Math.sign(sc.x) || 1, sz = Math.sign(sc.z) || (sc.id & 1 ? 1 : -1);
     const tx = Math.abs(sc.x) > HL - 24 ? sx * (HL - 3) : sc.x + sx * 6, tz = sz * (HW - 3);
@@ -91,6 +100,9 @@ export const celebrationMethods = {
     const sc = this.celebBy >= 0 ? this.players[this.celebBy] : null;
     for (const p of this.players) {
       if (p.sentOff) continue;
+      if (p.action === 'acro') { updateAcro(p, dt); continue; }
+      if (p.action === 'queda') { updateQueda(this, p, dt); if (p.action === 'queda') continue; }
+      if (p.celebPhase === 'levanta') p.celebPhase = 'run';
       p.celebT += dt;
       if (p.celeb === 'down' && p.role === 'GK' && this.celebBeaten(p, dt)) continue;
       p.action = 'none';
@@ -110,7 +122,7 @@ export const celebrationMethods = {
     }
   },
 
-  // Espaço entre os corpos: quem se abraça chega mais perto do que separate() deixa.
+  // Espaço entre os corpos: quem se abraça chega mais perto do que os outros (bodies.js) ficam.
   celebApart() {
     const ps = this.players;
     for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
@@ -152,7 +164,7 @@ export const celebrationMethods = {
       // Parado, vira para a câmera (sempre do lado +z), um pouco para o meio do campo.
       // Quando o abraço chega, vira para quem o abraça.
       const h = SHOW[k] < 5 && this.players.find((q) => q.celebRole === 'abraca'), near = h && p.celebS > SHOW[k] && Math.hypot(h.x - p.x, h.z - p.z) < 1.7;
-      if (k !== 'joelho') p.facing = turnToward(p.pFacing, near ? Math.atan2(h.z - p.z, h.x - p.x) : Math.atan2(1, -Math.sign(p.x) * 0.55), PLAYER.turnRate * 0.5 * dt);
+      if (k !== 'joelho') this.faceAng(p, near ? Math.atan2(h.z - p.z, h.x - p.x) : Math.atan2(1, -Math.sign(p.x) * 0.55), dt);
       return;
     }
     const dx = p.celebX - p.x, dz = p.celebZ - p.z, d = Math.hypot(dx, dz);
@@ -172,11 +184,11 @@ export const celebrationMethods = {
       this.celebGo(p, clamp(p.celebX + dir * 10, -HL + IN, HL - IN), p.celebZ, PLAYER.jogSpeed * 0.8, 3, dt);
       return;
     }
-    if (p.celebRole === 'longe' || !sc) { this.celebCoast(p, 4, dt); this.face(p, sc ? sc.x : 0, sc ? sc.z : 0, dt * 0.5); return; }
+    if (p.celebRole === 'longe' || !sc) { this.celebCoast(p, 4, dt); this.face(p, sc ? sc.x : 0, sc ? sc.z : 0, dt, 0.5); return; }
     const q = this.players[p.celebQ], dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1;
     if (p.celebRole === 'par') {
       this.celebGo(p, q.x + dx / d * GAP.abraca, q.z + dz / d * GAP.abraca, PLAYER.jogSpeed, 4, dt, 0.06);
-      if (d < 3) this.face(p, q.x, q.z, dt * 0.7);
+      if (d < 3) this.face(p, q.x, q.z, dt, 0.6);
       return;
     }
     // Vai para onde ele vai parar, pelo lado de onde vem, sem ficar em cima de quem
@@ -188,7 +200,7 @@ export const celebrationMethods = {
       // Entra no barco: senta atrás dele, em fila.
       const back = sc.facing + Math.PI, r = 0.95 * (n + 1);
       this.celebGo(p, sc.x + Math.cos(back) * r, sc.z + Math.sin(back) * r, PLAYER.sprintSpeed * 0.9, MATCH.celebDecel, dt, 0.12);
-      if (p.speed < 1) p.facing = turnToward(p.pFacing, sc.facing, PLAYER.turnRate * 0.6 * dt);
+      if (p.speed < 1) this.faceAng(p, sc.facing, dt);
       p.celebS = p.speed < 0.3 && Math.hypot(p.x - sc.x, p.z - sc.z) < 3.4 ? p.celebS + dt : 0;
       return;
     }
@@ -203,8 +215,8 @@ export const celebrationMethods = {
     const tx = clamp(cx + Math.cos(a) * gap, -HL + 0.5, HL - 0.5), tz = clamp(cz + Math.sin(a) * gap, -HW + 0.5, HW - 0.5);
     this.celebGo(p, tx, tz, d > 9 ? PLAYER.sprintSpeed * 0.92 : PLAYER.jogSpeed, MATCH.celebDecel, dt, 0.08);
     // Dançando, olha para o mesmo lado que ele; senão, para ele.
-    if (kind === 'danca' && !run && d < 2) p.facing = turnToward(p.pFacing, sc.facing, PLAYER.turnRate * 0.5 * dt);
-    else if (d < 3) this.face(p, sc.x, sc.z, dt * 0.7);
+    if (kind === 'danca' && !run && d < 2) this.faceAng(p, sc.facing, dt);
+    else if (d < 3) this.face(p, sc.x, sc.z, dt, 0.6);
     p.celebS = p.speed < 0.5 && d < 2.6 ? p.celebS + dt : 0;
   },
 

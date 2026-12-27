@@ -41,7 +41,6 @@ function sweep(ax, az, bx, bz, R) {
 
 // Bola contra o corpo dos jogadores, neste passo.
 //   opts.skip(p)    — jogadores que não contam (quem acabou de chutar, quem vai dominar)
-//   opts.jumpOf(p)  — altura do salto do jogador, se houver
 //   opts.rng        — gerador de números da partida
 //   opts.dt         — duração do passo
 // Devolve null ou { player, part, speed } e já deixa a bola com a nova velocidade.
@@ -60,7 +59,7 @@ export function collideBall(ball, players, opts) {
     const wide = Math.max(0.23, 0.19 + stretch);
     const t0 = sweep(ax, az, bx, bz, wide + BALL.radius);
     if (t0 < 0 || t0 >= ht) continue;
-    const y = ball.py + (ball.y - ball.py) * t0 - (opts.jumpOf ? opts.jumpOf(p) : 0);
+    const y = ball.py + (ball.y - ball.py) * t0;
     const found = bodyAt(p.height, y);
     if (!found) continue;
     const body = found.part === 'legs' && stretch > 0 ? { ...found, radius: found.radius + stretch } : found;
@@ -164,17 +163,18 @@ export function collideGoalFrame(ball, dt, rng) {
 // Quique com efeito. Chamar quando a bola acabou de bater no chão (vy virou
 // para cima). Efeito lateral desvia a bola; efeito para a frente (ball.topSpin
 // > 0) faz ela correr, para trás (< 0) faz ela "morder" e frear; o gramado
-// acrescenta uma irregularidade pequena, maior quanto mais forte o quique.
+// acrescenta uma irregularidade pequena, maior quanto mais forte o quique (rng null:
+// sem ela, para quem só prevê).
 export function onBounce(ball, rng) {
   const hs = Math.hypot(ball.vx, ball.vz);
   if (hs < 0.5) return;
   const top = ball.topSpin || 0;
   const keep = Math.max(0.6, Math.min(1.12, 1 + 0.02 * top));
-  const turn = 0.002 * (ball.spinY || 0) + gauss(rng) * 0.012 * Math.min(1, hs / 10);
+  const turn = 0.002 * (ball.spinY || 0) + (rng ? gauss(rng) * 0.012 * Math.min(1, hs / 10) : 0);
   const c = Math.cos(turn), s = Math.sin(turn);
   const vx = (ball.vx * c - ball.vz * s) * keep, vz = (ball.vx * s + ball.vz * c) * keep;
   ball.vx = vx; ball.vz = vz;
-  ball.vy *= 1 + gauss(rng) * 0.05;
+  if (rng) ball.vy *= 1 + gauss(rng) * 0.05;
   ball.spinY = (ball.spinY || 0) * 0.6;
   ball.topSpin = top * 0.45;
 }

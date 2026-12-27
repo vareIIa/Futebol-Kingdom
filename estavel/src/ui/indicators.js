@@ -13,6 +13,7 @@
 //   diz o motivo.
 import * as THREE from 'three';
 import { attackDir } from '../sim/sides.js';
+import { angleDiff } from '../sim/util.js';
 
 const ROLE = { GK: 'GOL', DF: 'DEF', MF: 'MEI', FW: 'ATA' };
 const WHY = { marcado: 'Marcado', longe: 'Longe demais', perto: 'Perto demais', impedido: 'Impedido', girando: 'Sem ângulo', '': 'Não deu' };
@@ -95,7 +96,7 @@ export class Indicators {
     this.ballTip.innerHTML = '<svg viewBox="-17 -17 34 34" width="34" height="34"><circle r="7" fill="#fff" stroke="#15181c" stroke-width="2"/><path d="M10 -6 L16 0 L10 6 Z" fill="#fff" stroke="#15181c" stroke-width="1.5" stroke-linejoin="round"/></svg>';
     if (this.label && this.label.parentNode) this.label.parentNode.appendChild(this.ballTip);
     this.t = 0;
-    this.dirX = 1; this.dirZ = 0;
+    this.dirX = 1; this.dirZ = 0; this.dirA = 0;
   }
 
   // Eventos da partida (session.js): resposta ao pedido de bola.
@@ -161,9 +162,9 @@ export class Indicators {
     // Direção: direcional se estiver sendo usado; senão, para onde o corpo olha.
     let dx = move[0], dz = move[1];
     if (Math.hypot(dx, dz) < 0.2) { dx = Math.cos(c.facing); dz = Math.sin(c.facing); }
-    const l = Math.hypot(dx, dz) || 1;
-    const k = 1 - Math.exp(-18 * dt);
-    this.dirX += (dx / l - this.dirX) * k; this.dirZ += (dz / l - this.dirZ) * k;
+    // Gira até o rumo novo (no teclado são oito, de 45 em 45 graus), sem passar pelo meio.
+    this.dirA += angleDiff(this.dirA, Math.atan2(dz, dx)) * (1 - Math.exp(-20 * dt));
+    this.dirX = Math.cos(this.dirA); this.dirZ = Math.sin(this.dirA);
     // Carga do chute (amarelo → vermelho) ou do passe segurado (amarelo → azul).
     const shot = match.charge || 0, pas = shot > 0 ? 0 : match.passCharge || 0;
     const charge = Math.max(shot, pas);

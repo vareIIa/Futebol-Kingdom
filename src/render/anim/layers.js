@@ -1,52 +1,73 @@
 // Mistura das camadas e inércia.
 //
 // Mistura: a pose alvo (locomoção + gestos) converge para a pose desenhada. O
-// que se suaviza é a diferença entre a pose alvo e a locomoção: a passada segue
-// a fase sem atraso, e entrar ou sair de um gesto (chute, drible, queda)
-// acontece sem "estalo".
+// que se suaviza é a diferença entre a pose alvo e a locomoção, por uma mola que
+// guarda a velocidade: a passada segue a fase sem atraso, e entrar ou sair de um
+// gesto (chute, drible, queda) continua o movimento em que o corpo vinha.
 //
-// Inércia ("peso"): tronco, cabeça e braços presos ao quadril por molas com
-// massa. Quando o quadril acelera, freia, faz curva, gira ou bate no chão, a
-// parte de cima atrasa, passa do ponto e volta. Atua só da coluna para cima: as
-// pernas e os pés na bola não mudam.
+// Inércia ("peso"): a coluna, a cabeça e os braços presos ao quadril por molas com
+// massa. A coluna vai atrás da inclinação do quadril, em curva, e passa um pouco do
+// ponto; os braços e a cabeça sentem a aceleração, o giro e a pisada. Atua só da
+// coluna para cima: as pernas e os pés na bola não mudam.
 import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
+import { voando } from '../../sim/acrobatics.js';
 import { POSE_KEYS, chutando } from './rig.js';
 import { KICK_KEYS } from './gestures/kick.js';
 import { SKILL_KEYS, SKILL_UPPER } from './gestures/skill.js';
 
+const PERNA_E = ['thL', 'knL'], PERNA_D = ['thR', 'knR'], PERNAS = ['thL', 'knL', 'hxL', 'thR', 'knR', 'hxR'];
+
+// (Cabeceio sem salto: o corpo é do gesto, e as pernas, da passada.)
+const CABECA = ['lean', 'nod', 'head', 'twist', 'yawP', 'roll', 'sway', 'pitch', 'fwdS', 'shift', 'drop', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA'];
+
+const CIMA = new Set(['lean', 'twist', 'yawP', 'sway', 'roll', 'head', 'nod', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA']);
+
 export function blendPose(v, dt, hasBall) {
   const p = v.p, t = v.target, L = v.loco;
   if (!v.cur) {
-    v.cur = {}; v.d = {};
-    for (const key of POSE_KEYS) { v.d[key] = t[key] - L[key]; v.cur[key] = t[key]; }
+    v.cur = {}; v.d = {}; v.dv = {};
+    for (const key of POSE_KEYS) { v.d[key] = t[key] - L[key]; v.dv[key] = 0; v.cur[key] = t[key]; }
   }
   // Chute, mergulho e salto são gestos rápidos: a diferença converge mais depressa.
-  const rate = p.action === 'dive' || p.action === 'header' ? 48 : chutando(v) ? 32 : v.fastBlend ? 36 : 24;
-  const c = v.cur, d = v.d, k = 1 - Math.exp(-rate * dt);
+  const w = p.action === 'dive' ? 96 : chutando(v) ? 64 : v.fastBlend ? 72 : 48;
+  // Acabou o gesto: da cintura para cima ele se desfaz com calma, já dentro da corrida
+  // (o braço que ia para um lado leva uns 0,2 s para entrar no balanço).
+  // (Drible que já devolveu as pernas, à espera da bola que ele soltou: idem.)
+  const sk = v.sk && v.sk.on ? v.sk : null, sai = !!sk && sk.cheio && sk.hand;
+  const livre = (p.action === 'none' && !(p.kickT > 0) && !v.gestureOn) || (sai && !(p.kickT > 0));
+  v.solto = livre ? Math.min(1, (v.solto ?? 1) + dt / 0.4) : 0;
+  const wS = 12 + 12 * v.solto, eS = Math.exp(-wS * dt), e0 = Math.exp(-w * dt);
+  const c = v.cur, d = v.d, dv = v.dv;
   // Saída do drible: a partir do quadro seguinte a passada já conta com os pés onde ele
   // os deixou (handFeetToLoco); a diferença das pernas, somada de novo, os tirava do lugar.
-  if (v.pesDados > 0 && --v.pesDados === 0) d.thL = d.knL = d.hxL = d.thR = d.knR = d.hxR = 0;
+  if (v.pesDados > 0 && --v.pesDados === 0) for (const key of PERNAS) d[key] = dv[key] = 0;
+  // Gesto que já parte da pose em que o corpo estava e devolve à corrida no fim (chute,
+  // kick.js; drible, skill.js): suavizar de novo só atrasaria o chicote e tiraria o pé da
+  // bola. (No voleio, só a perna do chute; no drible, as pernas do modo cheio são de contact.js.)
+  // (Caindo depois do chute e finalizando no ar, idem: queda.js e acro.js partem da pose
+  // desenhada e mandam no corpo todo.)
+  const direto = p.action === 'queda' || voando(p) ? POSE_KEYS : p.action === 'header' ? CABECA : p.kickT > 0 && v.kickOn ? (v.kk && v.kk.on ? KICK_KEYS : p.kickFoot === 1 ? PERNA_D : PERNA_E)
+    : sk && !sai ? (sk.cheio ? SKILL_KEYS : SKILL_UPPER) : null;
   for (const key of POSE_KEYS) {
-    d[key] += (t[key] - L[key] - d[key]) * k;
+    const calmo = livre && CIMA.has(key), wk = calmo ? wS : w, e = calmo ? eS : e0;
+    const D = t[key] - L[key], x = d[key] - D, q = dv[key] + wk * x;
+    let n = D + (x + q * dt) * e, u = (dv[key] - wk * q * dt) * e;
     // Um NaN vindo de um gesto ficaria preso aqui para sempre (o corpo some):
     // recomeça da pose atual.
-    if (!Number.isFinite(d[key])) d[key] = Number.isFinite(t[key] - L[key]) ? t[key] - L[key] : 0;
-    c[key] = L[key] + d[key];
-  }
-  if (p.kickT > 0 && v.kickOn) {
-    // O chute gerado (kick.js) já parte da pose em que o corpo estava e devolve
-    // à corrida no fim: suavizar de novo só atrasaria o chicote e tiraria o pé
-    // da bola no contato. (No voleio, só a perna do chute.)
-    const keys = v.kk && v.kk.on ? KICK_KEYS : [p.kickFoot === 1 ? 'thR' : 'thL', p.kickFoot === 1 ? 'knR' : 'knL'];
-    for (const key of keys) { c[key] = t[key]; d[key] = t[key] - L[key]; }
-  } else if (v.sk && v.sk.on) {
-    // Drible gerado (skill.js): idem — ele parte da pose em que o corpo estava e
-    // devolve à corrida; as pernas (modo cheio) são resolvidas em contact.js.
-    for (const key of v.sk.cheio ? SKILL_KEYS : SKILL_UPPER) { c[key] = t[key]; d[key] = t[key] - L[key]; }
+    if (!Number.isFinite(n) || !Number.isFinite(u)) { n = Number.isFinite(D) ? D : 0; u = 0; }
+    if (direto && direto.includes(key)) {
+      // (Guarda a velocidade: quando o gesto acabar, a mola sai dela.)
+      n = D; u = dt > 0 ? clamp((D - d[key]) / dt, -20, 20) : 0;
+      if (!Number.isFinite(n)) { n = 0; u = 0; }
+    }
+    d[key] = n; dv[key] = u; c[key] = L[key] + n;
   }
   // Quadril atrasado no giro (locomotion.js, yawP): a cabeça desconta o atraso
-  // e continua olhando para onde o gesto/a bola pedem.
-  if (v.lagP) c.head += v.lagP;
+  // e continua olhando para onde o gesto/a bola pedem. (Quem parte da pose desenhada já o tem.)
+  if (v.lagP && direto !== POSE_KEYS && direto !== CABECA) c.head += v.lagP;
+  // O pescoço tem limite: em relação aos ombros, até uns 75 graus, chegando macio.
+  const ombro = 0.5 * c.twist, pesc = c.head + ombro, m = Math.abs(pesc) - 0.95;
+  if (m > 0) c.head = Math.sign(pesc) * (0.95 + 0.36 * Math.tanh(m / 0.36)) - ombro;
   const acting = chutando(v) || p.action !== 'none' || p.downT > 0 || p.feintT > 0 || v.gestureOn;
   v.actW += ((acting ? 1 : 0) - v.actW) * (1 - Math.exp(-12 * dt));
   return c;
@@ -55,16 +76,18 @@ export function blendPose(v, dt, hasBall) {
 // Molas: w = frequência natural (rad/s, maior = mais rígida), z = amortecimento
 // (1 = sem passar do ponto), max = limite do desvio (rad).
 const SPRINGS = {
-  lean: { w: 9, z: 0.5, max: 0.3 },    // tronco para a frente/trás
-  roll: { w: 10, z: 0.5, max: 0.24 },  // tronco para os lados
-  twist: { w: 11, z: 0.45, max: 0.4 }, // ombros atrasando o giro do quadril
-  nod: { w: 7, z: 0.42, max: 0.32 },   // cabeça (mais solta, atrasa mais)
-  armF: { w: 7, z: 0.32, max: 0.7 },   // braços para a frente/trás
-  armS: { w: 7.5, z: 0.32, max: 0.5 }, // braços para os lados
-  comp: { w: 12, z: 0.45, max: 0.14 }, // compressão: o corpo cede ao pisar e ao aterrissar
+  lean: { w: 13, z: 0.55, max: 0.3 },   // coluna indo atrás do quadril, frente e trás
+  roll: { w: 13, z: 0.55, max: 0.26 },  // idem, de lado
+  twist: { w: 11, z: 0.5, max: 0.35 },  // ombros atrasando o giro do quadril
+  nod: { w: 8, z: 0.45, max: 0.3 },     // cabeça (atrasa mais)
+  armF: { w: 6.6, z: 0.36, max: 0.75 }, // braços para a frente/trás
+  armS: { w: 7, z: 0.36, max: 0.55 },   // braços para os lados
+  comp: { w: 12, z: 0.45, max: 0.14 },  // compressão: o corpo cede ao pisar e ao aterrissar
 };
-// Ganhos: quanto cada variação de velocidade (m/s, rad/s) empurra cada mola.
-const GAIN = { lean: 0.32, roll: 0.24, twist: 0.13, nod: 0.3, armF: 0.55, armS: 0.4, comp: 0.9 };
+// Quanto cada coisa empurra cada mola: aceleração (por m/s²) na cabeça e nos braços,
+// giro (por rad/s) nos ombros, batida do quadril (por m/s) na compressão.
+const GAIN = { twist: 0.08, nod: 0.45, armF: 0.38, armS: 0.5, comp: 0.22 };
+const COLUNA = 0.45; // quanto da curva da coluna aparece (0: tábua)
 const SUB = 1 / 120; // passo máximo da integração (estável com qualquer dt)
 
 export class Inertia {
@@ -72,7 +95,7 @@ export class Inertia {
     this.s = {};
     for (const k in SPRINGS) {
       const S = SPRINGS[k];
-      this.s[k] = { x: 0, v: 0, w: S.w * style.stiff, z: S.z * style.damp, max: S.max };
+      this.s[k] = { x: 0, v: 0, w: S.w * style.stiff, z: S.z * style.damp, max: S.max, a: 0 };
     }
     this.o = { lean: 0, roll: 0, twist: 0, nod: 0, headRoll: 0, armF: 0, armS: 0, comp: 0 };
     this.init = false;
@@ -85,69 +108,58 @@ export class Inertia {
   hit(k, dv) { const s = this.s[k]; if (s) s.v += dv; }
 
   update(v, dt, alpha) {
-    const p = v.p, o = this.o;
+    const p = v.p, o = this.o, s = this.s, c = v.cur, U = v.up;
     if (!(dt > 0)) return o;
     const x = v.root.position.x, z = v.root.position.z, y = v.body.position.y;
     const yaw = lerpAngle(p.pFacing, p.facing, alpha) + v.spinYaw;
     if (!this.init || Math.hypot(x - this.x, z - this.z) > 3) {
       // Primeiro quadro ou jogador reposicionado pela simulação: sem empurrão.
-      this.init = true; this.vx = p.vx; this.vz = p.vz; this.vy = 0; this.yaw = yaw; this.w = 0; this.biasS = 0;
-      this.x = x; this.z = z; this.y = y;
+      this.init = true; this.ax = p.ax; this.az = p.az; this.vy = 0; this.yaw = yaw; this.w = 0;
+      this.x = x; this.z = z; this.y = y; this.L = U.colF; this.R = U.colS;
       return o;
     }
-    // Variação da velocidade do quadril no referencial do corpo (frente, direita).
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    let dvx = p.vx - this.vx, dvz = p.vz - this.vz;
-    const dl = Math.hypot(dvx, dvz);
-    if (dl > 4) { dvx *= 4 / dl; dvz *= 4 / dl; } // salto de estado (reinício, repetição): limitado
-    this.vx = p.vx; this.vz = p.vz;
-    const dvF = dvx * cy + dvz * sy, dvS0 = cy * dvz - sy * dvx;
-    // De lado, só o transitório conta: numa curva longa o corpo já deita para
-    // dentro (locomoção) e a mola não deve desfazer isso.
-    this.biasS += (dvS0 / dt - this.biasS) * (1 - Math.exp(-2.5 * dt));
-    const dvS = dvS0 - this.biasS * dt;
-    // Aceleração do giro (rad/s): de onde vem o atraso dos ombros.
-    const w = clamp(angleDiff(this.yaw, yaw) / dt, -25, 25);
-    this.yaw = yaw;
-    const dw = clamp(w - this.w, -20, 20);
-    this.w = w;
+    // Aceleração do quadril no referencial do corpo (frente, direita). A da simulação
+    // muda de passo em passo: alisada entre eles.
+    const ka = 1 - Math.exp(-28 * dt), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    this.ax += (p.ax - this.ax) * ka; this.az += (p.az - this.az) * ka;
+    const aF = this.ax * cy + this.az * sy, aS = cy * this.az - sy * this.ax;
+    // Giro: a variação dele é o que deixa os ombros para trás.
+    const w = clamp(angleDiff(this.yaw, yaw) / dt, -25, 25), dw = clamp(w - this.w, -20, 20);
+    this.yaw = yaw; this.w = w;
     // Vertical: o quadril batendo no chão (passada, aterrissagem).
-    const vy = clamp((y - this.y) / dt, -4, 4);
-    this.y = y; this.x = x; this.z = z;
-    const dvy = clamp(vy - this.vy, -4, 4);
-    this.vy = vy;
+    const vy = clamp((y - this.y) / dt, -4, 4), dvy = clamp(vy - this.vy, -4, 4);
+    this.y = y; this.x = x; this.z = z; this.vy = vy;
 
-    const s = this.s;
-    // Acelerando, o tronco fica para trás (lean > 0); freando, vai para a frente.
-    s.lean.v += GAIN.lean * dvF;
-    s.nod.v += GAIN.nod * dvF;
-    s.armF.v -= GAIN.armF * dvF;
-    // Puxão para a direita: tronco e braços ficam para a esquerda.
-    s.roll.v -= GAIN.roll * dvS;
-    s.armS.v -= GAIN.armS * dvS;
+    // A coluna fica onde estava quando o quadril se inclina, e vai atrás dele.
+    s.lean.x += this.L - U.colF; this.L = U.colF;
+    s.roll.x += this.R - U.colS; this.R = U.colS;
+    // Acelerando, cabeça e braços ficam; freando, seguem em frente. De lado, igual.
+    s.nod.a = GAIN.nod * aF; s.armF.a = -GAIN.armF * aF; s.armS.a = -GAIN.armS * aS;
     s.twist.v += GAIN.twist * dw;
-    s.comp.v -= GAIN.comp * dvy * 0.25;
+    s.comp.v -= GAIN.comp * dvy;
 
     const n = Math.ceil(dt / SUB), h = dt / n;
     for (const k in s) {
       const q = s[k];
       for (let i = 0; i < n; i++) {
-        q.v += (-q.w * q.w * q.x - 2 * q.z * q.w * q.v) * h;
+        q.v += (q.a - q.w * q.w * q.x - 2 * q.z * q.w * q.v) * h;
         q.x += q.v * h;
       }
       // Limite macio: perto do limite a mola perde velocidade em vez de bater.
       if (Math.abs(q.x) > q.max) { q.x = Math.sign(q.x) * q.max; if (q.v * q.x > 0) q.v *= 0.3; }
       if (!Number.isFinite(q.x)) { q.x = 0; q.v = 0; }
     }
-    // A cabeça estabiliza o olhar: desfaz parte da inclinação do tronco.
-    o.lean = s.lean.x + 0.6 * s.comp.x;
-    o.roll = s.roll.x;
+    o.lean = COLUNA * s.lean.x + 0.6 * s.comp.x;
+    o.roll = COLUNA * s.roll.x;
     o.twist = s.twist.x;
-    o.nod = s.nod.x - 0.55 * s.lean.x + 0.8 * s.comp.x;
-    o.headRoll = -0.6 * s.roll.x;
+    // A cabeça fica no nível do campo: desfaz a maior parte do que o tronco faz por baixo dela.
+    o.nod = s.nod.x - 0.75 * COLUNA * s.lean.x + 0.8 * s.comp.x;
+    o.headRoll = -0.6 * clamp(c.roll + 0.5 * c.sway + o.roll, -0.6, 0.6);
     o.armF = s.armF.x;
     o.armS = s.armS.x;
     o.comp = s.comp.x;
+    // Batendo com a cabeça o corpo se firma: a testa vai aonde o gesto a pôs.
+    if (v.firme > 0) { const k = 1 - v.firme; o.lean *= k; o.roll *= k; o.twist *= k; o.nod *= k; }
     return o;
   }
 }

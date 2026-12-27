@@ -28,6 +28,12 @@ export function onHead(v, i, w, a = 1.75, z = 0.05, layer = 0) {
   const sg = SG(i), s = Math.sin(a), c = Math.cos(a);
   aim(v, i, w, v.head, set3(P3, 0.012 + 0.1 * c, -0.054 + 0.122 * s, sg * z), set3(F3, -0.3 * s, 0.25, -sg), set3(N3, -c, -s, -sg * 0.35), set3(E3, 0.45, 0.1, sg), 0.28, 0.35, layer);
 }
+// No gramado: palma no chão, f à frente e l para a direita da raiz, dedos para fora. e: para
+// onde o cotovelo aponta (na coluna; o lado é o do braço).
+export function noGramado(v, i, w, f, l, e, layer = 0) {
+  const a = -v.root.rotation.y, c = Math.cos(a), s = Math.sin(a), o = 0.7 * Math.sign(l);
+  aim(v, i, w, null, set3(P3, v.root.position.x + f * c - l * s, 0.03, v.root.position.z + f * s + l * c), set3(F3, 0.7 * c - o * s, 0, 0.7 * s + o * c), set3(N3, 0, -1, 0), set3(E3, e[0], e[1], e[2] * SG(i)), 0.05, 0.1, layer);
+}
 // Cobrindo o rosto (as duas) ou passando a mão nele: y de -0,13 (boca) a 0 (testa), x de lado.
 export function onFace(v, i, w, y = -0.05, x = 0.036, up = 1, layer = 0) {
   const sg = SG(i);

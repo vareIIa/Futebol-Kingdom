@@ -5,6 +5,7 @@
 //   render(params)          → HTML (peças em kit.js; marcação em panel.js)
 //   enter(params, voltou) / leave(params)   ao abrir e ao sair
 //   act: { nome(el, params) }        botões (data-act)
+//   sons: { nome: som de audio/ui.js }  o que toca no lugar do carimbo de confirmar
 //   adjust(chave, dir, params)       esquerda/direita num valor (data-adj); redesenha depois
 //   set(chave, 0..1, params)         controle deslizante no mouse; redesenha depois
 //   focus(id, params, el, by)        o foco mudou; se existir, tema e cena são reavaliados
@@ -235,7 +236,7 @@ export class Flow {
     const a = this.active;
     if (!a) return;
     const { def, params } = a, el = this.panel.focused, F = this.family, list = [];
-    if (el && el.dataset.adj) list.push({ btn: 'horiz', label: 'Mudar', plain: true });
+    if (el && el.dataset.adj) list.push({ btn: 'horiz', label: el.dataset.muda || 'Mudar', plain: true });
     if (el && el.dataset.act) list.push({ btn: 'ok', label: el.dataset.ok || 'Escolher', act: '__ok' });
     const x = def.extra ? def.extra(params, el) || {} : {};
     for (const b of ['west', 'north', 'zoom']) if (x[b]) list.push({ btn: b, label: x[b].label, act: `__${b}`, off: x[b].off });
@@ -267,7 +268,7 @@ export class Flow {
     const { def, params } = this.active || {};
     const fn = def && def.act && def.act[name];
     if (!fn) return;
-    this.play('ok');
+    this.play((def.sons && def.sons[name]) || 'ok');
     fn(el, params);
   }
 

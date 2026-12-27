@@ -10,6 +10,7 @@ import { BallView, PlayerView } from './actors.js';
 import { menuBall } from './anim/gestures/menu.js';
 import { Player } from '../sim/player.js';
 import { disposeBody, setBodyLook, warmBody } from './anim/body/index.js';
+import { Enfeites, Pessoa } from './modelos/estudio.js';
 
 const INKS = [0x17a05a, 0xf4d21f, 0xf2662b];       // sem clube (docs/contrato.md, "Cor")
 const KIT = { shirt: 0xf3f5f4, shorts: 0x15181c, socks: 0xf3f5f4, gk: 0xf4d21f, trim: 0x15181c };
@@ -32,16 +33,23 @@ const VIEWS = {
   rosto: { y: 1.665, h: 0.46, w: 0.34, fov: 18, el: 0.02, turn: 0.42, head: 1 },
   pes: { y: 0.2, h: 0.78, w: 0.6, fov: 22, el: 0.2, turn: 0.75, head: 0 },
   costas: { y: 1.18, h: 1.5, w: 0.9, fov: 20, el: 0.04, turn: Math.PI - 0.3, head: 0 },
-  duelo: { y: 0.98, h: 2.25, w: 2.3, fov: 20, el: -0.02, turn: 0, head: 0 },
+  duelo: { y: 0.98, h: 2.25, w: 2.3, fov: 20, el: -0.02, turn: 0, head: 0, todos: true },
+  taca: { y: 1.24, h: 2.95, w: 1.3, fov: 20, el: -0.03, turn: 0.28, head: 0 }, // braços e taça para o alto
+  mesa: { y: 1.03, h: 1.5, w: 1.6, fov: 20, el: 0.045, turn: 0, head: 0 },
+  // Cenas: o plano de todos e o fechado em quem fala (view, alvo).
+  dois: { y: 1.24, h: 1.42, w: 0.95, fov: 21, el: 0.015, turn: 0, head: 0, todos: true },
+  fala: { y: 1.5, h: 0.78, w: 0.6, fov: 19, el: 0.012, turn: 0, head: 0.75, so: true },
 };
 const SIDE = { left: -0.235, center: 0, right: 0.235 }; // fração da largura da tela
+// Luz de estúdio; setBackdrop troca o que a hora do lugar mudar.
+const LUZ = { cor: 0xfff1e2, forca: 2.25, enche: 0xe4ecff, encheForca: 0.7, ceu: 0.42, ambiente: 0.42 };
 
 // ---------- fundo ----------
 // Degradê das três tintas na vertical, misturado em OKLab (o meio não fica
 // lamacento) e com um grão menor que um degrau de 8 bits, que apaga as faixas. As
 // cores saem como entraram: sem mapeamento de tons, vinheta de até 5%.
 const BACK_FRAG = /* glsl */`
-  uniform vec3 uInk[3]; uniform sampler2D uPrint; uniform float uHasPrint;
+  uniform vec3 uInk[3]; uniform sampler2D uPrint; uniform float uHasPrint; uniform vec3 uQuadro;
   varying vec2 vUv;
   vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
   vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -57,12 +65,13 @@ const BACK_FRAG = /* glsl */`
   }
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   void main() {
-    float t = 1.0 - vUv.y;
+    vec2 q = (vUv - 0.5) / uQuadro.x + 0.5 + uQuadro.yz;
+    float t = 1.0 - q.y;
     vec3 a = toLab(uInk[0]), b = toLab(uInk[1]), c = toLab(uInk[2]);
     vec3 col = fromLab(t < 0.5 ? mix(a, b, smoothstep(0.06, 0.5, t)) : mix(b, c, smoothstep(0.5, 0.94, t)));
     vec2 d = vUv - 0.5;
     col *= 1.0 - 0.05 * smoothstep(0.35, 0.75, length(d));
-    if (uHasPrint > 0.5) { vec4 p = texture2D(uPrint, vUv); col = p.rgb + col * (1.0 - p.a); }
+    if (uHasPrint > 0.5) { vec4 p = texture2D(uPrint, q); col = p.rgb + col * (1.0 - p.a); }
     col += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 57.3) - 1.0) / 255.0;
     gl_FragColor = vec4(col, 1.0);
   }`;
@@ -71,7 +80,7 @@ function makeBackdrop() {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uInk: { value: INKS.map(() => new THREE.Vector3()) }, uPrint: { value: null }, uHasPrint: { value: 0 } },
+    uniforms: { uInk: { value: INKS.map(() => new THREE.Vector3()) }, uPrint: { value: null }, uHasPrint: { value: 0 }, uQuadro: { value: new THREE.Vector3(1, 0, 0) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }',
     fragmentShader: BACK_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -239,13 +248,14 @@ class Figure {
     if (item.pose || !p.menuPose) this.pose(item.pose || 'espera', p);
   }
   pose(name, p = this.view && this.view.p) { if (p && p.menuPose !== name) { p.menuPose = name; p.menuT = 0; } }
+  falar(on) { this.view.p.menuFala = on; }
   place(x, z, yaw) {
     const p = this.view.p;
     p.x = p.px = x; p.z = p.pz = z; p.facing = p.pFacing = Math.PI / 2 - yaw;
   }
-  update(dt, eye) {
+  update(dt, eye, lado) {
     const v = this.view, p = v.p;
-    p.menuEye = eye; p.menuT += dt;
+    p.menuEye = eye; p.menuLado = -lado; p.menuT += dt;
     v.update(1, dt, false, false, this.far);
     if (!menuBall(v, _b)) { if (this.ball) this.ball.mesh.visible = false; return; }
     const m = (this.ball || (this.ball = new BallView(this.scene, still()))).mesh;
@@ -269,10 +279,12 @@ export function createShowcase(stage) {
   let S = null;             // cena montada (só existe com a vitrine em uso)
   let figs = [], freeing = 0, t = 0;
   const inks = INKS.map((c) => new THREE.Color(c));
-  let warming = null, print = null;
+  let warming = null, print = null, enfeites = [];
   // Câmera: C é o que está na tela, G é para onde vai.
   const C = { x: 0, y: 0.93, z: 0, dist: 6, el: 0, fov: 20, off: 0, up: 0, base: 0 }, G = { ...C };
-  let viewName = 'corpo', off = 0, up = 0, zoom = 1, cut = true;
+  let viewName = 'corpo', off = 0, up = 0, zoom = 1, cut = true, alvo = 0, avanca = 0, desde = 0;
+  // Impresso do fundo visto como lugar: quanto aproxima e para onde desloca (null = cartaz parado).
+  let quadro = null, luz = LUZ;
   const spin = { yaw: 0, vel: 0, add: 0, home: false };
   const _h = new THREE.Vector3(), _m4 = new THREE.Matrix4(), size = new THREE.Vector2();
 
@@ -286,8 +298,8 @@ export function createShowcase(stage) {
     const blob = makeBlob(), mirror = makeMirror(); floor.material.userData.feet = mirror.mesh.material.uniforms.uFeet;
     scene.add(back, floor, blob, mirror.mesh);
     scene.environment = studioEnv(); scene.environmentIntensity = 0.42;
-    S = { scene, camera, back, lights, floor, blob, mirror, tex: null };
-    paintBack();
+    S = { scene, camera, back, lights, floor, blob, mirror, tex: null, enfeites: new Enfeites(scene, renderer, camera) };
+    S.enfeites.nivel = stage.quality() === 'low' ? 1 : 0; paintBack(); S.enfeites.set(enfeites);
     return S;
   }
 
@@ -301,17 +313,18 @@ export function createShowcase(stage) {
       x.colorSpace = THREE.NoColorSpace; x.generateMipmaps = false; x.minFilter = x.magFilter = THREE.LinearFilter; x.premultiplyAlpha = true;
     }
     U.uPrint.value = S.tex; U.uHasPrint.value = S.tex ? 1 : 0;
-    // As tintas rebatem de leve no boneco.
+    // As tintas rebatem de leve no boneco; num lugar, a luz também tem a cor da hora.
     L.hemi.color.copy(inks[0]).lerp(new THREE.Color(1, 1, 1), 0.65);
     L.hemi.groundColor.copy(inks[2]).lerp(new THREE.Color(0.5, 0.5, 0.5), 0.45);
     L.rimL.color.copy(inks[0]).lerp(new THREE.Color(1, 1, 1), 0.6);
     L.rimR.color.copy(inks[2]).lerp(new THREE.Color(1, 1, 1), 0.6);
+    L.key.color.set(luz.cor); L.key.intensity = luz.forca; L.fill.color.set(luz.enche); L.fill.intensity = luz.encheForca; L.hemi.intensity = luz.ceu; S.scene.environmentIntensity = luz.ambiente;
   }
 
   function free() {
     if (!S) return;
     for (const f of figs) f.dispose();
-    figs = [];
+    figs = []; S.enfeites.dispose();
     S.scene.traverse((o) => { if (o.isLight && o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; } });
     for (const m of [S.back, S.floor, S.blob]) { m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
     S.blob.dispose(); S.mirror.dispose();
@@ -329,18 +342,18 @@ export function createShowcase(stage) {
     renderer.getSize(size);
     const asp = size.x / Math.max(1, size.y);
     // Com o boneco de lado sobra só um pedaço da tela: em tela estreita a câmera recua.
-    const xs = figs.map((f) => f.x), span = xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : 0;
+    const A = figs[alvo] || figs[0], xs = figs.map((f) => f.x), span = xs.length > 1 && !V.so ? Math.max(...xs) - Math.min(...xs) : 0;
     const need = (V.w + span) / (asp * Math.min(0.92, 0.97 - 2 * Math.abs(off)));
-    const hs = figs[0] && figs[0].view ? figs[0].view.bodyState.look.hs : 1, y = V.y > 1.03 ? 1.03 + (V.y - 1.03) * hs : V.y;
-    G.x = viewName === 'duelo' && xs.length > 1 ? (Math.max(...xs) + Math.min(...xs)) / 2 : figs[0] ? figs[0].x : 0;
-    G.z = figs[0] ? figs[0].z : 0;
+    const hs = A && A.view ? A.view.bodyState.look.hs : 1, y = V.y > 1.03 ? 1.03 + (V.y - 1.03) * hs : V.y;
+    G.x = V.todos && xs.length > 1 ? (Math.max(...xs) + Math.min(...xs)) / 2 : A ? A.x : 0;
+    G.z = A ? A.z : 0;
     G.y = y;
-    if (V.head && figs[0] && figs[0].view) {
-      _h.setFromMatrixPosition(figs[0].view.bodyState.headB.matrixWorld);
+    if (V.head && A && (A.view || A.cabeca)) {
+      if (A.view) _h.setFromMatrixPosition(A.view.bodyState.headB.matrixWorld); else _h.copy(A.cabeca);
       G.x += (_h.x - G.x) * V.head * 0.8; G.y += (_h.y - 1.03 - 0.605 * hs) * V.head; G.z += (_h.z - G.z) * V.head * 0.8;
     }
     G.fov = V.fov; G.el = V.el; G.off = off; G.up = up; G.base = V.turn;
-    G.dist = Math.max(V.h, need) / 2 / Math.tan((V.fov * Math.PI) / 360) / zoom;
+    G.dist = Math.max(V.h, need) / 2 / Math.tan((V.fov * Math.PI) / 360) / zoom / (1 + Math.min(0.07, avanca * (t - desde)));
   }
 
   function placeCamera(dt) {
@@ -354,7 +367,13 @@ export function createShowcase(stage) {
     renderer.getSize(size);
     cam.fov = C.fov; cam.aspect = size.x / Math.max(1, size.y);
     cam.setViewOffset(size.x, size.y, -C.off * size.x, C.up * size.y, size.x, size.y);
+    // O lugar fica longe: quando a câmera balança em volta do boneco, ele corre para o lado.
+    const q = S.back.material.uniforms.uQuadro.value;
+    if (quadro) q.set(quadro.zoom * (1 + Math.min(0.025, avanca * 0.36 * (t - desde))), (quadro.x || 0) + sway * 1.5, quadro.y || 0); else q.set(1, 0, 0);
   }
+
+  let figsN = 1;
+  const sombra = () => { const larga = figsN > 1 || enfeites.length > 0; shadowSize(S.lights.key, larga ? 1.9 : 1.25, larga ? 1024 : 768); };
 
   const api = {
     active: false,
@@ -365,26 +384,39 @@ export function createShowcase(stage) {
       const n = Math.min(3, list.length), auto = [[[0, 0]], [[-0.55, 0], [0.55, 0]], [[0, 0.35], [-0.95, -0.35], [0.95, -0.35]]][n - 1];
       while (figs.length > n) figs.pop().dispose();
       for (let i = 0; i < n; i++) {
-        const it = list[i], f = figs[i] || (figs[i] = new Figure(S.scene, i));
+        const it = list[i], gente = !!it.pessoa; if (figs[i] && gente !== figs[i] instanceof Pessoa) { figs[i].dispose(); figs[i] = null; }
+        const f = figs[i] || (figs[i] = gente ? new Pessoa(S.scene, i, { renderer, camera: S.camera }) : new Figure(S.scene, i));
         f.set(it);
-        f.x = it.x ?? auto[i][0]; f.z = it.z ?? auto[i][1]; f.yaw = it.yaw ?? 0;
+        f.x = it.x ?? auto[i][0]; f.z = it.z ?? auto[i][1]; f.yaw = it.yaw ?? 0; f.olha = it.olha || null;
       }
-      shadowSize(S.lights.key, n > 1 ? 1.9 : 1.25, n > 1 ? 1024 : 768);
+      figsN = n; sombra();
       S.blob.count = n;
       if (!api.active) { cut = true; spin.yaw = spin.vel = spin.add = 0; }
       api.active = true;
     },
 
+    // Objetos no estúdio (modelos/estudio.js, Enfeites): valem até a próxima chamada ou clear().
+    props(list = []) { enfeites = list; if (S) { S.enfeites.set(list); sombra(); } },
+    // Lê e compila os modelos antes de precisar deles.
+    prepara(ids) { build(); if (!api.active) { clearTimeout(freeing); freeing = setTimeout(free, KEEP_MS * 6); } return S.enfeites.prepara(ids); },
+
     setBackdrop(colors, opt = {}) {
       if (colors) colors.forEach((c, i) => { if (i < 3) inks[i].set(c); });
       if (opt.print !== undefined) print = opt.print;
+      luz = { ...LUZ, ...opt.luz };
       paintBack();
     },
+    // Impresso que é um lugar: { zoom, x, y } (fração da tela), com o balanço da câmera. null: cartaz.
+    quadro(q) { quadro = q; },
 
     // side: 'left' | 'center' | 'right' ou a fração da largura; up: fração da altura
     // que o boneco sobe; zoom: 1.3 = 30% maior. up e zoom valem só para esta vista.
+    // alvo: qual boneco as vistas de perto miram; avanca: quanto a câmera chega mais perto
+    // por segundo, bem devagar.
     view(name, opt = {}) {
       if (VIEWS[name] && name !== viewName) { viewName = name; spin.home = true; }
+      if (opt.cut || (opt.alvo || 0) !== alvo) desde = t;
+      alvo = opt.alvo || 0; avanca = calm() ? 0 : opt.avanca || 0;
       if (opt.side !== undefined) off = clamp(SIDE[opt.side] ?? +opt.side ?? 0, -0.4, 0.4) || 0;
       up = clamp(opt.up || 0, -0.5, 0.5); zoom = clamp(opt.zoom || 1, 0.4, 4);
       if (opt.cut) { cut = true; spin.yaw = spin.vel = spin.add = 0; }
@@ -394,11 +426,14 @@ export function createShowcase(stage) {
     // boneco (altura e porte vizinhos no editor): quando vierem, a malha já existe.
     warm(list) { const f = figs[0]; warming = f && f.view ? (function* () { for (const it of list) yield* f.warm(it); })() : null; },
 
-    turn(rad) { spin.add += rad; spin.home = false; },
+    // (Sentado à mesa ele não gira: a mesa ficaria.)
+    turn(rad) { if (figs[0] && figs[0].item && figs[0].item.pose === 'mesa') return; spin.add += rad; spin.home = false; },
     pose(name) { for (const f of figs) f.pose(name); },
+    // Quem está falando (posição na lista de show; -1: ninguém) mexe a boca e as mãos.
+    fala(i) { figs.forEach((f, j) => f.falar(j === i)); },
 
     clear() {
-      api.active = false; print = null; warming = null;
+      api.active = false; print = null; warming = null; if (S && enfeites.length) S.enfeites.set([]); enfeites = [];
       clearTimeout(freeing); freeing = setTimeout(free, KEEP_MS);
     },
 
@@ -413,12 +448,18 @@ export function createShowcase(stage) {
       S.scene.updateMatrixWorld();
       aim(); placeCamera(dt);
       for (const [i, f] of figs.entries()) {
-        f.place(f.x, f.z, C.base + spin.yaw + f.yaw); f.update(dt, S.camera.position);
+        const cam = S.camera.position, o = f.olha;
+        // Quem conversa desvia o olhar para o lado da câmera, nunca para o fundo da cena.
+        f.place(f.x, f.z, C.base + spin.yaw + f.yaw); f.update(dt, o || cam, o ? Math.sign(wrap(Math.atan2(cam.x - f.x, cam.z - f.z) - Math.atan2(o.x - f.x, o.z - f.z))) : 0);
+        // No fechado de uma cena, quem ouve sai do quadro.
+        (f.raiz || f.view.root).visible = !VIEWS[viewName].so || i === alvo;
         // A mancha fica entre os pés.
-        const v = f.view, a = _h.setFromMatrixPosition(v.legL.ankle.matrixWorld), ax = a.x, az = a.z, b = _h.setFromMatrixPosition(v.legR.ankle.matrixWorld);
-        S.blob.setMatrixAt(i, _m4.makeTranslation((ax + b.x) / 2, 0, (az + b.z) / 2)); S.blob.instanceMatrix.needsUpdate = true;
+        const v = f.view; S.blob.instanceMatrix.needsUpdate = true; if (!v) { S.blob.setMatrixAt(i, _m4.makeTranslation(f.x, 0, f.z)); continue; }
+        const a = _h.setFromMatrixPosition(v.legL.ankle.matrixWorld), ax = a.x, az = a.z, b = _h.setFromMatrixPosition(v.legR.ankle.matrixWorld);
+        S.blob.setMatrixAt(i, _m4.makeTranslation((ax + b.x) / 2, 0, (az + b.z) / 2));
       }
-      for (let i = 0; i < 3; i++) { const f = figs[Math.min(i, figs.length - 1)]; S.mirror.mesh.material.uniforms.uFeet.value[i].set(f.x, 0, f.z); }
+      S.enfeites.update(figs[0]); const chao = S.enfeites.chao;
+      for (let i = 0; i < 3; i++) { const o = i < figs.length ? null : chao[Math.min(i - figs.length, chao.length - 1)], f = o ? o.position : figs[Math.min(i, figs.length - 1)]; S.mirror.mesh.material.uniforms.uFeet.value[i].set(f.x, 0, f.z); }
     },
 
     render() {

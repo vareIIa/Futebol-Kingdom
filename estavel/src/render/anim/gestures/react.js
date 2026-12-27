@@ -10,6 +10,7 @@ import { lerp, smooth } from '../rig.js';
 import { sample } from '../timeline.js';
 import { placeFeet } from './feet.js';
 import { aim } from './reach.js';
+import { BATE } from '../../../sim/queda.js';
 import { clapHands, onFace, onHead, onHip, onKnee, onThigh, openArms, pointTo, raised } from './hands.js';
 
 const bell = (x) => Math.sin(Math.PI * clamp(x, 0, 1));
@@ -114,6 +115,16 @@ const M = {
     }
     face(v, 0.1, 0.3, 0, 0.7, w);
   },
+  // O passe dele entrou bem: sem parar de correr, um gesto curto.
+  boa: (v, t, w, T, D, k) => {
+    const p = v.p, i = v.style.hand > 0 ? 1 : 0, n = k % 5, dx = p.moodX - p.x, dz = p.moodZ - p.z, d = Math.hypot(dx, dz) || 1;
+    if (n === 0) { both(t, w, 0.9, 1.15); clapHands(v, w, 0.5 - 0.5 * Math.cos(T * 13), 0.24, 0.36); } // duas palmas
+    else if (n === 1) { const g = Math.max(0, Math.sin((T - 0.2) * 9)); arm(t, i, w, 0.5 + 0.35 * g, 1.8, 0.3); v.hands.fist[i] = Math.max(v.hands.fist[i], w); t.lean -= 0.05 * g * w; t.nod -= 0.1 * g * w; } // punho curto
+    else if (n === 2) { arm(t, i, w, 1.4, 0.3); pointTo(v, i, w, dx / d, 0.12 + 0.06 * Math.sin(T * 8), dz / d); } // aponta quem recebeu
+    else if (n === 3) { arm(t, i, w, 1.7, 0.9); raised(v, i, w, 0.62, 0.34, 0.3); t.nod += 0.05 * w; } // palma erguida: isso!
+    else { t.nod -= 0.16 * Math.max(0, Math.sin((T - 0.15) * 10)) * w; arm(t, i, w * 0.7, 0.35, 1.2); } // só acena com a cabeça
+    at(v, t, p, 0.8 * w); face(v, 0.15, 0.3, 0, 0.6, w);
+  },
   // Fez a falta: "nem encostei".
   reclama: (v, t, w, T, D, k) => {
     const n = k % 3, j = 0.05 * Math.sin(T * 8.5);
@@ -182,16 +193,27 @@ const FALL = {
   h: [[0, 0.86], [0.1, 0.84], [0.25, 0.6], [0.4, 0.2], [0.46, 0.15], [0.54, 0.175], [0.62, 0.155], [1.5, 0.155], [1.72, 0.34], [1.92, 0.5], [2.3, 0.84]],
   sx: [[0, 0], [0.25, -0.12], [0.42, -0.3], [1.5, -0.3], [1.75, -0.1], [1.95, -0.02], [2.3, 0]],
   fA: [[0, 0], [0.2, 0.3], [0.42, 0.3], [0.7, 0.2], [1.5, 0.17], [1.9, 0.12], [2.3, 0.05]],
-  yA: [[0, 0], [0.2, 0.14], [0.42, 0.07], [0.6, 0]],
+  yA: [[0, 0], [0.2, 0.14], [0.42, 0.07], [0.6, 0.015], [1.5, 0.015], [1.72, 0]],
   fB: [[0, 0], [0.2, 0.35], [0.42, 0.5], [1.45, 0.5], [1.65, 0.25], [1.82, 0.02], [2.3, -0.05]],
-  yB: [[0, 0], [0.2, 0.22], [0.42, 0.1], [0.6, 0.01], [1.45, 0.01], [1.6, 0.09], [1.82, 0]],
+  yB: [[0, 0], [0.2, 0.22], [0.42, 0.1], [0.6, 0.035], [1.45, 0.035], [1.6, 0.09], [1.82, 0]],
   lean: [[0, 0], [0.1, -0.22], [0.28, 0.12], [0.42, 0.34], [0.6, 0.12], [0.85, -0.36], [1.45, -0.3], [1.72, -0.78], [1.95, -0.62], [2.3, -0.1]],
   nod: [[0, 0], [0.15, 0.3], [0.42, -0.15], [0.7, 0.2], [0.9, 0.05], [1.15, 0.4], [1.45, 0.25], [1.75, 0.45], [2.3, 0.05]],
 };
 export function fallPose(v, t) {
   const p = v.p;
-  if (p.mood !== 'caiu') return;
-  const T = p.moodT, i = p.moodK & 1, S = (n) => sample(FALL[n], T), w = clamp(S('w'), 0, 1);
+  if (p.mood === 'caiu') cai(v, t, p.moodT, p.moodK & 1, 1);
+}
+// Bateu na bola e o apoio escorregou (queda.js): a mesma queda, sem dor. As mãos ficam atrás
+// até a hora de levantar.
+export function sentado(v, t, T, p) {
+  const S = p.quedaS, a = 0.62 * BATE / 0.46;
+  const f = T < a ? T * 0.46 / BATE : T < S ? lerp(0.62, 1.5, (T - a) / (S - a)) : lerp(1.5, 2.5, clamp((T - S) / (p.quedaF - S), 0, 1));
+  cai(v, t, f, p.quedaL > 0 ? 1 : 0, 0, 0.62 * (1 - smooth(0.02, 0.5, T)));
+}
+// i: a perna que dobra (0 esquerda) · dor: segura a canela, faz careta · alto: quanto a outra
+// ainda vem pelo alto (m).
+export function cai(v, t, T, i, dor, alto = 0) {
+  const p = v.p, S = (n) => sample(FALL[n], T), w = clamp(S('w'), 0, 1);
   const sx = S('sx') * w;
   t.lean = lerp(t.lean, S('lean') + 0.05 * Math.sin(T * 6.5) * smooth(0.8, 1, T) * (1 - smooth(1.3, 1.5, T)), w);
   t.nod = lerp(t.nod, S('nod'), w); t.head *= 1 - 0.6 * w;
@@ -199,10 +221,10 @@ export function fallPose(v, t) {
   t.roll += SG(i) * 0.1 * bell(T / 0.45);
   // Sentado, a perna esticada apoia o calcanhar (ponta para cima); levantando, a sola.
   const tip = 0.35 * bell(T / 0.4), A = [S('fA'), 0.04, Math.max(0, S('yA')), tip];
-  const B = [S('fB'), -0.02, Math.max(0, S('yB')), tip + 0.95 * smooth(0.25, 0.5, T) * (1 - smooth(1.4, 1.62, T))];
+  const B = [S('fB') + 0.2 * alto, -0.02, Math.max(0, S('yB')) + alto, tip + 0.95 * smooth(0.25, 0.5, T) * (1 - smooth(1.4, 1.62, T))];
   placeFeet(v, t, w, S('h'), sx, 0, i ? B : A, i ? A : B);
   // Braços: abrem na queda, apoiam atrás, seguram a canela, empurram o joelho.
-  const bk = smooth(0.12, 0.36, T) * (1 - smooth(0.62, 0.82, T)), hold = smooth(0.7, 0.95, T) * (1 - smooth(1.38, 1.55, T)), up = smooth(1.55, 1.75, T) * (1 - smooth(2.1, 2.3, T));
+  const bk = smooth(0.12, 0.36, T) * (1 - smooth(dor ? 0.62 : 1.5, dor ? 0.82 : 1.66, T)), hold = dor * smooth(0.7, 0.95, T) * (1 - smooth(1.38, 1.55, T)), up = smooth(1.55, 1.75, T) * (1 - smooth(2.1, 2.3, T));
   both(t, w, 0.7, 0.5, 0.2); t.abd = lerp(t.abd, 0.35, w);
   const leg = i ? v.legR : v.legL, sg = SG(i), c = Math.cos(p.facing), s = Math.sin(p.facing), x0 = v.root.position.x, z0 = v.root.position.z;
   for (let j = 0; j < 2 && bk > 0; j++) {
@@ -214,7 +236,24 @@ export function fallPose(v, t) {
     aim(v, 1 - i, hold, leg.knee, [0.05, -0.24, -sg * 0.03], [-0.15, -0.35, sg], [-1, 0, sg * 0.3], [0, 0.1, -sg], 0.5, 0.6);
   }
   if (up > 0) { onKnee(v, i, up); onKnee(v, 1 - i, up * smooth(1.8, 1.95, T)); }
-  face(v, 0.5 * (1 - smooth(1.2, 1.5, T)), 0.1, 1, 0, w);
+  if (dor) face(v, 0.5 * (1 - smooth(1.2, 1.5, T)), 0.1, 1, 0, w);
+}
+
+// Perdeu a bola em pé e segue no embalo: as pernas continuam correndo, o tronco passa
+// delas, os braços se abrem (um mais alto) e em um ou dois passos ele se recompõe.
+// Tudo por cima da corrida: parado quase não aparece.
+// lado: +1 cai para a direita; sem ele, para o lado em que foi empurrado, escolhido uma vez.
+export function tropeco(v, t, ka, lado = 0) {
+  const R = v.trop || (v.trop = { id: -1, s: 1 }), p = v.p, l = p.az * Math.cos(p.facing) - p.ax * Math.sin(p.facing);
+  if (!lado && R.id !== v.actStart) { R.id = v.actStart; R.s = Math.abs(l) > 2 ? Math.sign(l) : p.id & 1 ? 1 : -1; }
+  const s = lado || R.s, k = 0.45 + 0.55 * smooth(1, 5, v.sp);
+  const e = smooth(0, 0.3, ka) * (1 - smooth(0.42, 1, ka)) * k, volta = bell((ka - 0.5) * 2) * k; // vai, e volta um pouco além
+  t.lean += -0.42 * e + 0.06 * volta; t.roll += s * 0.1 * e; t.sway += s * 0.08 * e; t.twist -= s * 0.2 * e;
+  t.drop += 0.06 * e; t.nod += 0.16 * e;
+  const alto = s > 0 ? 0 : 1; // sobe o braço do lado contrário ao da queda
+  for (let i = 0; i < 2; i++) { const S = i ? 'R' : 'L'; t['sh' + S] += (i === alto ? 0.75 : 0.3) * e; t['el' + S] = lerp(t['el' + S], 0.7, 0.7 * e); t['tw' + S] -= 0.3 * e; }
+  t.abd += 0.5 * e; t.abA += (alto ? -0.12 : 0.12) * e;
+  face(v, 0.5, 0.4, 0.3, 0, e);
 }
 
 function face(v, open, raise, frown, smile, w) {

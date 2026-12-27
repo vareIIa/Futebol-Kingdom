@@ -2,12 +2,14 @@
 <!-- As telas da carreira sem a vitrine 3D: leve, para conferir texto, medida e comandos.
      Sempre com ?teste. No console, T.novo(semente) começa, T.ate('event') anda até uma
      parada, T.semanas(n) passa semanas, T.cortes() lista texto que não coube e
-     T.passeio(n) usa as telas por n paradas (como quem joga) e resume tempo e cortes. -->
+     T.passeio(n) usa as telas por n paradas (como quem joga) e resume tempo e cortes.
+     T.vida(n) vive n semanas na cidade: lugares, portas, lojas, celular, conversas e cenas.
+     T.cenas() mostra a história inteira, com cada resposta, sem esperar a hora de cada cena. -->
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><title>Carreira: telas</title>
   <link rel="stylesheet" href="../src/ui/css/tokens.css"><link rel="stylesheet" href="../src/ui/css/componentes.css"><link rel="stylesheet" href="../src/ui/css/telas.css">
-  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
+  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/vida.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
   <style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 </head>
@@ -17,15 +19,19 @@
   import { Palco } from '../src/ui/palco.js';
   import { registerScreens } from '../src/ui/screens/index.js';
   import { loadSetup } from '../src/ui/setup.js';
+  import { PRINCIPAL } from '../src/career/historia.js';
+  import { CENAS_DOS_FIOS } from '../src/career/fios.js';
+  import { sceneStop } from '../src/career/cenas.js';
   const root = document.getElementById('screen'), nada = () => {};
-  const vitrine = { active: false, show: nada, clear: nada, view: nada, setBackdrop: nada, turn: nada, photo: async () => null, warm: nada };
+  const vitrine = new Proxy({ active: false, photo: async () => null }, { get: (o, k) => (k in o ? o[k] : nada) }); // aceita tudo e não desenha nada
   const flow = new Flow({ root, palco: new Palco(document.getElementById('fundo'), vitrine) });
   const app = { setup: loadSetup(), saveSetup: nada, input: { rumble: nada }, stage: { renderer: { domElement: root } }, startMatch: nada, toMenu: nada, inMatch: () => false, showcase: vitrine };
   registerScreens(flow, app);
   const run = app.career, { K } = run;
   const bravo = { first: 'Caio', last: 'Bravo', nick: 'Bravo', number: 9, pos: 'ATA', style: '', foot: 'R', height: 1.8, look: { seed: 5 } };
   const andar = (s) => { for (let i = 0; i < s * 60; i++) flow.update(1 / 60); };
-  const ABAS = ['treino', 'voce', 'contrato', 'campeonato', 'noticias', 'semana'], PAGINAS = ['evolucao', 'metas', 'marcas', 'equipe', 'bens', 'ficha'];
+  const ABAS = ['cidade', 'celular', 'treino', 'voce', 'contrato', 'campeonato', 'semana'], PAGINAS = ['evolucao', 'metas', 'marcas', 'equipe', 'vida', 'ficha'];
+  const sorte = (l) => l[Math.floor(Math.random() * l.length)], navs = (re) => [...flow.box.querySelectorAll('[data-nav]')].filter((e) => re.test(e.dataset.nav));
   window.T = {
     flow, app, run, K, andar,
     novo(seed = 7, player = bravo) { run.open(K.newCareer({ mode: 'player', seed, player }), 1); andar(1); return run.s.type; },
@@ -65,8 +71,60 @@
       const foco = (id) => { if (flow.box.querySelector(`[data-nav="${id}"]`)) flow.panel.focusId(id); };
       if (flow.modals.length) { flow.press('ok'); return; }
       if (flow.cur === 'car-peneira') foco('simular'); else if (flow.cur === 'car-jogo') foco('simular'); else if (flow.cur === 'car-negocio') foco(flow.box.querySelector('[data-nav="next"]') ? 'next' : 'sign');
+      else if (flow.cur === 'car-cena') { const o = navs(/^o\d/).filter((e) => !e.dataset.off); if (o.length) foco(sorte(o).dataset.nav); }
       else if (flow.cur === 'car-semana') foco('go'); else if (flow.cur === 'car-evento') { const r = [...flow.box.querySelectorAll('.resposta')]; if (r.length) foco(r[Math.floor(Math.random() * r.length)].dataset.nav); }
       flow.press('ok');
+    },
+    cenas(seed = 7) {
+      const out = {};
+      for (const { id } of [...PRINCIPAL, ...CENAS_DOS_FIOS]) {
+        T.novo(seed); T.ate('week');
+        for (let i = 0, n = 1; i < n; i++) {
+          const c = run.c, r = (out[id] ||= { telas: 0, letras: 0, cortes: new Set(), respostas: [] });
+          c.me.cash = 1e6; c.me.life.story.length = 0; delete c.me.life.seen[id]; c.queue.unshift(sceneStop(c, id)); run.step(); andar(0.6);
+          const s = run.s; n = s.opcoes.length;
+          for (let k = 0; run.s === s && k < 200; k++) {
+            r.telas++; for (const x of T.cortes()) r.cortes.add(x);
+            if (flow.params.fase === 'pergunta') { const o = s.opcoes[i]; flow.panel.focusId(`o${o.index}`); r.respostas.push(o.label); }
+            if (flow.params.n < (flow.params.fala ? flow.params.fala.t.length : 0)) flow.press('ok');
+            flow.press('ok'); andar(0.6);
+          }
+          if (run.s === s) throw new Error(`cena presa: ${id}, resposta ${i}`);
+          r.letras = [...s.falas, ...s.depois].reduce((t, q) => t + (q.t ? q.t.length : 0), 0);
+        }
+      }
+      return Object.fromEntries(Object.entries(out).map(([k, r]) => [k, [r.telas, r.letras, r.respostas.length, [...r.cortes]]]));
+    },
+    vida(n = 4, { lojas = true } = {}) {
+      const R = {}, vistos = new Set();
+      const ve = (nome, presos) => { andar(0.12); const r = (R[nome] ||= { vezes: 0, cortes: new Set(), presos: new Set() }); r.vezes++; for (const x of T.cortes()) r.cortes.add(x); if (presos && !vistos.has(nome)) { vistos.add(nome); const f = flow.focusId(); for (const x of T.presos()) r.presos.add(x); flow.panel.focusId(f); } };
+      const aberta = (nome, abre) => { const antes = flow.cur; abre(); andar(1.2); ve(nome, true); return () => { flow.pop(); andar(1.2); if (flow.cur !== antes) throw new Error(`${nome}: voltou para ${flow.cur}`); }; };
+      const itens = (nome, re) => { for (const id of navs(re).map((e) => e.dataset.nav)) { flow.panel.focusId(id); ve(nome); } };
+      const cena = () => { let k = 0; while (run.s.type === 'scene' && k++ < 120) { ve(`cena/${flow.params.fase}`); T.toque(); } if (k > 119) throw new Error(`cena presa: ${run.s.id}`); };
+      const PORTAS = { casa: ['car-loja', { kind: 'casa' }], carro: ['car-loja', { kind: 'carro' }], garagem: ['car-loja', { kind: 'carro', meus: true }], celular: ['car-loja', { kind: 'celular' }], projeto: ['car-loja', { kind: 'projeto' }], roupa: ['car-armario', { loja: true }], armario: ['car-armario', {}], barbearia: ['car-barbearia', {}] };
+      for (let w = 0; w < n && run.s.type !== 'over'; w++) {
+        for (let i = 0; i < 400 && run.s.type !== 'week' && run.s.type !== 'over'; i++) { if (run.s.type === 'scene') cena(); else { K.autoStep(run.c); run.step(); andar(0.5); } }
+        if (run.s.type !== 'week') break;
+        if (lojas) for (const [nome, [tela, o]] of Object.entries(PORTAS)) { const sai = aberta(nome, () => flow.go(tela, { ...o })), abas = [...flow.box.querySelectorAll('[data-tab]')].map((e) => e.dataset.tab); for (const a of abas.length ? abas : [null]) { if (a) { flow.setTab(a); andar(0.3); } itens(nome, /:/); } sai(); }
+        flow.setTab('cidade'); andar(0.4); ve('mapa', true); itens('mapa', /^lugar:/);
+        for (const { id } of K.cityView(run.c).lugares) {
+          if (run.s.type !== 'week') break;
+          const sai = aberta(`lugar/${id}`, () => flow.go('car-lugar', { id })), atos = navs(/^(ato|cena):/).filter((e) => !e.dataset.off);
+          if (atos.length) { flow.panel.focusId(sorte(atos).dataset.nav); flow.press('ok'); andar(0.3); if (flow.modals.length) { ve('dialogo'); flow.press('ok'); andar(0.3); } ve(`lugar/${id}`); }
+          if (run.s.type === 'scene') { andar(1); cena(); andar(1); } else sai();
+        }
+        if (run.s.type !== 'week') continue;
+        flow.setTab('celular'); andar(0.4); ve('celular', true);
+        for (const app of navs(/^app:/).map((e) => e.dataset.nav)) {
+          flow.panel.focusId(app); flow.press('ok'); andar(0.3); ve(app, true);
+          if (app === 'app:mensagens') for (const de of navs(/^de:/).map((e) => e.dataset.nav)) { flow.panel.focusId(de); flow.press('ok'); andar(0.3); ve('conversa', true); const r = navs(/^r/).filter((e) => !e.dataset.off && e.dataset.act === 'responde'); if (r.length) { flow.panel.focusId(sorte(r).dataset.nav); flow.press('ok'); andar(0.3); ve('conversa'); } flow.press('back'); andar(0.3); }
+          if (app === 'app:resenha' && navs(/^posta/).length) { flow.panel.focusId(navs(/^posta/)[0].dataset.nav); flow.press('ok'); andar(0.3); ve('postar', true); if (flow.params.posta) flow.press('back'); andar(0.3); }
+          if (flow.params.app) { flow.press('back'); andar(0.3); }
+        }
+        for (const g of PAGINAS) { flow.setTab('voce'); flow.panel.focusId(`pag:${g}`); ve(`voce/${g}`); }
+        flow.setTab('semana'); andar(0.3); ve('semana', true); K.advance(run.c); run.step(); andar(0.5);
+      }
+      return Object.fromEntries(Object.entries(R).map(([k, r]) => [k, [r.vezes, [...r.cortes].slice(0, 5), [...r.presos]]]));
     },
     passeio(n = 100, { abas = true } = {}) {
       const R = {}, toques = [];

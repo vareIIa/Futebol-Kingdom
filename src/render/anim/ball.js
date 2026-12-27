@@ -68,12 +68,10 @@ function handsMid(v, out) {
 // Bola no gesto (escrita pelos gestos a cada quadro, antes de a bola ser desenhada):
 //  - hold: a bola está presa ao corpo no desenho — nas mãos no lateral
 //    (gestures/throwin.js), ou ainda chegando ao pé quando a simulação já a
-//    soltou e o pé desenhado ainda não encostou (passe segurado, voleio: a
+//    soltou e o pé desenhado ainda não encostou (passe segurado: a
 //    simulação solta a bola sem tempo de preparação). Desenhada em (x, y, z) —
 //    com o jogo correndo, no máximo OFF_MAX da simulação (só as mãos com o jogo
 //    parado, view, levam a bola livremente).
-//  - vin: velocidade da bola na simulação no último quadro desenhado (escrita
-//    aqui): no voleio, por onde a bola vinha antes de o chute a desviar.
 //  - view (opcional): a bola está entre as mãos deste jogador, com peso w (as
 //    mãos chegando a ela); a posição sai das mãos já postas na pose.
 //  - lag: escrito no quadro em que o pé encosta (desenho atrasado em relação à
@@ -83,7 +81,7 @@ function handsMid(v, out) {
 // Quanto a bola desenhada pode se afastar da simulação com o jogo correndo (m).
 export const OFF_MAX = 0.02;
 
-export const BALL_VIS = { hold: false, x: 0, y: 0, z: 0, lag: 0, view: null, w: 1, vin: { x: 0, y: 0, z: 0 } };
+export const BALL_VIS = { hold: false, x: 0, y: 0, z: 0, lag: 0, view: null, w: 1 };
 
 export class BallView {
   constructor(scene, ball) {
@@ -144,7 +142,6 @@ export class BallView {
       else { x += this.ox * k; y = Math.max(r, y + this.oy * k); z += this.oz * k; }
     }
     this.mesh.position.set(x, y, z);
-    V.vin.x = vx; V.vin.y = vy; V.vin.z = vz;
     if (held) {
       // Presa: sem giro inventado (nas mãos, ou chegando ao pé rolando).
       if (y > r + 0.05) this.w.multiplyScalar(Math.exp(-6 * h));

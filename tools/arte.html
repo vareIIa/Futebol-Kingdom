@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Arte desenhada por código</title>
+<link rel="stylesheet" href="../src/ui/css/tokens.css">
+<style>
+  html, body { overflow: auto; height: auto; } body { background: #15181c; }
+  canvas { display: block; } .varios { display: grid; grid-template-columns: repeat(var(--col, 3), 1fr); gap: 6px; padding: 6px; } .varios canvas { width: 100%; height: auto; } figcaption { font-size: 13px; padding: 2px 0 6px; }
+</style>
+<!--
+  Os lugares, a cidade e os objetos de src/ui/arte, sem abrir o jogo.
+    ?lugar=quarto&hora=noite    um lugar, 1280 x 720 (&w= &h=; &paisagem=; &semente=)
+      &gente=2                  silhuetas cinza e a faixa de fala, para ver a composição
+      &placa=1 &goteira=1 &cor=c8312b &cidade=NOME &numero=41   o que cada lugar aceita a mais
+    ?vitrine=carro&id=boto&cor=1&hora=noite    cartaz de carro ou casa (&papel=1: a folha branca por cima)
+    ?folha=carros|casas|roupas|gente           miniaturas no papel e na tinta (&hora=)
+    ?folha=vitrines&tipo=carro                 todos os cartazes de um tipo (&hora=, &cor=, &so=)
+    ?folha=lugares              todos, em miniatura (&hora=, &col=3, &so=quarto,portao)
+    ?mapa=mar&hora=tarde        o mapa da cidade (&cor=2456b8: a do clube; &papel=1: a folha e a faixa da tela; &pontos=1)
+    ?folha=mapas                as sete paisagens (&hora=, &col=, &so=)
+-->
+<body></body>
+<script type="module">
+import { LUGARES, pintaLugar } from '../src/ui/arte/lugares.js';
+import { PONTOS, pintaCidade } from '../src/ui/arte/cidade.js';
+import { miniatura, pintaVitrine } from '../src/ui/arte/objetos.js';
+import { CARROS, CASAS } from '../src/data/bens.js';
+import { ROUPAS } from '../src/data/roupas.js';
+import { HORAS, paletaDe } from '../src/ui/arte/traco.js';
+import { mixLab, hex } from '../src/ui/theme.js';
+import { fontReady } from '../src/ui/type.js';
+
+const q = new URLSearchParams(location.search), num = (k, d) => Number(q.get(k) || d);
+await fontReady;
+// O degradê vai por baixo, e o desenho num papel à parte: as falhas de tinta furam só o desenho.
+function quadro(W, H, hora, pinta) {
+  const c = document.createElement('canvas'), d = document.createElement('canvas'); c.width = d.width = W; c.height = d.height = H;
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H), t = HORAS[hora].ceu;
+  for (let i = 0; i < 2; i++) for (let k = i ? 1 : 0; k <= 6; k++) gr.addColorStop((i + k / 6) / 2, hex(mixLab(t[i], t[i + 1], k / 6)));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const t0 = performance.now(); pinta(d.getContext('2d'), W, H); c.dataset.ms = (performance.now() - t0).toFixed(1);
+  g.drawImage(d, 0, 0); return c;
+}
+const extras = { placa: q.has('placa'), goteira: q.has('goteira'), cidade: q.get('cidade') || undefined, numero: q.get('numero') || undefined, cor: q.has('cor') ? parseInt(q.get('cor'), 16) : undefined };
+const lugar = (id, hora, W, H, mais = {}) => quadro(W, H, hora, (g) => pintaLugar(g, W, H, { id, hora, paisagem: q.get('paisagem') || 'mar', semente: num('semente', 1), ...extras, ...mais }));
+const mapa = (paisagem, hora, W, H) => {
+  const c = quadro(W, H, hora, (g) => pintaCidade(g, W, H, { paisagem, hora, semente: num('semente', 1), cor: extras.cor })), g = c.getContext('2d'); if (q.get('papel')) { g.fillStyle = '#f3f5f4'; g.fillRect(W * 0.656, 0, W, H); g.fillRect(0, 0, W, H * 0.1); }
+  if (q.get('pontos')) for (const [id, p] of Object.entries(PONTOS)) { const k = Math.max(W / 1600, H / 900), x = W / 2 + (p.x - 800) * k, y = H / 2 + (p.y - 450) * k; g.fillStyle = '#e0218a'; g.fillRect(x - 5, y - 5, 10, 10); g.strokeStyle = '#e0218a'; g.strokeRect(x - 80 * k, y - p.h * k, 160 * k, p.h * k); g.font = '700 14px sans-serif'; g.fillText(id, x + 8, y + 5); }
+  return c;
+};
+const vitrine = (tipo, id, W, H, hora, cor = num('cor', 0)) => {
+  const c = quadro(W, H, hora, (g) => pintaVitrine(g, W, H, { tipo, id, cor, hora, paisagem: q.get('paisagem') || 'cidade', semente: num('semente', 1) }));
+  if (q.get('papel')) { const g = c.getContext('2d'); g.fillStyle = '#f3f5f4'; g.fillRect(W * 0.65, 0, W, H); g.fillRect(0, 0, W, H * 0.1); }
+  return c;
+};
+// Cada miniatura nos dois fundos em que a lista a mostra, com o tempo do desenho.
+function minis(lista) {
+  document.body.insertAdjacentHTML('beforeend', '<style>.minis { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; } .minis figure { width: min-content; } .minis span { display: flex; } .minis i { padding: 8px; background: #f3f5f4; } .minis i + i { background: #15181c; } .minis figcaption { font-size: 11px; }</style>');
+  const box = document.createElement('div'); box.className = 'minis'; document.body.append(box);
+  for (const [tipo, id, op, nome] of lista) { const t0 = performance.now(), img = miniatura(tipo, id, op), ms = (performance.now() - t0).toFixed(1); box.insertAdjacentHTML('beforeend', `<figure><span><i>${img}</i><i>${img}</i></span><figcaption>${nome} · ${ms} ms</figcaption></figure>`); }
+}
+const pedida = q.get('folha'), hora1 = q.get('hora') || 'manha';
+if (q.get('mapa')) document.body.append(mapa(q.get('mapa'), hora1, num('w', 1280), num('h', 720)));
+else if (pedida === 'mapas') {
+  const box = document.createElement('div'); box.className = 'varios'; box.style.setProperty('--col', num('col', 2)); document.body.append(box);
+  for (const p of (q.get('so') || 'mar,serra,sertao,rio,campo,minas,cidade').split(',')) for (const hora of hora1.split(',')) { const f = document.createElement('figure'), c = mapa(p, hora, 960, 540); f.append(c); f.insertAdjacentHTML('beforeend', `<figcaption>${p} · ${hora} · ${c.dataset.ms} ms</figcaption>`); box.append(f); }
+} else if (q.get('vitrine')) document.body.append(vitrine(q.get('vitrine'), q.get('id'), num('w', 1280), num('h', 720), hora1));
+else if (pedida === 'vitrines') {
+  const tipo = q.get('tipo') || 'carro', box = document.createElement('div'); box.className = 'varios'; box.style.setProperty('--col', num('col', 3)); document.body.append(box);
+  for (const { id } of tipo === 'carro' ? CARROS : CASAS) if (!q.get('so') || q.get('so').split(',').includes(id)) { const f = document.createElement('figure'), c = vitrine(tipo, id, 800, 450, hora1); f.append(c); f.insertAdjacentHTML('beforeend', `<figcaption>${id} · ${c.dataset.ms} ms</figcaption>`); box.append(f); }
+} else if (pedida === 'carros') minis(CARROS.flatMap((x) => x.cores.map((c, i) => ['carro', x.id, { cor: i }, `${x.nome} ${c[0]}`])));
+else if (pedida === 'casas') minis(CASAS.map((x) => ['casa', x.id, { hora: hora1 }, x.nome]));
+else if (pedida === 'roupas') minis(ROUPAS.flatMap((x) => x.cores.map((c) => ['roupa', x.id, { tipo: x.tipo, cor: c[1], cor2: c[2], arte: x.arte }, `${x.nome} ${c[0]}`])));
+else if (pedida === 'gente') minis('mae duda nonato marlene binho agente capitao joia tecnico banco oficina imobiliaria loja fa clube prefeitura'.split(' ').map((id) => ['gente', id, {}, id]));
+else if (q.get('folha') === 'lugares') {
+  const so = q.get('so') ? q.get('so').split(',') : Object.keys(LUGARES), box = document.createElement('div'); box.className = 'varios'; box.style.setProperty('--col', num('col', 3)); document.body.append(box);
+  for (const id of so) for (const hora of (q.get('hora') || 'manha').split(',')) { const f = document.createElement('figure'), c = lugar(id, hora, 800, 450); f.append(c); f.insertAdjacentHTML('beforeend', `<figcaption>${id} · ${hora} · ${c.dataset.ms} ms</figcaption>`); box.append(f); }
+} else {
+  const W = num('w', 1280), H = num('h', 720), hora = q.get('hora') || 'manha', c = lugar(q.get('lugar') || 'quarto', hora, W, H), g = c.getContext('2d'), n = num('gente', 0);
+  for (let i = 0; i < n; i++) { const x = W * (n === 1 ? 0.5 : i ? 0.66 : 0.36), k = H / 720; g.fillStyle = 'rgba(128,128,128,.92)'; g.beginPath(); g.arc(x, 210 * k, 62 * k, 0, 7); g.fill(); g.beginPath(); g.roundRect(x - 130 * k, 290 * k, 260 * k, 500 * k, 90 * k); g.fill(); }
+  if (n) { g.fillStyle = '#f3f5f4'; g.fillRect(W * 0.06, H * 0.77, W * 0.88, H * 0.19); }
+  document.body.append(c);
+}
+document.title = 'pronto';
+</script>
+</html>

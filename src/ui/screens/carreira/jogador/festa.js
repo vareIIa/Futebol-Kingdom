@@ -1,7 +1,9 @@
 // Os momentos de festa: convocação, fim de temporada, a decisão de parar e a
 // retrospectiva da carreira.
 import { esc, button, crest, photo, fact, trend, kitArt, nameLines } from '../../../kit.js';
-import { teamOf, me, doll, beats, change, money, comma, plural } from '../pecas.js';
+import { teamOf, me, doll, beats, change, money, comma, plural, upper } from '../pecas.js';
+import { erguida, vestiario } from '../cenario.js';
+import { miniatura } from '../../../arte/objetos.js';
 
 const LINES = [['Goleiros', ['GOL']], ['Defesa', ['ZAG', 'LD', 'LE']], ['Meio', ['VOL', 'MC', 'MEI']], ['Ataque', ['PD', 'PE', 'ATA']]]; // duas por coluna da lista
 const PAPER = { D1: 'Liga Pindorama', D2: 'Liga do Acesso', CUP: 'Copa Bola de Meia' };
@@ -15,6 +17,15 @@ const PICADO = Array.from({ length: 54 }, (_, i) => {
   const r = (k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
   return `<i style="--x:${(r(1) * 100).toFixed(1)}%;--y:${(79 + r(2) * 14).toFixed(1)}vh;--dx:${(r(3) * 8 - 4).toFixed(1)}rem;--g:${Math.round(500 + r(4) * 900)}deg;--r:${Math.round(r(5) * 180)}deg;--a:${(0.2 + r(6) * 1.5).toFixed(2)}s;--t:${(1.7 + r(7) * 1.5).toFixed(2)}s"></i>`;
 }).join('');
+// Anos seguidos em cada clube: [primeiro, último]. Quem voltou tem mais de uma passagem.
+const passagens = (past, id) => past.filter((l) => l.club === id).reduce((a, { year }) => { const u = a[a.length - 1]; if (u && year === u[1] + 1) u[1] = year; else a.push([year, year]); return a; }, []);
+const caminho = (clubs, past, first, span) => `<ol class="caminho ${clubs.length > 6 ? 'em-colunas' : ''}" style="--linhas:${Math.ceil(clubs.length / 2)}">${clubs.slice().sort((a, b) => a.from - b.from).map((k) => {
+  const anos = passagens(past, k.id);
+  return `<li>${crest(teamOf(k.id), 34)}<p><b>${esc(k.name)}</b><span>${anos.map(([a, b]) => (a === b ? a : `${a} a ${b}`)).join(', ')}: ${plural(k.apps, 'jogo', 'jogos')}, ${plural(k.goals, 'gol', 'gols')}</span></p><i>${anos.map(([a, b]) => `<u style="--de:${((a - first) / span).toFixed(3)};--ate:${((b - first + 1) / span).toFixed(3)}"></u>`).join('')}</i></li>`;
+}).join('')}</ol>`;
+// Onde ele mora, o que dirige, quem segue e quanto da história foi vivido.
+const foraDeCampo = ({ home, car, cars, fol, scenes }) => `<h3 class="secao">Fora de campo</h3><div class="fim-vida"><p>${miniatura('casa', home.id)}<b>${esc(home.nome)}</b></p>
+  <p>${car ? miniatura('carro', car.id, { cor: car.cor }) : miniatura('onibus')}<b>${esc(car ? car.nome : 'A pé e de ônibus')}${cars > 1 ? ` <small>e mais ${cars - 1}</small>` : ''}</b></p>${fact('seguidores', fol)}${fact('cenas vividas', scenes.join(' de '))}</div>`;
 const picado = (on) => (on ? `<div class="picado" aria-hidden="true">${PICADO}</div>` : '');
 
 export function registerParty(flow, app, run) {
@@ -92,11 +103,13 @@ export function registerParty(flow, app, run) {
     theme: (p) => { const S = p.s.summary, id = PAGES[p.page], best = S.awards[`D${myDiv()}`].best; return id === 'ano' ? run.team : teamOf(id === 'selecao' && best ? best.club : S.champs.D1.id); },
     scene: (p) => {
       const S = p.s.summary, id = PAGES[p.page], won = ledTitle(S);
-      if (id === 'ano') return { print: { kind: 'letras', lines: won.length ? ['CAMPEÃO', String(S.year)] : [String(S.year)], box: [0.042, 0.08, 0.45, 0.9] }, models: [me(run, { pose: won.length || (S.me && S.me.awards.length) ? 'comemora' : 'maos_cintura' })], view: 'corpo', side: -0.24, cut: false };
+      // Ano de taça: ele ergue a do último título. Na página dos campeões, quem ergue é o craque do campeão.
+      if (id === 'ano' && won.length) return { print: { kind: 'letras', lines: ['CAMPEÃO', String(S.year)], box: [0.042, 0.08, 0.45, 0.9] }, ...erguida(me(run), won[won.length - 1].id, S.year), side: -0.24, cut: false };
+      if (id === 'ano') return { print: { kind: 'letras', lines: [String(S.year)], box: [0.042, 0.08, 0.45, 0.9] }, models: [me(run, { pose: S.me && S.me.awards.length ? 'comemora' : 'maos_cintura' })], view: 'corpo', side: -0.24, cut: false };
       const best = S.awards[`D${myDiv()}`].best, star = id === 'selecao' && best && run.c.players[best.id] ? doll(run, best.id, { pose: 'bola_no_braco' }) : null;
       if (star) return { print: { kind: 'letras', lines: nameLines(best.name, 2), box: [0.042, 0.08, 0.45, 0.9] }, models: [star], view: 'corpo', side: -0.24, up: -0.06, zoom: 0.88, cut: false };
       const club = S.champs.D1.id, cap = Object.values(run.c.players).filter((q) => q.club === club).sort((a, b) => b.ovr - a.ovr)[0];
-      return { print: { kind: 'letras', lines: nameLines(S.champs.D1.name), box: [0.042, 0.08, 0.45, 0.9] }, models: cap ? [doll(run, cap.id, { pose: 'comemora' })] : [], view: 'corpo', side: -0.24, cut: false };
+      return { print: { kind: 'letras', lines: nameLines(S.champs.D1.name), box: [0.042, 0.08, 0.45, 0.9] }, ...(cap ? erguida(doll(run, cap.id), 'D1', S.year) : { models: [] }), side: -0.24, cut: false };
     },
   });
 
@@ -113,7 +126,7 @@ export function registerParty(flow, app, run) {
       stay: () => { K.answerRetire(run.c, false); run.step(); },
       stop: async (_, p) => { if (p.s.forced || (await flow.confirm({ title: 'Pendurar as chuteiras?', text: 'Sua carreira de jogador termina aqui. Não tem volta.', ok: 'Parar', cancel: 'Pensar melhor', danger: true }))) { K.answerRetire(run.c, true); run.step(); } },
     },
-    scene: ({ s }) => ({ print: { kind: 'letras', lines: [String(s.age), 'ANOS'], box: [0.042, 0.08, 0.45, 0.9] }, models: [me(run, { pose: 'maos_cintura' })], view: 'corpo', side: -0.24, cut: false }),
+    scene: ({ s }) => ({ ...vestiario(me(run, { pose: 'maos_cintura' }), run.team, K.meView(run.c).titles, `${s.age} ANOS`), cut: false }),
   });
 
   // ---------- retrospectiva: o que ele fez e, virando a página, por onde passou ----------
@@ -129,11 +142,15 @@ export function registerParty(flow, app, run) {
         ${trend({ points: run.c.me.curve.map((x) => x[2]), from: String(first), to: String(s.year), height: 6 })}
         <h3 class="secao">No armário</h3>${tops.length ? `<div class="faixas-premio">${Object.entries(group).map(([k, y]) => `<b>${esc(k)} <small>${y.length > 1 ? `${y.length} vezes` : y[0]}</small></b>`).join('')}</div>` : '<p class="aparte">Nenhuma taça. Só histórias, que pesam menos na mudança.</p>'}
         ${button({ id: 'path', act: 'path', label: 'Virar a página', strong: true, first: true, ok: 'Seguir', cls: 'botao-cheio' })}</article></section>`;
-      return `<section class="tela tela-fim"><div></div><article class="folha papel"><header><h2>Por onde passou</h2><span>${plural(span, 'temporada', 'temporadas')}</span></header><ol class="caminho">${s.clubs.slice().sort((a, b) => a.from - b.from).map((k) => `<li style="--de:${((k.from - first) / span).toFixed(3)};--ate:${((k.to - first + 1) / span).toFixed(3)}">${crest(teamOf(k.id), 34)}<p><b>${esc(k.name)}</b><span>${k.from === k.to ? k.from : `${k.from} a ${k.to}`}, ${plural(k.apps, 'jogo', 'jogos')}, ${plural(k.goals, 'gol', 'gols')}</span></p><i></i></li>`).join('')}</ol>
+      return `<section class="tela tela-fim"><div></div><article class="folha papel"><header><h2>Por onde passou</h2><span>${plural(span, 'temporada', 'temporadas')}</span></header>${caminho(s.clubs, run.c.me.past, first, span)}${foraDeCampo(s.life)}
         <p class="aparte">Dá para continuar neste mundo do outro lado da linha.</p>
         <div class="diretor-acoes lado" data-group="acoes" data-geo data-wrap>${button({ id: 'boss', act: 'boss', label: 'Virar técnico', sub: 'No mesmo mundo, com o mesmo nome', strong: true, first: true, ok: 'Seguir' })}${button({ id: 'menu', act: 'menu', label: 'Voltar ao menu', ok: 'Voltar' })}</div></article></section>`;
     },
     act: { path: (_, p) => openPath(p), boss: () => { const r = K.becomeManager(run.c); if (!r.ok) flow.toast(r.message, { type: 'erro' }); run.step(); }, menu: () => run.leave() },
-    scene: ({ s, path }) => ({ print: { kind: 'letras', lines: path ? ['VALEU,', ...nameLines(s.name, 2)] : nameLines(s.name, 2), box: [0.042, 0.08, 0.45, 0.9] }, models: [me(run, { club: s.clubs[0] && s.clubs[0].id, pose: path ? 'apresenta' : 'comemora' })], view: 'corpo', side: -0.24, cut: false }),
+    scene: ({ s, path }) => {
+      const club = s.clubs[0] && s.clubs[0].id;
+      if (!path) return { ...vestiario(me(run, { club, pose: 'bracos_cruzados' }), club && teamOf(club), s.titles, upper(s.name)), cut: false };
+      return { print: { kind: 'letras', lines: ['VALEU,', ...nameLines(s.name, 2)], box: [0.042, 0.08, 0.45, 0.9] }, models: [me(run, { club, pose: 'apresenta' })], view: 'corpo', side: -0.24, cut: false };
+    },
   });
 }

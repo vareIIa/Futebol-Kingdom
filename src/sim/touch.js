@@ -7,7 +7,8 @@
 // abaixo: k = passos a partir de agora (0 = agora, com o jogador já movido e a
 // bola ainda onde estava no fim do passo anterior).
 import { BALL, PLAYER, SIM_DT } from '../config.js';
-import { angleDiff, clamp, smoothstep, stepLength, turnToward } from './util.js';
+import { avanca, gira, rumoDe } from './motion.js';
+import { angleDiff, clamp, smoothstep, stepLength } from './util.js';
 
 const PI = Math.PI, TAU = 2 * PI;
 const FS = 1.85;          // fase em que o pé pisa (a mesma de render/anim/rig.js)
@@ -29,19 +30,17 @@ export function fase(s, muda) {
 
 // O corpo daqui a k passos se o comando continuar (a mesma conta de steer, match.js).
 // giro = quanto o comando vem girando (rad/s): quem roda o analógico continua rodando.
-export function prever(p, accel, giro = 0) {
-  let x = p.x, z = p.z, vx = p.vx, vz = p.vz, f = p.facing, ph = p.stride, tx = p.tvx, tz = p.tvz, w = giro * SIM_DT;
-  const rate = (tx !== 0 || tz !== 0 ? accel : PLAYER.decel) * SIM_DT;
-  PX[0] = x; PZ[0] = z; PF[0] = f; PH[0] = ph; PV[0] = Math.hypot(vx, vz);
+const E = { x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, facing: 0, w: 0 };
+export function prever(p, K, giro = 0) {
+  let ph = p.stride, tx = p.tvx, tz = p.tvz, w = giro * SIM_DT;
+  E.x = p.x; E.z = p.z; E.vx = p.vx; E.vz = p.vz; E.ax = p.ax; E.az = p.az; E.facing = p.facing; E.w = p.w;
+  PX[0] = E.x; PZ[0] = E.z; PF[0] = E.facing; PH[0] = ph; PV[0] = Math.hypot(E.vx, E.vz);
   for (let k = 1; k <= NMAX; k++) {
     if (Math.abs(w) > 1e-4) { const c = Math.cos(w), s = Math.sin(w), t = tx * c - tz * s; tz = tx * s + tz * c; tx = t; w *= 0.94; }
-    const ax = tx - vx, az = tz - vz, al = Math.hypot(ax, az);
-    if (al <= rate) { vx = tx; vz = tz; } else { vx += ax / al * rate; vz += az / al * rate; }
-    x += vx * SIM_DT; z += vz * SIM_DT;
-    const s = Math.hypot(vx, vz);
-    if (s > 0.6) f = turnToward(f, Math.atan2(vz, vx), PLAYER.turnRate * SIM_DT);
-    ph += fase(s, Math.hypot(tx - vx, tz - vz));
-    PX[k] = x; PZ[k] = z; PF[k] = f; PH[k] = ph; PV[k] = s;
+    avanca(E, tx, tz, K, SIM_DT); gira(E, rumoDe(E, tx, tz), K.yaw, SIM_DT);
+    const s = Math.hypot(E.vx, E.vz);
+    ph += fase(s, Math.hypot(tx - E.vx, tz - E.vz));
+    PX[k] = E.x; PZ[k] = E.z; PF[k] = E.facing; PH[k] = ph; PV[k] = s;
   }
 }
 
@@ -99,7 +98,11 @@ export const TIPOS = {
 // direção b (rad, 0 = para a frente do corpo, positivo = direita). Devolve em o:
 // f, s, y (tornozelo), psi (pé virado para fora, no sentido do próprio pé), pit.
 export function peNaBola(o, tipo, foot, f, s, b, by = BALL.radius) {
-  const K = TIPOS[tipo], sg = foot ? 1 : -1, bo = Math.atan2(Math.sin(b), Math.cos(b)) * sg;
+  const K = TIPOS[tipo], sg = foot ? 1 : -1;
+  // (Empurrando para trás, cada parte vem do seu lado: o de dentro por dentro. Sem isso,
+  // passando de 180 graus o pé virava de uma vez.)
+  let bo = Math.atan2(Math.sin(b), Math.cos(b)) * sg;
+  if (tipo === 'dentro' && bo > PI / 2) bo -= TAU; else if (tipo === 'fora' && bo < -PI / 2) bo += TAU;
   o.y = K.y + Math.max(0, by - BALL.radius); o.pit = K.pit;
   if (tipo === 'sola') { o.psi = 0.12; o.f = f - 0.08; o.s = s; return o; }
   const psi = tipo === 'peito' ? clamp(bo, -0.3, 0.45) : tipo === 'dentro' ? clamp(0.62 * (bo + PI / 2), -0.4, 0.55) : clamp(0.7 * (bo - PI / 2), -0.45, 0.45);
@@ -124,8 +127,49 @@ export function parteDoPe(foot, b, f, s, tvs, v, bom, vb = 0) {
   return b * sg < 0 ? 'dentro' : 'fora';
 }
 
+// ---------- domínio ----------
+// Bola solta vindo ao alcance do pé, tudo em relação ao corpo (f à frente, s à
+// direita, y altura; rf, rs, vy = velocidade): em quantos passos ela chega (o.n;
+// 0 = não vem), onde vai estar (o.f, o.s, o.y; o.t s daqui, no meio desse passo),
+// para que lado o pé fica dela (o.b) e se chega mesmo (o.chega) ou só passa perto.
+// A que vem de trás, mais rápida que ele, é deixada correr até ficar ao lado do
+// corpo (o.tras): buscada lá atrás, a perna dava um salto. A que vem de lado e vai
+// passar à frente do corpo (FRENTE) é deixada cruzar (o.cruza): quem a domina é o pé
+// de trás, de dentro. No pé da frente só dava para tocar com o lado de fora.
+const FRENTE = [0.14, 0.65]; // a quanto do corpo (m) a bola passa para o pé de trás alcançá-la de dentro
+export function encontro(o, f, s, y, rf, rs, vy) {
+  let t = 9;
+  o.n = 0; o.t = 9; o.chega = o.tras = o.cruza = false;
+  if (f < -0.1 && rf > 1.2) {
+    t = (-0.1 - f) / rf;
+    if (t < 0.35 && Math.abs(s + rs * t) < 0.55) { o.b = 0; o.chega = o.tras = true; }
+  }
+  if (!o.tras && Math.abs(s) > 0.02 && s * rs < -2.5 * Math.abs(s)) {
+    const tc = (Math.abs(s) + 0.06) / Math.abs(rs), fc = f + rf * tc, b = Math.atan2(-rs, -rf);
+    if (fc > FRENTE[0] && fc < FRENTE[1] && Math.abs(b) > 0.6) { t = tc; o.b = b; o.chega = o.cruza = true; }
+  }
+  if (!o.tras && !o.cruza) {
+    const a = rf * rf + rs * rs, b = f * rf + s * rs;
+    if (a < 0.25 || b >= 0) return o;
+    const disc = b * b - a * (f * f + s * s - PLAYER.footReach * PLAYER.footReach);
+    o.chega = disc >= 0; o.b = Math.atan2(-rs, -rf);
+    t = Math.max(0, (-b - Math.sqrt(Math.max(0, disc))) / a);
+  }
+  o.n = Math.max(1, Math.ceil(t / SIM_DT)); o.t = (o.n - 0.5) * SIM_DT;
+  o.f = f + rf * o.t; o.s = s + rs * o.t;
+  // Altura lá: cai e, se bater no chão antes, quica.
+  const G = BALL.gravity, vq = Math.sqrt(vy * vy + 2 * G * Math.max(0, y - BALL.radius)), tq = (vy + vq) / G, e = o.t - tq;
+  o.y = e < 0 ? y + vy * o.t - 0.5 * G * o.t * o.t : BALL.radius + Math.max(0, BALL.restitution * vq * e - 0.5 * G * e * e);
+  return o;
+}
+
 const A = { f: 0, s: 0, y: 0, psi: 0, pit: 0 };
 const frac = (x) => x - Math.floor(x);
+
+// De volta ao chão depois de um salto: a passada recomeça com este pé pisando (0 esquerdo, 1 direito).
+export function pisaAgora(p, foot) {
+  p.stride += TAU * frac((FS - foot * PI - p.stride) / TAU); p.pStride = p.stride;
+}
 // Quanto a fase da perna está fora da janela do contato (ciclos, com sinal: > 0 = falta andar).
 export function foraDeFase(ph, foot, tipo) {
   const K = TIPOS[tipo], vv = frac((ph + foot * PI - FS) / TAU);
@@ -174,12 +218,28 @@ export function escolher(p, nMin, nMax, parado, ido = -1) {
   return best ? { ...best, custo: bc } : null;
 }
 
+// Onde a bola vai estar para o corpo no contato do passo n (o.f à frente, o.s à direita), pela
+// previsão feita.
+export function noPasso(n, o) {
+  const k = n - 1, c = Math.cos(PF[k]), s = Math.sin(PF[k]), dx = BX[n] - PX[k], dz = BZ[n] - PZ[k];
+  o.f = dx * c + dz * s; o.s = c * dz - s * dx;
+  return o;
+}
+const W = { f: 0, s: 0 };
+// Dali o pé foot bate bem nela, sem cruzar o corpo nem buscá-la atrás dele? (Ao lado do corpo
+// ainda serve: é onde ela fica num passe de quem se virou. Mais exigente, ele ajeitava tanto a
+// bola que perdia a hora do chute.)
+export function bateBem(foot, n) {
+  const { f, s } = noPasso(n, W), l = foot ? s : -s;
+  return f > -0.1 && l > -0.28 && l < 0.65 && Math.hypot(f, s) < 0.88;
+}
+
 // Passe e chute: com que pé e daqui a quantos passos (nMin a nMax) bater. O pé tem
 // de ter tempo de ir de onde a passada o tem agora até a bola; se o preferido
 // está preso no chão lá atrás, espera um ou dois passos por ele ou, no passe
 // (trocar > 0: o custo da troca), bate com o outro, que já vem. ido: pé que já ia
-// para a bola (-1 = nenhum).
-export function golpe(p, pref, nMin, nMax, trocar, ido) {
+// para a bola (-1 = nenhum). recuo: quanto atrás do corpo o pé tem de passar antes (m).
+export function golpe(p, pref, nMin, nMax, trocar, ido, recuo = 0) {
   const v = PV[0], tras = 0.25 + 0.035 * v, frente = 0.2 + 0.012 * v;
   let best = null, bc = Infinity;
   for (let foot = 0; foot < 2; foot++) {
@@ -187,10 +247,10 @@ export function golpe(p, pref, nMin, nMax, trocar, ido) {
     const sg = foot ? 1 : -1, vv = frac((p.stride + foot * PI - FS) / TAU), chao = v > 0.6 && vv < 0.4;
     const u = clamp((vv - 0.4) / 0.5, 0, 1), pf = v < 0.6 ? 0 : chao ? frente - (frente + tras) * vv / 0.4 : -tras + (frente + tras) * u * u * (3 - 2 * u);
     for (let n = nMin; n <= nMax; n++) {
-      const k = n - 1, cf = Math.cos(PF[k]), sf = Math.sin(PF[k]), dx = BX[n] - PX[k], dz = BZ[n] - PZ[k];
-      const f = dx * cf + dz * sf, s = cf * dz - sf * dx, d = Math.hypot(dx, dz);
-      const vel = Math.hypot(f - 0.2 - pf, s - sg * 0.12, chao ? 0 : 0.38 * Math.sin(PI * u)) / (k * SIM_DT); // (o pé no alto da passada ainda tem de descer)
-      const c = 0.05 * (n - nMin) + 0.16 * Math.max(0, vel - 8) + 5 * Math.max(0, d - 0.6) + 3 * Math.max(0, 0.16 - f)
+      const k = n - 1, { f, s } = noPasso(n, W), d = Math.hypot(f, s);
+      const vai = recuo ? Math.max(0, pf + recuo) + f - 0.2 + recuo : f - 0.2 - pf;
+      const vel = Math.hypot(vai, s - sg * 0.12, chao ? 0 : 0.38 * Math.sin(PI * u)) / (k * SIM_DT); // (o pé no alto da passada ainda tem de descer)
+      const c = 0.05 * (n - nMin) + 0.16 * Math.max(0, vel - 8) + 5 * Math.max(0, d - 0.6) + 5 * Math.max(0, 0.18 - f)
         + 4 * Math.max(0, -sg * s - 0.1) + (chao && vv < 0.2 ? 0.25 : 0) + (foot !== pref ? trocar : 0) - (foot === ido ? 0.2 : 0);
       if (c < bc) { bc = c; best = { foot, n }; }
     }

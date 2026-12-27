@@ -29,11 +29,13 @@ Vale de 1280×720 a ultralargo, e continua usável em 1024×768. Tudo funciona c
 | Frente | Arquivos |
 |---|---|
 | **Menus** | `index.html`, `src/main.js`, `src/ui/**` (menos os de Jogo e as telas da carreira), `src/audio/**`, `src/core/input.js`, `tools/interface.html` |
-| **Rosto** (aparência e vitrine) | `src/render/anim/body/**`, `src/render/showcase.js`, `src/data/looks.js`, `src/data/crests.js`, `tools/rosto.html` |
+| **Rosto** (aparência e vitrine) | `src/render/showcase.js`, `src/data/looks.js`, `src/data/crests.js`, `tools/rosto.html` |
+| **Gráfico** (corpo, roupa, chuteira, gramado, rede, estádio, modelos e luz; `docs/grafico.md`) | `src/render/anim/body/**`, `src/render/env/**` (menos `camera.js`), `src/render/stage.js`, `src/render/modelos/**`, `assets/modelos/`, `tools/grafico.html`, `tools/grafico/`, `tools/modelos/` |
 | **Carreira** (motor, sem tela) | `src/career/**`, `src/data/teams.js`, `docs/carreira.md`, `tools/carreira.html` |
-| **Jogo** (partida na carreira) | `src/app/session.js`, `src/sim/**` (menos os de Bola e Corpo), `src/ui/{indicators,stats,watch,replay}.js`, `src/render/env/camera.js`, `src/config.js`, `tools/{validate,posicao}.html` |
-| **Bola** (animação com bola e pernas) | `src/render/anim/{locomotion,contact,layers,ball,rig,timeline,style}.js`, `gestures/{dribble,kick,skill,skillplans}.js`, `src/sim/{carry,kicks,skills,execution}.js`, `tools/{filmstrip,dribles}.html`, `docs/bateria.js` |
-| **Corpo** (animação sem bola, goleiro, reações, poses) | `src/render/anim/view.js`, `gestures/{offball,defense,keeper,aerial,volley,throwin,reach,celebrate}.js`, novos `gestures/{react,menu}.js`, `src/sim/{keeper,celebration,aerial}.js` |
+| **Vida** (cidade, casa, celular, roupa e cenas; `docs/vida.md`, `docs/historia.md`) | `src/career/{vida,cenas,conta,historia,fios,passeios,recados,resenha}.js`, `src/data/{bens,roupas}.js`, `src/ui/arte/**`, `src/ui/screens/carreira/vida/**`, `src/ui/css/vida.css`, `tools/{arte,roupas,carreira-telas}.html` |
+| **Jogo** (partida, movimento e IA; `docs/movimento.md`) | `src/app/session.js`, `src/sim/**` (menos os de Bola e Corpo; inclui `tabela.js` e `crosses.js`), `src/ui/{indicators,stats,watch,replay}.js`, `src/render/env/camera.js`, `src/config.js`, `tools/{validate,posicao,giro,tatico}.html`, `tools/inteira.js` |
+| **Bola** (animação com bola e pernas) | `src/render/anim/{locomotion,passos,contact,layers,ball,rig,timeline,style}.js`, `gestures/{dribble,kick,after,feet,skill,skillplans}.js`, `src/sim/{carry,touch,kicks,passes,after,skills,execution}.js`, `tools/{conducao,filmstrip,dribles,varias,lance}.html`, `tools/{passes,depois,pernas,toque,estalos}.js`, `docs/bateria.js` |
+| **Corpo** (animação sem bola, goleiro, reações, poses) | `src/render/anim/{view,upper}.js`, `tools/corpo.html`, `gestures/{offball,defense,keeper,aerial,acro,queda,throwin,reach,hands,celebrate,react,menu}.js`, `src/sim/{keeper,celebration,aerial,heading,acrobatics,queda}.js`, `tools/pebola.js` |
 
 Fora da sua lista: só edição de poucas linhas, relendo o trecho na hora, e contada no relatório. `estavel/`, `PLANO.md` e o git são do coordenador.
 
@@ -55,7 +57,8 @@ look = {
   body: { build: 0..1 },            // magro a forte; a altura vem do jogador
   boots: { model: 0..n, color: 0..n },
   extras: { sleeves: 'curta'|'longa', socks: 'alta'|'baixa', band, wrist, tape, gloves },
-  outfit: 'uniforme' | 'agasalho',  // agasalho: técnico
+  outfit: 'uniforme' | 'agasalho' | 'rua',  // agasalho: técnico; rua: a roupa de look.roupa
+  roupa: { cima, baixo, pe, cabeca, rosto, pescoco, pulso },  // só com 'rua': cada parte { tipo, cor, cor2, arte } ou null (roupaDe, em data/roupas.js)
 }
 ```
 
@@ -101,6 +104,8 @@ Sai (`session.report()`), sempre com o time do jogador no índice 0:
 - Com `lock` e o controle largado (4 a 9 s de bola rolando sem comando), o time joga sem contar com ele; pedir a bola vale sempre.
 - Saiu de campo com `lock`: `session.onLockOut({ how: 'sub' | 'red' })`. `session.finishEarly()` simula o resto na hora e termina; sem ele a partida segue sozinha.
 - Eventos novos da simulação (`session.onEvent`): `sub { team, id: vaga, out, in: { id, name, number } }`, `injury { team, id }`, `lockOut { how }`, `ask { ok, kind: 'feet'|'through'|'lob'|'shoot', why }` (pedido de bola respondido; `why`: `longe`, `perto`, `marcado`, `impedido`, `girando`).
+- **Parada de bola** (`src/sim/parada.js`): falta, lateral, escanteio, tiro de meta, impedimento, pênalti e fim de tempo passam por `match.stopPlay(S)`. Por `MATCH.beat[tipo]` segundos a bola e os jogadores seguem no embalo (`match.parada`, com o relógio parado; o humano pula com um botão depois de `beatSkip`), e só então todos trocam de lugar, de uma vez. Três passos antes da troca sai o evento `cut`: a tela guarda o último quadro e o dissolve no novo em 0,32 s (`src/ui/passagem.js`). Fora disso ninguém muda de lugar com a partida correndo. Gol e pontapé inicial usam o mesmo `cut`.
+- `whistle { half }`: apito do fim de cada tempo; o intervalo (`halftime`) e o fim (`fulltime`) vêm depois da parada. Cartão de falta com vantagem espera em `match.cardsDue` e sai na próxima parada.
 - Câmera: `cam.mode = 'tv' | 'perto' | 'jogador'` (`CAMERA_MODES`). Com `lock`, use `'perto'` como padrão: na de transmissão um zagueiro passa boa parte do jogo fora da tela.
 - Medidores: `tools/validate.html?teste&only=carreira` (objeto `car`, em `tools/partida.js`).
 
@@ -110,8 +115,14 @@ Usa o mesmo `renderer` da partida, com cena e câmera próprias. Enquanto `activ
 
 ```js
 showcase.show([{ look, kit, gk, height, number, name, foot, celebration, pose, x, z, yaw }, ...])  // 1 a 3 bonecos; refazer com o mesmo look é barato
-showcase.setBackdrop([cor1, cor2, cor3], { print })   // cor1 no topo, cor3 na base; print: ver abaixo
-showcase.view('corpo' | 'busto' | 'rosto' | 'pes' | 'costas' | 'duelo', { side: 'left'|'center'|'right'|fração da largura, up: fração da altura (0), zoom: (1), cut })  // side: onde o boneco fica, para a tela ocupar o resto
+showcase.show([{ pessoa: 'tecnico-01', pose, cores, rosto, x, z, yaw }, ...])  // gente dos modelos no lugar de um boneco (assets/modelos)
+showcase.props([{ id: 'taca-liga', x, y, z, yaw, escala, cores, placa: [linhas], mao }, ...])  // objetos no estúdio; mao: vai nas mãos do primeiro boneco (pose 'taca')
+showcase.prepara([id, ...])        // lê e compila os modelos antes da hora; devolve uma promessa
+showcase.setBackdrop([cor1, cor2, cor3], { print, luz })   // cor1 no topo, cor3 na base; print: ver abaixo; luz: a da hora do lugar (palco.js)
+showcase.quadro({ zoom, x, y } | null)   // o impresso vira um lugar: aproxima, desloca e acompanha o balanço da câmera. null: cartaz parado
+showcase.view('corpo' | 'busto' | 'rosto' | 'pes' | 'costas' | 'duelo' | 'taca' | 'mesa' | 'dois' | 'fala', { side: 'left'|'center'|'right'|fração da largura, up: fração da altura (0), zoom: (1), cut })  // side: onde o boneco fica, para a tela ocupar o resto
+                                   // dois: o plano de quem está em cena; fala: o fechado em um (alvo: qual). avanca: quanto a câmera chega por segundo
+showcase.fala(i)                   // quem está falando mexe a boca e as mãos; -1: ninguém. Item com olha: { x, z } olha para lá
 showcase.turn(rad)                 // gira o boneco (analógico direito, arrastar do mouse)
 showcase.pose(nome)                // troca com mistura
 showcase.photo({ look, kit, number }, { w, h, shot }) → Promise<dataURL>   // com fila e cache; shot: 'documento' (3×4, padrão) | 'rosto' | 'pes'
@@ -120,11 +131,30 @@ showcase.clear(); showcase.active
 ```
 
 - As três cores do fundo chegam à tela iguais às passadas (sRGB, sem mapeamento de tons, vinheta de no máximo 5%): o contraste do texto é calculado em cima delas.
-- `print` é um `<canvas>` transparente do tamanho da tela em pixels (ou `null` para tirar), desenhado em tela cheia na frente do degradê e atrás do boneco: é a letra gigante do cartaz. Mudou o desenho, chama `setBackdrop` de novo.
+- Na carreira, as cenas prontas com gente e objetos (terno, torcedor, taça erguida, vestiário, quadro tático, entrevista) saem de `src/ui/screens/carreira/cenario.js`. O mesmo nome de personagem dá sempre a mesma cara.
+- `print` é um `<canvas>` transparente do tamanho da tela em pixels (ou `null` para tirar), desenhado em tela cheia na frente do degradê e atrás do boneco: é a letra gigante do cartaz, ou o lugar onde a cena acontece (`palco.js`: `letras`, `duelo`, `lugar`, `cidade`, `vitrine`; nos três últimos o tema da tela é `temaDaHora(hora)`). Mudou o desenho, chama `setBackdrop` de novo.
+
+### Campo, corpo e modelos — Gráfico
+
+O desenho só lê a partida; nada daqui muda a simulação. `session.js` chama, por quadro e nesta ordem:
+
+```js
+stage.nets.update(dt, bola, malhaDaBola, vistas)   // da linha do gol em diante, é a rede que leva a bola desenhada
+stage.turf.update(dt, vistas, bola, atras)         // marcas no gramado; atras: segundos entre agora e o quadro da repetição
+stage.crowd.update(dt, empolgacao)                 // 0..1; stage.crowd.event(e) recebe os mesmos eventos do som
+stage.render()
+```
+
+- **Evento novo da partida** chega à torcida e aos técnicos por `crowd.event(e)`. Quem reage a quê está em `env/beira.js` (`shot`, `save`, `post`, `tackle`, `foul`).
+- **Marca no gramado** nasce do que se vê: posição dos pés, ação do boneco e velocidade da bola (`env/turf.js`). Ação nova que raspe o chão precisa entrar ali. `dano.marca(tipo, x, z, ...)` grava uma.
+- **Corpo** (`anim/body/index.js`): `benchBodies([{ who, kit }])` prepara os reservas na folga dos quadros; `nearNow(vistas)` termina já quem abre a cena de perto; `retireBody(vista)` devolve a memória de quem saiu de campo; `disposeBody(vista)`, a de quem não volta mais.
+- **Modelo**: `const M = await modelo('taca-liga')` (`modelos/index.js`); `M.niveis[0]` é a malha mais detalhada e `M.material()`, o material. Sem o arquivo devolve `null`, e quem chamou segue sem ele.
+- **Medidas de que os gestos dependem** (altura da sola, ponta do pé, largura do ombro, cabeça) não mudam sem aviso às frentes de Bola e Corpo.
+- **Nomes lidos de fora**: `tools/filmstrip.html` mede a sola com `baixo()` (`body/calcado/pisada.js`) e lê a dobra da ponta em `vista.bodyState.calcado.d[27 + 4 * i]` (i: 0 esquerda, 1 direita). Mudou um, mude lá também.
 
 ### Poses de menu — Corpo
 
-`player.menuPose` (nome) e `player.menuT` (s desde o começo) ligam as poses de `gestures/menu.js`: `espera`, `bracos_cruzados`, `maos_cintura`, `bola_no_braco`, `pe_na_bola`, `embaixadinha`, `apresenta`, `comemora`, `luvas` (goleiro), `perfilado` (hino e entrada em campo). Nas poses com bola, `menuBall(view, out)` diz onde ela está.
+`player.menuPose` (nome) e `player.menuT` (s desde o começo) ligam as poses de `gestures/menu.js`: `espera`, `bracos_cruzados`, `maos_cintura`, `bola_no_braco`, `pe_na_bola`, `embaixadinha`, `apresenta`, `comemora`, `luvas` (goleiro), `perfilado` (hino e entrada em campo), `taca` (ergue a taça com as duas mãos), `mesa` (sentado à mesa da entrevista), `conversa` (em cena com alguém: gesticula quando `player.menuFala`, e desvia o olhar para o lado de `player.menuLado`). Nas poses com bola, `menuBall(view, out)` diz onde ela está.
 
 ### Escudos — Rosto
 
@@ -138,8 +168,9 @@ Galeria com tudo: `tools/interface.html` (Q/E abas, R clube, F uniforme). Tela n
 flow.add(nome, { render(p) → HTML, enter, leave, act: { nome(el, p) }, adjust(chave, dir, p), set(chave, 0..1, p), focus(id, p, el, by),
   back(p) | false, start(p), any(p), tabs(p) → { items, current }, extra(p, el) → { west, north, zoom }, shoulder(dir, p, el), hints, turn,
   zoom(v, p) analógico direito na vertical, page(dir, p) gatilhos, mount(p, el) depois de cada desenho, tick(dt, p) a cada quadro,
-  theme(p) → time | null (cores do jogo) | undefined (mantém), scene(p) → { print, models, view, side, up, zoom } | 'field' | null,
-  music: 'cheio' | 'meio' | 'leitura' | 'abertura' | 'fora' (ou função de p) })
+  theme(p) → time | null (cores do jogo) | undefined (mantém), scene(p) → { print, quadro, models, props, view, side, up, zoom, alvo, avanca } | 'field' | null,
+  music: 'cheio' | 'meio' | 'leitura' | 'abertura' | 'fora' (ou função de p),
+  sons: { nome da ação: som de audio/ui.js } })   // no lugar do carimbo de confirmar
 flow.go / replace / reset(nome, p, [telas do voltar]) · back · refresh · has
 await flow.confirm({ title, text, ok, cancel, danger }) · await flow.prompt({ title, label, value, max, note, check }) · flow.modal(tela, p) / flow.done(v)
 flow.toast(texto, { type: 'ok' | 'erro' | 'info', title })
@@ -149,7 +180,7 @@ flow.toast(texto, { type: 'ok' | 'erro' | 'info', title })
 - Trilha (`src/audio/music.js`): sem `music`, a tela toca 'leitura' nos menus e nada com partida atrás. 'cheio' é do início e do menu; 'meio', de tela de escolha.
 - `back(p)` que devolve `true` segue para a tela anterior; `false` prende.
 - `p` é o estado da tela: sobrevive ao "voltar". `<!--abas-->` no HTML marca onde entram as abas.
-- Peças em `kit.js` (assinatura no comentário de cada uma); todo item focável aceita `{ id, act, off: 'motivo', ok: 'verbo', first, data }`. Marcação de foco (`data-group`, `data-geo`, `data-scroll`, `data-reader`) em `panel.js`.
+- Peças em `kit.js` (assinatura no comentário de cada uma); todo item focável aceita `{ id, act, off: 'motivo', ok: 'verbo', adj, muda: 'verbo de ← →', first, data }`. Marcação de foco (`data-group`, `data-geo`, `data-scroll`, `data-reader`) em `panel.js`.
 - Desenho: `.tela.tela-folha` > `.lambe` (letra e ações) + `.folha.papel` (dados). CSS só com as variáveis de `tokens.css`, em rem (1rem = 16 px em 1080p).
 - Partida pedida por outra tela aceita também `poster: { title, info }` (cartaz de abertura) e `quit: { label, title, text, ok, run() }` (sair pela pausa). Com `context`, a pausa não oferece recomeçar. Se o jogador da carreira sai de campo, a tela `lockout` já pergunta se ele quer ver o resto.
 

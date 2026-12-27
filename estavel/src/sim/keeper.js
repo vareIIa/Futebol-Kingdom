@@ -11,13 +11,57 @@
 //   p.gkClaim '' | 'catch' | 'punch' (bola alta que ele decidiu buscar)
 //   p.gkSave, p.gkSaveAt  última defesa ('catch' | 'parry' | 'tip' | 'body' |
 //             'spill' | 'punch' | 'smother' | 'block') e o instante (m.time)
-import { PITCH, PLAYER, BALL, KEEPER_AI as K } from '../config.js';
+import { PITCH, PLAYER, BALL, MOVE, KEEPER_AI as K } from '../config.js';
 import { clamp, distPointSeg, smoothstep } from './util.js';
+import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { postureOf, lineOf } from './tactics.js';
+import { noChao } from './queda.js';
 
 const HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth;
 const GK_BACK = 3.3; // goleiro correndo de costas para o próprio gol (m/s)
+
+// O corpo no mergulho: sobe até o ápice (pela altura da bola) e cai com a gravidade. Na bola
+// alta o mergulho acaba com ele no ar, e a queda segue no começo de 'recover'. A mesma conta
+// serve às mãos (gkHandsY, carry.js) e ao desenho (render/anim/gestures/keeper.js).
+// t: tempo desde o impulso · tl: hora em que cai · fall: fração da queda (0..1)
+// up: deitado (0) até de pé (1), nos últimos diveUpMax s de quem ficou caído.
+// No abafa ele desaba de onde está, já recolhendo as pernas (up começa em FOLD).
+const APEX = 0.22, ABAFA = 0.24; // s
+export const FOLD = 0.14;
+export const LYING = 0.2; // quadril de quem está deitado de lado (m)
+export function diveBody(p, o = {}) {
+  const T = PLAYER.diveTime, d0 = p.downT0 || PLAYER.diveRecover;
+  if (p.action !== 'dive' && !p.downDive) {
+    o.t = Math.max(0, d0 - p.downT); o.tl = ABAFA; o.apex = LYING; o.lift = 1;
+    o.fall = clamp(o.t / ABAFA, 0, 1) ** 2;
+    o.up = FOLD + (1 - FOLD) * clamp((o.t - ABAFA) / Math.max(0.1, d0 - ABAFA), 0, 1);
+    return o;
+  }
+  o.t = p.action === 'dive' ? T - Math.max(0, p.actionT) : T + Math.max(0, d0 - p.downT);
+  o.apex = 0.5 + 0.72 * clamp((p.diveH - 0.25) / 1.75, 0, 1);
+  o.tl = APEX + Math.sqrt(2 * (o.apex - LYING) / BALL.gravity);
+  o.lift = smoothstep(0.1, 0.42, o.t / T);
+  o.fall = clamp((o.t - APEX) / (o.tl - APEX), 0, 1) ** 2;
+  const u0 = Math.max(o.tl, T + d0 - PLAYER.diveUpMax);
+  o.up = clamp((o.t - u0) / Math.max(0.1, T + d0 - u0), 0, 1);
+  return o;
+}
+
+// Com a bola nas mãos, caído: onde ela fica em relação ao quadril, por up (diveBody). f: à
+// frente · l: para o lado em que caiu · y: altura. Deitado, junto ao peito; de joelhos, acima
+// da coxa da frente; em pé, na altura de segurar. O desenho leva as mãos até ela.
+const NAS_MAOS = {
+  f: [[0, 0.24], [0.28, 0.28], [0.44, 0.38], [0.62, 0.4], [1, 0.35]],
+  l: [[0, 0.26], [0.3, 0.26], [0.46, 0.2], [0.62, 0.03], [0.75, 0]],
+  y: [[0, LYING + 0.05], [0.3, LYING + 0.05], [0.44, 0.46], [0.6, 0.72], [0.7, 0.8], [1, 1.05]],
+};
+export function heldAt(eixo, up) {
+  const K = NAS_MAOS[eixo]; let i = 1;
+  while (i < K.length - 1 && up > K[i][0]) i++;
+  const [u0, a] = K[i - 1], [u1, b] = K[i];
+  return a + (b - a) * smoothstep(u0, u1, up);
+}
 
 // Tempo de reação do goleiro: base, nível da IA e reflexos.
 // Com um humano em campo soma o ajuste do nível (match.js, keeperBias).
@@ -39,10 +83,10 @@ export function goalkeeper(m, p, dt) {
 
   // Bola desviada (cabeceio, voleio, chute de primeira): o tempo de reação recomeça.
   // Cabeceio e voleio no meio da área atrasam um pouco mais (a bola muda de rumo perto).
-  if (p.seenKick !== m.kickSeq) { p.seenKick = m.kickSeq; p.threatT = m.lastHow === 'header' || m.lastHow === 'volley' ? -0.25 : 0; }
+  if (p.seenKick !== m.kickSeq) { p.seenKick = m.kickSeq; p.threatT = m.lastHow === 'header' || m.lastHow === 'volley' ? -K.gkTurnLag : 0; }
   const dBall = Math.hypot(b.x - gx, b.z) || 1;
   const toward = -b.vx * dir; // velocidade da bola em direção ao próprio gol
-  let tx, tz, speed = PLAYER.jogSpeed, threat = false, mode = 'set';
+  let tx, tz, speed = PLAYER.jogSpeed, vf = 0, threat = false, mode = 'set'; // vf: velocidade com que passa pelo ponto (bola: não para em cima dela)
 
   // Bola por cobertura (cavadinha) que vai no gol: recua de costas até o ponto
   // em que ela desce ao alcance das mãos, se chegar a tempo. Mergulhar não adianta.
@@ -114,13 +158,13 @@ export function goalkeeper(m, p, dt) {
   // Bola alta: sai para agarrar ou socar, se chega a tempo; senão fica.
   // (Saiu, vai até o fim: se a previsão oscila no caminho, segue o último ponto
   // por um instante em vez de voltar para o gol no meio da saída.)
-  if (tx === undefined && claim) { tx = claim.x; tz = claim.z; speed = PLAYER.sprintSpeed; p.gkClaim = claim.kind; mode = 'claim'; }
+  if (tx === undefined && claim) { tx = claim.x; tz = claim.z; vf = K.gkClaimPass; speed = PLAYER.sprintSpeed; p.gkClaim = claim.kind; mode = 'claim'; }
 
   // Um contra um: atacante sozinho vindo para o gol.
   if (tx === undefined) {
     const r = oneOnOne(m, p, dir, gx);
     if (r === 'done') { p.gkMode = 'rush'; return; }
-    if (r) { tx = r.x; tz = r.z; speed = r.speed; mode = 'rush'; }
+    if (r) { tx = r.x; tz = r.z; vf = r.vf || 0; speed = r.speed; mode = 'rush'; }
   }
 
   if (tx === undefined) {
@@ -128,7 +172,7 @@ export function goalkeeper(m, p, dt) {
     if (!m.owner && ballInBox && b.speed < 9 && b.y < 1.5) {
       // Bola solta na área: sai nela, no ponto onde a alcança.
       const t = m.intercept(p);
-      tx = t.x; tz = t.z; speed = PLAYER.sprintSpeed; mode = 'sweep';
+      tx = t.x; tz = t.z; vf = 3; speed = PLAYER.sprintSpeed; mode = 'sweep';
     } else {
       const a = anglePosition(m, p, dir, gx, dt);
       tx = a.x; tz = a.z; mode = a.sweep ? 'sweep' : 'set';
@@ -140,12 +184,13 @@ export function goalkeeper(m, p, dt) {
   if (mode === 'rush') p.gkRushAt = m.time;
 
   // Saída na bola alta: salta para ela, com o pico na hora em que ela chega
-  // (gkJumpT; o desenho faz o salto por ele). No ar segue o embalo.
+  // (gkJumpT; o desenho faz o salto por ele). No ar segue o embalo, e por isso a
+  // conta de quando e a que distância ela passa é em relação a ele.
   if (mode === 'claim' && p.gkJumpT <= 0) {
-    const rx = b.x - p.x, rz = b.z - p.z, hv2 = b.vx * b.vx + b.vz * b.vz;
+    const rx = b.x - p.x, rz = b.z - p.z, ux = b.vx - p.vx, uz = b.vz - p.vz, hv2 = ux * ux + uz * uz;
     if (hv2 > 1) {
-      const tc = -(rx * b.vx + rz * b.vz) / hv2, yc = b.y + b.vy * tc - 0.5 * BALL.gravity * tc * tc;
-      const miss = Math.hypot(rx + b.vx * tc, rz + b.vz * tc);
+      const tc = -(rx * ux + rz * uz) / hv2, yc = b.y + b.vy * tc - 0.5 * BALL.gravity * tc * tc;
+      const miss = Math.hypot(rx + ux * tc, rz + uz * tc);
       if (tc > 0 && tc < PLAYER.gkJumpTime * 0.5 && miss < 1.6 && yc > PLAYER.gkJumpFrom) p.gkJumpT = PLAYER.gkJumpTime;
     }
   }
@@ -159,9 +204,7 @@ export function goalkeeper(m, p, dt) {
   const d = Math.hypot(tx - p.x, tz - p.z);
   if (d > 0.1) {
     // O goleiro anda de lado: move sem virar o corpo.
-    const f = p.facing;
-    m.steerTo(p, tx, tz, speed, dt);
-    p.facing = f;
+    m.steerTo(p, tx, tz, speed, dt, vf);
   } else {
     m.steer(p, 0, 0, 0, dt);
   }
@@ -228,20 +271,22 @@ function claimHigh(m, p, dir) {
     if (rx <= -HL) return null;
     if (!(rx < -HL + depth && Math.abs(P.z[i]) < wide)) continue; // ainda fora da zona
     const t = (i + 1) / 30;
-    const slack = t - react - Math.max(0, Math.hypot(P.x[i] - p.x, P.z[i] - p.z) - 0.6) / PLAYER.sprintSpeed;
+    const slack = t - react - tempoAte(p, P.x[i], P.z[i], PLAYER.sprintSpeed, MOVE.keeper.go, 0.6);
     if (slack < 0) continue; // ali não chega; mais perto do gol, talvez
     // Atacante cabeceia antes de ele chegar: sair deixaria o gol vazio; fica na linha.
     if (headedFirst(m, p, P, i)) return null;
+    // Quem vai estar em cima dele na hora da bola (não quem está por perto agora).
     let crowd = 0;
+    const k = Math.min(t, 0.6);
     for (const q of m.players) {
-      if (q.team !== p.team && q.role !== 'GK' && !q.sentOff && Math.hypot(q.x - P.x[i], q.z - P.z[i]) < 3.5) crowd++;
+      if (q.team !== p.team && q.role !== 'GK' && !q.sentOff && Math.hypot(q.x + q.vx * k - P.x[i], q.z + q.vz * k - P.z[i]) < K.gkPunchNear) crowd++;
     }
     const hand = m.attr(p, 'handling');
-    // Decide ao sair (folga medida com a reação) e mantém no caminho: só passa a
-    // socar se a disputa engrossar.
-    const going = m.time < (p.gkClaimUntil || 0);
-    const punch = crowd >= K.gkPunchCrowd || (going ? p.gkClaimKind === 'punch'
-      : crowd >= 1 && (hand < 0.45 || P.y[i] < K.gkPunchLow));
+    // Agarrar ou socar: resolve enquanto sai; com a bola chegando, os braços já
+    // estão armados e fica como está.
+    const armed = t < 0.25 && m.time < (p.gkClaimUntil || 0);
+    const punch = armed ? p.gkClaimKind === 'punch'
+      : crowd >= K.gkPunchCrowd || (crowd >= 1 && (hand < 0.45 || P.y[i] < K.gkPunchLow));
     return { x: P.x[i], z: P.z[i], kind: punch ? 'punch' : 'catch' };
   }
   return null;
@@ -251,7 +296,7 @@ function claimHigh(m, p, dir) {
 // bem antes do ponto i (onde o goleiro a pegaria)? Quase junto, a mão do goleiro
 // chega primeiro (checkPickup tem prioridade sobre o cabeceio).
 function headedFirst(m, p, P, i) {
-  const hi = PLAYER.headTop + PLAYER.jumpHeight;
+  const hi = PLAYER.headMax;
   const last = i - Math.round(K.gkHeadMargin * 30);
   for (const q of m.players) {
     if (q.team === p.team || q.role === 'GK' || q.sentOff || q.busy) continue;
@@ -288,9 +333,9 @@ function oneOnOne(m, p, dir, gx) {
       const tt = Math.min(t, stop), s = bs * tt - 0.5 * BALL.dribbleDecel * tt * tt;
       const x = b.x + ux * s, z = b.z + uz * s;
       if (x * dir < -HL + 0.5) break;
-      const tk = Math.max(0, Math.hypot(x - p.x, z - p.z) - K.gkSmotherReach * 0.8) / PLAYER.sprintSpeed + 0.1;
+      const tk = tempoAte(p, x, z, PLAYER.sprintSpeed, MOVE.keeper.go, K.gkSmotherReach * 0.8) + 0.1;
       const ta = Math.max(0, Math.hypot(x - o.x, z - o.z) - PLAYER.touchReach) / Math.max(4, o.speed);
-      if (tk <= t && tk < ta - (helped ? 0.15 : 0.05) + (rush - 0.5) * 0.15) return { x, z, speed: PLAYER.sprintSpeed };
+      if (tk <= t && tk < ta - (helped ? 0.15 : 0.05) + (rush - 0.5) * 0.15) return { x, z, vf: 3, speed: PLAYER.sprintSpeed };
     }
   }
   if (helped) return null;
@@ -304,7 +349,7 @@ function oneOnOne(m, p, dir, gx) {
 function defenderComing(m, p, o, dir, gx) {
   for (const q of m.players) {
     if (q.team !== p.team || q === p || q.role === 'GK' || q.sentOff) continue;
-    if (q.action === 'stun' || q.action === 'recover') continue;
+    if (noChao(q)) continue;
     const d = Math.hypot(q.x - o.x, q.z - o.z);
     if (d < 2.6) return true;
     if ((q.x - o.x) * dir < 0.5 && d < 9 && distPointSeg(q.x, q.z, o.x, o.z, gx, 0) < 2.5) return true;
@@ -331,7 +376,7 @@ function trySmother(m, p, o, dir) {
   p.diveDir = side;
   const down = (t) => { p.action = 'recover'; p.actionT = t; p.downT = t; p.downT0 = t; p.downDive = false; };
   if ((m.protectT > 0 && o.action === 'skill') || o.feintT > 0) {
-    down(0.6);
+    down(K.gkSmotherDown.beaten);
     m.events.push({ type: 'beaten', team: o.team, id: p.id, kind: 'smother' });
     return true;
   }
@@ -342,7 +387,7 @@ function trySmother(m, p, o, dir) {
   const r = m.rng();
   if (r < pWin) {
     m.setOwner(p); m.protectT = 0.5;
-    down(0.45);
+    down(K.gkSmotherDown.win);
     p.gkSave = 'smother'; p.gkSaveAt = m.time;
     m.events.push({ type: 'save', team: p.team, id: p.id, how: 'smother' });
   } else if (r < pWin + (1 - pWin) * 0.6) {
@@ -350,13 +395,13 @@ function trySmother(m, p, o, dir) {
     const ux = dir, uz = side * (0.8 + m.rng()), l = Math.hypot(ux, uz), v = 4 + m.rng() * 4;
     b.vx = ux / l * v; b.vz = uz / l * v; b.vy = 0.8 + m.rng() * 1.5;
     m.touch(p, 0.35);
-    down(0.5);
+    down(K.gkSmotherDown.block);
     p.gkSave = 'block'; p.gkSaveAt = m.time;
     m.events.push({ type: 'save', team: p.team, id: p.id, how: 'block' });
   } else if (dO < 0.9 && m.rng() < K.gkSmotherFoul) {
     m.foul(p, o, 'late');
   } else {
-    down(0.6);
+    down(K.gkSmotherDown.beaten);
     m.events.push({ type: 'beaten', team: o.team, id: p.id, kind: 'smother' });
   }
   return true;
@@ -382,6 +427,8 @@ export function keeperSave(m, p, rel, d, reach) {
   let crowd = 0;
   for (const q of m.players) if (q.team !== p.team && !q.sentOff && Math.hypot(q.x - p.x, q.z - p.z) < 1.8) crowd++;
   let diff = fast * (0.6 + 0.7 * stretch) + (diving ? 0.12 : 0) + Math.max(0, b.y - 1.8) * 0.4 + crowd * 0.1;
+  // Cruzamento que ele saiu para buscar: leu a bola desde o pé de quem cruzou.
+  if (p.gkClaim === 'catch') diff *= 0.15;
   diff *= 1.3 - 0.6 * hand;
   const save = (how) => { p.gkSave = how; p.gkSaveAt = m.time; };
   // Bola forte no limite do alcance passa pela ponta dos dedos: sem isso todo
@@ -395,7 +442,11 @@ export function keeperSave(m, p, rel, d, reach) {
   const lat = clamp(Math.abs(b.vx * (p.z - b.z) - b.vz * (p.x - b.x)) / sp / Math.max(0.3, reach), 0, 1);
   // Reflexo e alcance fora do teto: o bom goleiro ainda pega mais no canto.
   const beat = onTarget ? clamp(K.gkBeat * fast * lat * lat, 0, 0.65) * (1.4 - 0.4 * refl - 0.4 * m.attr(p, 'reach')) : 0;
-  if (rel > 14 && beat > 0 && m.rng() < beat) { m.noPickupId = p.id; m.noPickupT = 0.3; return; }
+  const saved = (how) => { save(how); m.touch(p, 0.4); m.events.push({ type: 'save', team: p.team, id: p.id, how }); };
+  if (rel > 14 && beat > 0 && m.rng() < beat) {
+    if (diving && m.rng() < K.gkTip * (0.5 + refl)) { const how = turnAway(b, gl); if (how) { saved(how); return; } }
+    m.noPickupId = p.id; m.noPickupT = 0.3; return;
+  }
   const spread = !diving && rel > 10 && b.y < 1.7 && spreadOut(m, p);
   if (!spread && (rel < 10 || m.rng() < clamp(K.gkCatch - diff, 0.04, 0.99))) {
     if (rel > 12) m.events.push({ type: 'save', team: p.team, id: p.id, how: 'catch' });
@@ -413,6 +464,8 @@ export function keeperSave(m, p, rel, d, reach) {
   else if (!diving && b.y < 0.55) how = 'foot'; // rasteira ao lado: vai com o pé
   else if (fast < 0.4) how = 'spill';
   else how = 'parry';
+  // Esticado, metade das espalmadas sai pela linha de fundo.
+  if (how === 'parry' && diving && onTarget && m.rng() < 0.5) { const fora = turnAway(b, gl); if (fora) { saved(fora); return; } }
   if (how === 'tip') {
     // Por cima do travessão: a bola perde a força para o gol e sobe o bastante.
     const vx = b.vx * 0.5, t = Math.abs(-dir * HL - b.x) / Math.max(1, Math.abs(vx)) * 1.15;
@@ -432,9 +485,19 @@ export function keeperSave(m, p, rel, d, reach) {
     b.vx = -b.vx * (0.15 + 0.35 * (1 - q) * m.rng());
     b.vy = 1.5 + m.rng() * 3;
   }
-  save(how);
-  m.touch(p, 0.4);
-  m.events.push({ type: 'save', team: p.team, id: p.id, how });
+  saved(how);
+}
+
+// Ponta dos dedos: tira a bola do gol sem segurá-la, ao lado da trave ou por cima do
+// travessão (o que exigir menos). gl: x da linha do gol. null: não há ângulo, ela entra.
+function turnAway(b, gl) {
+  const vx = b.vx * 0.6, t = Math.abs(gl - b.x) / Math.max(3, Math.abs(vx)) + 1e-3;
+  const vz = (GHW + 0.5 - Math.abs(b.z)) / t, vy = (PITCH.goalHeight + 0.4 - b.y) / t + 0.5 * BALL.gravity * t;
+  if (Math.min(vz, vy) > K.gkTipV) return null;
+  b.vx = vx;
+  if (vz <= vy) { b.vz = (Math.sign(b.z) || 1) * Math.max(vz, 2); b.vy = clamp(b.vy * 0.4 + 0.8, 0, 3); return 'parry'; }
+  b.vy = vy; b.vz *= 0.6;
+  return 'tip';
 }
 
 // Encaixe: a defesa é decidida com a bola ainda a até 1 m (o alcance do
@@ -479,7 +542,7 @@ function distribute(m, p, dt) {
   const dir = attackDir(p.team);
   p.holdT += dt;
   m.steer(p, 0, 0, 0, dt);
-  p.facing = dir === 1 ? 0 : Math.PI;
+  m.faceAng(p, dir === 1 ? 0 : Math.PI, dt);
   if (p.kick || p.busy) return;
   const post = postureOf(m, p.team);
   const wait = post < -0.2 ? K.gkWait + (K.gkHoldMax - K.gkWait) * Math.min(1, -post)
@@ -539,11 +602,30 @@ function counterTarget(m, p, dir) {
   return best;
 }
 
-// Reposição normal: para quem está no meio, uns 25 m à frente — na saída de
-// bola é o meia que veio buscar (tactics.js). Dois testes que escolhiam o mais
-// livre (com a mão para o zagueiro aberto, ou o chutão lá para a frente)
-// derrubaram os gols de 3,5 para 1,4 a 1,9 por partida: o jogo ficava sem a
-// bola disputada no meio, que é de onde saem os contra-ataques.
+// Reposição normal: para quem está no meio, uns 25 m à frente — na saída de bola é o meia
+// que veio buscar (tactics.js) —, se a bola chega limpa. Com o atacante que ficou na área no
+// caminho, serve outro que esteja livre; sem ninguém, chuta para a disputa no meio-campo.
+// (Sempre para o mais livre, o jogo ficava sem bola disputada no meio, de onde saem os
+// contra-ataques.)
 function buildTarget(m, p, dir) {
-  return m.nearestOutfield(p.team, p.x + dir * 25, 0, null);
+  const meio = m.nearestOutfield(p.team, p.x + dir * 25, 0, null);
+  if (limpo(m, p, meio)) return meio;
+  let best = null, bs = -Infinity;
+  for (const q of m.players) {
+    const d = q.team !== p.team || q === p || q.sentOff || q.busy ? 0 : Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < 9 || d > K.gkThrowMax || !limpo(m, p, q)) continue;
+    const s = (q.x - p.x) * dir - 0.4 * d;
+    if (s > bs) { bs = s; best = q; }
+  }
+  return best || m.nearestOutfield(p.team, p.x + dir * 46, 0, null);
+}
+
+// Ninguém deles perto do caminho da bola (a folga cresce com a distância) nem de quem recebe.
+function limpo(m, p, mate) {
+  const dx = mate.x - p.x, dz = mate.z - p.z, d = Math.hypot(dx, dz) || 1;
+  return !m.players.some((q) => {
+    if (q.team === p.team || q.sentOff || q.role === 'GK') return false;
+    const a = clamp(((q.x - p.x) * dx + (q.z - p.z) * dz) / d, 0, d);
+    return Math.hypot(p.x + dx / d * a - q.x, p.z + dz / d * a - q.z) < 1.8 + 0.11 * a;
+  });
 }

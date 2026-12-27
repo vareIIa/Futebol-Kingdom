@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Giro — medidas</title>
+  <style>body { margin: 0; background: #1b1f27; color: #dfe6f0; font: 12px ui-monospace, Consolas, monospace; } pre { margin: 8px; white-space: pre-wrap; }</style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <pre id="txt"></pre>
+  <!--
+    Ferramenta de desenvolvimento: quanto pesa o corpo. Só simulação (sem WebGL).
+
+    ?raiz=/estavel/src   mede outra cópia do jogo (antes e depois)
+    ?partida=0           pula as medidas de partida (IA contra IA)
+    ?dribles=1           só o corpo nos dribles do catálogo (ver abaixo)
+    ?auto=0              só carrega; no console: viradas(), partida(sementes, seg), curva(cena), dribles()
+
+    Viradas (um jogador no comando do direcional, com e sem a bola):
+      tempo   s do comando até estar a menos de 10° do rumo novo com 90% da velocidade de antes
+      corpo   s até o corpo apontar a menos de 15° do rumo novo · pico do giro do corpo (°/s)
+      vMin    menor velocidade no meio da virada (m/s) · passa: quanto ainda anda para o rumo antigo (m)
+      acel    maior aceleração (m/s²)
+    Partida: aceleração e giro de todos os jogadores de linha, IA contra IA.
+    Dribles, saindo do trote e do pique, sozinho em campo: velocidade na entrada > menor > na saída,
+      e o pior de cada coisa: acel (m/s²), tranco (mudança da aceleração num passo), giro (°/s) e
+      estalo (mudança do giro num passo).
+  -->
+  <script type="module">
+    const q = new URLSearchParams(location.search), raiz = q.get('raiz') || new URL('../src', location.href).pathname, DT = 1 / 60;
+    const { Match, IDLE_INPUT } = await import(raiz + '/sim/match.js');
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), G = 180 / Math.PI;
+    const r1 = (x) => +x.toFixed(1), r2 = (x) => +x.toFixed(2);
+    const quant = (a, f) => { const s = Float64Array.from(a).sort(); return s.length ? s[Math.min(s.length - 1, Math.floor(f * s.length))] : 0; };
+
+    // Um jogador sozinho em campo, com a bola no pé ou sem ela (parada longe dali).
+    function monta(bola) {
+      const m = new Match({ seed: 7 }); m.duration = 1e6;
+      const p = m.players[9];
+      const longe = () => { for (const o of m.players) if (o !== p) { o.x = -50 + o.slot * 0.4; o.z = o.team ? 33 : -33; o.vx = o.vz = 0; } if (!bola) { m.ball.place(50, 30); m.owner = null; m.passTarget = null; } };
+      for (let i = 0; i < 70; i++) m.step(DT, IDLE_INPUT);
+      m.phase = 'play'; m.phaseT = 0; m.deadBall = null; m.deadBallT = 0; if (m.endSetPiece) m.endSetPiece();
+      for (const o of m.players) o.kick = null;
+      p.resetState(); p.x = -20; p.z = 0; p.facing = 0; p.savePrev();
+      if (p.attrs) { p.attrs = { ...p.attrs, pace: 0.5, accel: 0.5 }; }
+      if (bola) { m.ball.place(p.x + 0.35, 0); m.setOwner(p); }
+      m.controlled = p; m.buf = null; m.charge = 0; longe();
+      return { m, p, passo(e) { p.stamina = 1; m.controlled = p; m.step(DT, { ...IDLE_INPUT, ...e }); m.events.length = 0; longe(); } };
+    }
+    const cis = (a, o) => ({ moveX: Math.cos(a), moveZ: Math.sin(a), ...o });
+
+    // Embala, vira de ang e mede. ang = null: solta o direcional (freada).
+    function vira(bola, ang, o = {}) {
+      const c = monta(bola), { p } = c;
+      for (let i = 0; i < 150; i++) c.passo(cis(0, o));
+      // (velocidade de cruzeiro: média, a condução oscila)
+      let v0 = 0; for (let i = 0; i < 30; i++) { c.passo(cis(0, o)); v0 += p.speed / 30; }
+      const x0 = p.x, S = [], alvo = ang ?? 0; let vx = p.vx, vz = p.vz, f = p.facing, t = null, corpo = null, vMin = 99, passa = 0, ac = 0, w = 0;
+      for (let i = 0; i < 140; i++) {
+        c.passo(ang === null ? {} : cis(ang, o));
+        const a = Math.hypot(p.vx - vx, p.vz - vz) / DT, g = Math.abs(wrap(p.facing - f)) / DT * G;
+        S.push({ v: p.speed, dir: Math.atan2(p.vz, p.vx), f: p.facing, x: p.x - x0, z: p.z, a, g });
+        ac = Math.max(ac, a); w = Math.max(w, g); passa = Math.max(passa, p.x - x0);
+        if (ang === null) { if (t === null && p.speed < 0.3) t = (i + 1) * DT; }
+        else {
+          if (t === null) vMin = Math.min(vMin, p.speed);
+          if (t === null && p.speed > 0.9 * v0 && Math.abs(wrap(Math.atan2(p.vz, p.vx) - alvo)) < 10 / G) t = (i + 1) * DT;
+          if (corpo === null && Math.abs(wrap(p.facing - alvo)) < 15 / G) corpo = (i + 1) * DT;
+        }
+        vx = p.vx; vz = p.vz; f = p.facing;
+      }
+      return { v0, t, corpo, giro: w, vMin, passa, acel: ac, S };
+    }
+    // Parado, de costas para o rumo (ang) ou de frente: arranca.
+    function arranca(bola, ang, o = {}) {
+      const c = monta(bola), { p } = c;
+      for (let i = 0; i < 30; i++) c.passo({});
+      const top = (() => { const d = monta(bola); for (let i = 0; i < 200; i++) d.passo(cis(0, o)); return d.p.speed; })();
+      let t = null, t1 = null, f = p.facing, w = 0, vx = p.vx, vz = p.vz, ac = 0;
+      for (let i = 0; i < 200 && t === null; i++) {
+        c.passo(cis(ang, o));
+        w = Math.max(w, Math.abs(wrap(p.facing - f)) / DT * G); f = p.facing;
+        ac = Math.max(ac, Math.hypot(p.vx - vx, p.vz - vz) / DT); vx = p.vx; vz = p.vz;
+        if (t1 === null && p.speed > 1) t1 = (i + 1) * DT;
+        if (p.speed > 0.9 * top) t = (i + 1) * DT;
+      }
+      return { top, t, t1, giro: w, acel: ac };
+    }
+    const linhas = [], diz = (s) => { linhas.push(s); document.getElementById('txt').textContent = linhas.join('\n'); };
+    window.viradas = () => {
+      const R = {};
+      for (const bola of [false, true]) for (const [ritmo, o] of [['trote', {}], ['pique', { sprint: true }], ...(bola ? [['curta', { closeHeld: true }]] : [])]) {
+        for (const g of [45, 90, 135, 180]) {
+          const r = vira(bola, g / G, o), n = `${bola ? 'com' : 'sem'} bola ${ritmo} ${g}°`;
+          R[n] = r;
+          diz(`${n.padEnd(24)} v ${r1(r.v0)} · tempo ${r.t === null ? '—' : r2(r.t)} · corpo ${r.corpo === null ? '—' : r2(r.corpo)} (${Math.round(r.giro)}°/s) · vMin ${r1(r.vMin)} · passa ${r2(r.passa)} m · acel ${r1(r.acel)}`);
+        }
+        const p = vira(bola, null, o), a = arranca(bola, 0, o), b = arranca(bola, Math.PI, o);
+        R[`${bola ? 'com' : 'sem'} bola ${ritmo} freada`] = p; R[`${bola ? 'com' : 'sem'} bola ${ritmo} arranca`] = a;
+        diz(`${''.padEnd(4)}freada ${p.t === null ? '—' : r2(p.t)} s em ${r2(p.passa)} m · arranca 0→90% em ${r2(a.t)} s (1 m/s em ${r2(a.t1)}) · de costas ${b.t === null ? '—' : r2(b.t)} s (giro ${Math.round(b.giro)}°/s)`);
+      }
+      return R;
+    };
+    window.curva = (bola, g, o) => vira(bola, g / G, o).S;
+    window.partida = (sementes = [1, 2, 3], seg = 90) => {
+      const A = [], W = [], J = [], T = [];
+      for (const s of sementes) {
+        const m = new Match({ seed: s, demo: true });
+        const L = m.players.filter((p) => p.role !== 'GK').map((p) => ({ p, vx: 0, vz: 0, f: 0, w: 0, ax: 0, az: 0, ok: 0 }));
+        for (let i = 0; i < seg * 60; i++) {
+          m.step(DT, IDLE_INPUT); m.events.length = 0;
+          for (const l of L) {
+            const { p } = l, ax = (p.vx - l.vx) / DT, az = (p.vz - l.vz) / DT, w = wrap(p.facing - l.f) / DT * G;
+            // Só corrida livre: gestos (bote, drible, cabeceio) têm o caminho deles.
+            l.ok = m.phase === 'play' && p.action === 'none' ? l.ok + 1 : 0;
+            if (l.ok > 6) { A.push(Math.hypot(ax, az)); W.push(Math.abs(w)); J.push(Math.hypot(ax - l.ax, az - l.az)); T.push(Math.abs(w - l.w)); }
+            l.vx = p.vx; l.vz = p.vz; l.f = p.facing; l.w = w; l.ax = ax; l.az = az;
+          }
+        }
+      }
+      const f = (a) => [0.5, 0.95, 0.99, 0.999, 1].map((x) => r1(quant(a, x))).join(' / ');
+      diz(`partida (${sementes.length} × ${seg} s), p50 / p95 / p99 / p99,9 / máx`);
+      diz(`  aceleração (m/s²)          ${f(A)}`); diz(`  mudança dela por passo     ${f(J)}`);
+      diz(`  giro do corpo (°/s)        ${f(W)}`); diz(`  mudança dele por passo     ${f(T)}`);
+    };
+    window.dribles = async (ids) => {
+      const { SKILLS } = await import(raiz + '/sim/skills.js'), R = {};
+      for (const id of ids || Object.keys(SKILLS)) for (const [ritmo, o] of [['trote', {}], ['pique', { sprint: true }]]) {
+        const c = monta(true), { m, p } = c; p.stars = 5;
+        for (let i = 0; i < 90; i++) c.passo(cis(0, o));
+        let go = false; for (let i = 0; i < 60 && !go; i++) { if (!p.sklEsp) m.startSkill(p, id, 1); c.passo(cis(0, o)); go = p.action === 'skill' && p.skill === id; }
+        if (!go) { diz(`${id.padEnd(20)} ${ritmo}: não saiu`); continue; }
+        const v0 = Math.hypot(p.pvx, p.pvz); let fim = null, vMin = 99, f = p.facing, vx = p.vx, vz = p.vz, w0 = null, ax0 = null, az0 = 0, ac = 0, tr = 0, gi = 0, es = 0, n = 0;
+        for (let i = 0; i < 200 && (fim === null || n < 20); i++) {
+          c.passo(cis(p.facing, o)); // (no fim ele segue para onde ficou virado)
+          const ax = (p.vx - vx) / DT, az = (p.vz - vz) / DT, w = wrap(p.facing - f) / DT * G;
+          ac = Math.max(ac, Math.hypot(ax, az)); gi = Math.max(gi, Math.abs(w));
+          if (w0 !== null) { es = Math.max(es, Math.abs(w - w0)); tr = Math.max(tr, Math.hypot(ax - ax0, az - az0)); }
+          vMin = Math.min(vMin, p.speed); vx = p.vx; vz = p.vz; f = p.facing; w0 = w; ax0 = ax; az0 = az;
+          if (fim === null && p.action !== 'skill') fim = { v: p.speed, t: i * DT }; else if (fim) n++;
+        }
+        R[id + ' ' + ritmo] = { ac, tr, gi, es };
+        diz(`${id.padEnd(20)} ${ritmo} ${fim ? r2(fim.t) : '—'} s · v ${r1(v0)} > ${r1(vMin)} > ${fim ? r1(fim.v) : '—'} · acel ${r1(ac)} · tranco ${r1(tr)} · giro ${Math.round(gi)} · estalo ${Math.round(es)}`);
+      }
+      return R;
+    };
+    if (q.get('dribles')) { diz('raiz ' + raiz); await dribles(); }
+    else if (q.get('auto') !== '0') { diz('raiz ' + raiz); viradas(); if (q.get('partida') !== '0') { await new Promise((r) => setTimeout(r)); partida(); } }
+    window.linhas = linhas; document.title = 'pronto';
+  </script>
+</body>
+</html>

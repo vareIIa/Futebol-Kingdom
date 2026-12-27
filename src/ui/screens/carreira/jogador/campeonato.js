@@ -1,6 +1,6 @@
-// Abas Campeonato e Notícias: o resumo, com porta para as consultas completas.
-import { esc, nav, button, crest, photo } from '../../../kit.js';
-import { me, teamOf, gameLine, narrow } from '../pecas.js';
+// Aba Campeonato: o resumo, com porta para as consultas completas.
+import { esc, nav, button, crest } from '../../../kit.js';
+import { teamOf, gameLine } from '../pecas.js';
 import { lastFive } from '../consultas/comum.js';
 
 export const leagueTab = ({ flow, run, K }) => {
@@ -29,18 +29,3 @@ export const leagueTab = ({ flow, run, K }) => {
     scene: () => null,
   };
 };
-
-export const newsTab = ({ flow, run, K }) => ({
-  html: () => {
-    const [top, ...rest] = K.news(run.c, 7);
-    if (!top) return '<div class="primeira papel"><p class="aparte">A primeira edição sai na semana que vem.</p></div>';
-    const p = top.player && run.c.players[top.player], club = teamOf((p && p.club) || (top.clubs && top.clubs[0]) || run.c.clubId);
-    const face = p ? photo({ look: p.look, kit: club.kit, number: p.num, gk: p.pos === 'GOL' }, { w: 15 }) : crest(club, 210);
-    const note = (n, i) => `<button type="button" class="primeira-nota"${nav({ id: `nota:${i + 1}`, act: 'read', ok: 'Ler', data: { at: i + 1 } })}><small class="num">${esc(n.date)}</small><b>${esc(n.title)}</b><span>${esc(n.text)}</span></button>`;
-    return `<div class="primeira papel"><header><b>O Alambrado</b><span>${esc(K.hub(run.c).date.label)} de ${run.c.year}</span></header>
-      <button type="button" class="primeira-capa"${nav({ id: 'nota:0', act: 'read', ok: 'Abrir o jornal', first: true, data: { at: 0 } })}><span class="primeira-foto">${face}</span><span><b>${esc(top.title)}</b><span>${esc(top.text)}</span></span></button>
-      <div class="primeira-notas" data-group="notas" data-geo>${rest.map(note).join('')}</div></div>`;
-  },
-  act: { read: (el) => flow.go('car-noticias', { at: Number(el.dataset.at) }) },
-  scene: () => (narrow() ? null : { models: [me(run, { pose: 'bracos_cruzados' })], view: 'corpo', side: -0.36, cut: false }),
-});
