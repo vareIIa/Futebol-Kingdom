@@ -50,6 +50,8 @@ export function deleteSave(slot) {
 const STEPS = {
   1: (c) => { setCaps(c); return c; }, // o teto da folha passou a ser guardado no clube (clubs[id].cap)
   2: (c) => { c.options.scenes = 'completas'; if (c.me) { adoptLife(c); if (c.over) c.over.life = lifeRecap(c); } return c; }, // a vida fora de campo (me.life)
+  // Kart, baliza e altinha passaram a ser jogados: as voltas de antes eram sorteadas, não valem marca.
+  3: (c) => { if (c.me) { Object.assign(c.me.life, { lap: 0, laps: 0, volta: null, placas: 0, grade: 4350, alta: 0 }); delete c.me.flags.recorde; } return c; },
 };
 export function migrate(raw) {
   if (!raw || typeof raw !== 'object' || !raw.v || !raw.clubs || !raw.players) return { ok: false, message: 'Esse arquivo não é uma carreira do Futebol Arcade.' };

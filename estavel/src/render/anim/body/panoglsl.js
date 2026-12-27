@@ -8,7 +8,8 @@
 import { PECAS } from './pecas.js';
 
 // Ossos que vestem alguma roupa, na ordem em que vão em tPose (4 pontos cada). Depois deles,
-// as cápsulas das coxas (agora e no quadro anterior), o "para cima" do corpo e a velocidade dele.
+// as cápsulas das coxas (agora e no quadro anterior), o "para cima" do corpo (w: quanto ele está
+// abrigado do vento, como no banco do kart) e a velocidade dele.
 export const OSSOS = ['body', 'waist', 'spine', 'clavL', 'clavR', 'dltL', 'dltR', 'shL', 'shR', 'elhL', 'elhR', 'elL', 'elR', 'haL', 'haR',
   'hiphL', 'hiphR', 'hipL', 'hipR', 'knhL', 'knhR', 'knL', 'knR'];
 export const CAP = OSSOS.length * 4, CIMA = CAP + 8, LARGO = CAP + 12;
@@ -79,6 +80,7 @@ void main() {
   vec3 n = cross(le(tX, em(1, 0)).xyz - le(tX, em(-1, 0)).xyz, le(tX, em(0, dn)).xyz - le(tX, em(0, up)).xyz);
   n /= max(length(n), 1e-9);
   vec3 va = d / h - uVento; if (vTempo.w > 1.5) va += le(tPose, ivec2(${CIMA + 1}, int(vTempo.x))).xyz; // (assentando na pose: com o ar da corrida)
+  va = mix(va, rel / h, le(tPose, ivec2(${CIMA}, int(vTempo.x))).w);
   float sv = length(va);
   // Ar mexido em volta de quem corre: é o tremular da barra.
   vec3 q = x * 9.0 + vec3(0.0, 0.0, vTempo.x * 3.7);

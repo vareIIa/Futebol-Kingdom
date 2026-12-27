@@ -9,6 +9,7 @@ import { FIOS, CENAS_DOS_FIOS } from './fios.js';
 import { CAPITULOS, PRINCIPAL } from './historia.js';
 import { POSTS, COMENTARIOS, FEED } from './resenha.js';
 import { sceneStop, sceneById } from './cenas.js';
+import { gameStop } from './jogos.js';
 import { contextOf, applyFx, hints, absWeek } from './events.js';
 import { mine, ASSETS, hireCost, HIRES } from './player-mode.js';
 import { rngOf, rngFrom, hash, clamp, round, weighted, pick, real } from './rng.js';
@@ -23,8 +24,6 @@ import { myFixture } from './agenda.js';
 import { fill, cap, plural } from './text.js';
 import { lanca } from './conta.js';
 import { tell } from './news.js';
-
-export const lifeOf = (c) => c.me.life;
 
 // ---------- estado ----------
 
@@ -41,7 +40,7 @@ export function createLife(c) {
     free: 0, start: 0, club: null, moved: 0, home: 'fundos', homes: [], car: null, cars: {}, phone: 'tijolao', phones: ['tijolao'], licence: false,
     wear: JSON.parse(JSON.stringify(ROUPA_INICIAL)), closet: ROUPAS.filter((q) => Object.values(ROUPA_INICIAL).some((w) => w && w[0] === q.id)).map((q) => q.id),
     fol: 312, folWas: 312, posts: [], posted: 0, bonds: Object.fromEntries(Object.entries(LACOS).map(([k, v]) => [k, v[0]])), joia: null,
-    chapter: 0, seen: {}, story: [], thread: {}, since: {}, called: {}, msgs: [], got: {}, nextMsg: 1, used: {}, bank: [], lap: 0, laps: 0,
+    chapter: 0, seen: {}, story: [], thread: {}, since: {}, called: {}, msgs: [], got: {}, nextMsg: 1, used: {}, bank: [], lap: 0, laps: 0, volta: null, placas: 0, grade: 4350, alta: 0,
   };
   const j = ouro(c); c.me.life.joia = j ? j.id : null;
 }
@@ -279,7 +278,7 @@ function average(x, m) {
 }
 function actView(x, a, v) {
   const no = blocked(x, a), cost = costOf(x, a);
-  return { id: a.id, t: fill(a.t, v), d: fill(a.d, v), cost, folga: a.folga ?? 1, can: !no, why: no, cena: !!a.cena, ganha: a.fx && a.fx.cache ? fee(x.c) : 0, hints: hints(x.c, average(x, a), v), modos: a.modos ? a.modos.map((m, index) => ({ index, t: m.t, hints: hints(x.c, average(x, m), v) })) : null };
+  return { id: a.id, t: fill(a.t, v), d: fill(a.d, v), cost, folga: a.folga ?? 1, can: !no, why: no, cena: !!a.cena, jogo: !!a.jogo, ganha: a.fx && a.fx.cache ? fee(x.c) : 0, hints: hints(x.c, average(x, a), v), modos: a.modos ? a.modos.map((m, index) => ({ index, t: m.t, hints: hints(x.c, average(x, m), v) })) : null };
 }
 const labels = (c) => ({ agent: c.me.agent.name, mate: 'o elenco', coach: c.clubId ? c.clubs[c.clubId].coach.name : 'o técnico' });
 export function cityView(c) {
@@ -310,18 +309,10 @@ export function doAct(c, id, modo = 0) {
   if (a.custo) lanca(c, fill(a.t, labels(c)), -(costOf(x, a) - (a.fx && a.fx.viagem && !drives(c) ? TRIP : 0)));
   if (a.fx && a.fx.viagem) trip(c);
   if (a.cena) { c.queue.unshift(sceneStop(c, a.cena)); return { ok: true, scene: true }; }
+  if (a.jogo) { c.queue.unshift(gameStop(c, a.jogo, { ato: a.id })); return { ok: true, jogo: true }; }
   const r = rngOf(c), v = voices(c, x);
-  if (a.volta) { const t = raceLap(c, r); return { ok: true, text: t.r, changes: applyFx(c, r, sumFx(a.fx, t.fx), v, a.t) }; }
   const m = a.modos ? a.modos[modo] || a.modos[0] : a, end = weighted(r, m.fim, (q) => (!q.se || q.se(x) ? q.p || 1 : 0));
   return { ok: true, text: fill(end.r, v), changes: applyFx(c, r, sumFx(a.fx, a.modos && m.fx, end.fx), v, fill(a.t, v)) };
-}
-// Uma volta no kart: cada tentativa ensina um pouco. Tempos em centésimos.
-const RECORD = 3890, secs = (t) => `${Math.floor(t / 100)}s${String(t % 100).padStart(2, '0')}`;
-function raceLap(c, r) {
-  const L = c.me.life, t = Math.round(4330 - Math.min(400, L.laps * 26) + real(r, -70, 90)), best = !L.lap || t < L.lap, beat = t < RECORD && !c.me.flags.recorde;
-  L.laps++; if (best) L.lap = t;
-  if (beat) { c.me.flags.recorde = absWeek(c); return { fx: { morale: 7, fans: 1.5, fol: 6 }, r: `Volta em ${secs(t)}. Apagaram o “impossível” e escreveram o seu nome. Com erro, mas escreveram.` }; }
-  return { fx: best ? { morale: 1.5 } : {}, r: t < RECORD ? `Volta em ${secs(t)}. O recorde agora é seu contra você.` : `Volta em ${secs(t)}. ${best ? 'Sua melhor até hoje.' : `Sua melhor ainda é ${secs(L.lap)}.`} Faltam ${secs(t - RECORD)} para o “impossível”.` };
 }
 
 // ---------- compras ----------
@@ -470,7 +461,7 @@ export function post(c, id) {
 export function storyView(c) {
   const L = c.me.life, paths = pathsOf(c), w = waiting(c);
   return {
-    chapter: CAPITULOS[L.chapter], chapters: CAPITULOS.map((q, n) => ({ n, ...q, open: n <= L.chapter || L.story.some((s) => s.cap === n), scenes: L.story.filter((s) => s.cap === n).map((s) => ({ ...s, titulo: sceneById(s.id).titulo, date: s.w ? dateOf(s.y, s.w, 0).short : '' })) })),
+    chapter: CAPITULOS[L.chapter], chapters: CAPITULOS.map((q, n) => ({ n, ...q, open: n <= L.chapter || L.story.some((s) => s.cap === n), scenes: L.story.filter((s) => s.cap === n).map((s) => ({ ...s, titulo: s.titulo || sceneById(s.id).titulo, date: s.w ? dateOf(s.y, s.w, 0).short : '' })) })),
     threads: Object.keys(FIOS).map((id) => { const total = CENAS_DOS_FIOS.filter((q) => q.fio === id).length, step = L.thread[id] || 0, call = w.find((q) => q.fio === id); return { id, ...FIOS[id], quem: nameOf(c, FIOS[id].com), step, total, call: call ? { id: call.id, titulo: call.titulo, lugar: call.lugar, onde: placeInfo(c, LUGARES.find((q) => q.id === call.lugar)).nome } : null, first: paths[0].id === id && paths[0].forca > 0 }; }),
   };
 }

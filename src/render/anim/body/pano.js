@@ -123,7 +123,7 @@ class Motor {
       _p.set(0.005, -st.THIGH + 0.01, 0).applyMatrix4(M).toArray(A, c + i * 8 + 4); A[c + i * 8 + 7] = 0.056 * wL;
     }
     if (p.novo) A.copyWithin(c + 16, c, c + 16);
-    const e = v.body.matrixWorld.elements, u = o + CIMA * 4; A[u] = e[4]; A[u + 1] = e[5]; A[u + 2] = e[6];
+    const e = v.body.matrixWorld.elements, u = o + CIMA * 4; A[u] = e[4]; A[u + 1] = e[5]; A[u + 2] = e[6]; A[u + 3] = v.abrigo || 0;
     if (p.novo) { const q = v.p || {}; A[u + 4] = q.vx || 0; A[u + 5] = 0; A[u + 6] = q.vz || 0; }
   }
 

@@ -4,6 +4,7 @@
 //
 //   Instrumentos  makeKit(): cada toque é calculado uma vez, por soma de modos de
 //                 vibração e ruído filtrado, e guardado. Tocar é só disparar a amostra.
+//                 kitPronto() empresta as mesmas amostras aos jogos da cidade.
 //   Composição    Batucada: escolhe parte, levada e virada, frase por frase. Não há laço:
 //                 as partes se alternam entre cheias e vazias e as levadas são sorteadas.
 //   Execução      Music: agenda as frases um pouco adiante, na mesa de som do jogo
@@ -106,7 +107,13 @@ const baixo = (rnd, f) => {
   return finish(hiss(ring(buf(1.5), m), rnd, [['low', 1100, 0.7]], { attack: 0.002, fall: 0.007, gain: 0.16 }), 0.2);
 };
 
-const BASS = [-5, -1, 3, 7]; // semitons a partir do lá 110 Hz: uma amostra a cada quatro
+// Cavaquinho: corda de aço curta, palhetada. Só a laje usa (jogos/altinha/som.js).
+export const cavaquinho = (f, rnd = dice(11)) => {
+  const m = Array.from({ length: 13 }, (_, i) => i + 1).map((k) => [f * k * (1 + 0.0004 * k * k), Math.abs(Math.sin(k * Math.PI * 0.14)) / k ** 0.45, 0.2 / (1 + 0.3 * (k - 1))]);
+  return finish(hiss(ring(buf(0.8), m), rnd, [['band', 3800, 0.8]], { fall: 0.0035, gain: 0.35 }), 0.1);
+};
+
+export const BASS = [-5, -1, 3, 7]; // semitons a partir do lá 110 Hz: uma amostra a cada quatro
 
 // Lista de [nome, função]: 33 amostras, feitas aos poucos para não engasgar a tela.
 export function kitList(seed = 7) {
@@ -122,13 +129,17 @@ export function kitList(seed = 7) {
   return L;
 }
 export function makeKit(seed) { const kit = {}; for (const [name, fn] of kitList(seed)) (kit[name] ||= []).push(fn()); return kit; }
+// O kit que a trilha já calculou; quem chega antes dela calcula na hora.
+let pronto = null;
+export const kitPronto = () => (pronto ||= makeKit());
+export const amostra = (ctx, x) => { const b = ctx.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); return b; };
 
 // ---------- composição ----------
 
 export const BEAT = 0.606;            // s: 99 por minuto, andamento de samba de roda
 export const PHRASE = BEAT * 4;       // dois compassos de dois tempos, 16 passos
 // O balanço: a terceira e a quarta semicolcheias de cada tempo chegam antes da hora.
-const SWING = [0, 0.254, 0.478, 0.727];
+export const SWING = [0, 0.254, 0.478, 0.727];
 const at = (step) => (Math.floor(step / 4) + SWING[step % 4]) * BEAT;
 
 const TAMBORIM = [[0, 2, 4, 5, 7, 9, 11, 13, 14], [1, 3, 5, 6, 8, 10, 12, 13, 15], [0, 3, 6, 10, 13], [2, 5, 7, 10, 12, 15], [0, 2, 5, 7, 10, 13]];
@@ -252,7 +263,7 @@ export class Batucada {
 // ---------- execução ----------
 
 // Nível de cada instrumento (amostras com pico 1), lugar no estéreo e envio para a sala.
-const LAYERS = {
+export const LAYERS = {
   surdo: { g: 0.36, pan: 0, room: 0.1 }, corte: { g: 0.32, pan: -0.12, room: 0.12 }, caixa: { g: 0.4, pan: -0.24, room: 0.2 }, tamborim: { g: 0.42, pan: 0.32, room: 0.22 },
   ponto: { g: 0.26, pan: 0.32, room: 0.35 }, ganza: { g: 0.17, pan: -0.42, room: 0.12 }, agogo: { g: 0.2, pan: 0.46, room: 0.3 }, palma: { g: 0.36, pan: 0.12, room: 0.34 }, baixo: { g: 0.2, pan: 0.04, room: 0.05 },
 };
@@ -299,7 +310,7 @@ export class Music {
       g.connect(p).connect(this.tone); g.connect(send).connect(room);
       this.lay[k] = g;
     }
-    for (const name in this.kit) this.bufs[name] = this.kit[name].map((x) => { const b = ctx.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); return b; });
+    for (const name in this.kit) this.bufs[name] = this.kit[name].map((x) => amostra(ctx, x));
   }
 
   mix(t) {
@@ -339,7 +350,7 @@ export class Music {
       const t0 = performance.now();
       while (this.todo.length && performance.now() - t0 < 5) { const [name, fn] = this.todo.shift(); (this.made[name] ||= []).push(fn()); }
       if (this.todo.length) return;
-      this.kit = this.made;
+      this.kit = pronto = this.made;
     }
     if (!this.audible) {
       if (this.quietAt) return;

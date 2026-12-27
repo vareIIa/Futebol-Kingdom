@@ -52,7 +52,10 @@ function cachecol(a, b) {
 }
 
 // Devolve { forma, parte }: duas texturas. Sem os modelos, null (o estádio fica só com as cadeiras).
-export async function fotografa(renderer) {
+// A foto é uma só: o estádio e a arquibancada do kart usam a mesma.
+const fotos = new WeakMap();
+export function fotografa(renderer) { let f = fotos.get(renderer); if (!f) fotos.set(renderer, f = tira(renderer)); return f; }
+async function tira(renderer) {
   const T = await Promise.all(GENTE.map(modelo)); if (T.some((m) => !m)) return null;
   const alvo = new THREE.WebGLRenderTarget(FIG.W, FIG.H, { count: 2, samples: 4, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
   const cena = new THREE.Scene(), cam = new THREE.OrthographicCamera(-FIG.w / PXM / 2, FIG.w / PXM / 2, 1, 0, 0.1, 20);

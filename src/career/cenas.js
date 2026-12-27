@@ -54,5 +54,5 @@ export function runScene(c, stop, index) {
   L.seen[s.id] = now;
   if (s.fio) { L.thread[s.fio] = s.passo; L.since[s.fio] = now; }
   L.story.push({ id: s.id, cap: L.chapter, y: c.year, w: c.week, t: fill(s.resumo, v), esc: fill(o.t, v) });
-  return { ok: true, falas: o.entao.map((q) => linha(v, q)), changes: applyFx(c, rngOf(c), sumFx(s.fx, o.fx), v, s.titulo) };
+  return { ok: true, jogo: s.jogo || null, falas: o.entao.map((q) => linha(v, q)), changes: applyFx(c, rngOf(c), sumFx(s.fx, o.fx), v, s.titulo) };
 }

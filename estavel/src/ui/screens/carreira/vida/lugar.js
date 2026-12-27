@@ -15,8 +15,8 @@ export function registerLugar(flow, app, run) {
   const ver = (p) => (p.v = K.placeView(run.c, p.id));
 
   const preco = (a) => [a.ganha ? `<b class="sobe">+${money(a.ganha)}</b>` : a.cost ? money(a.cost) : '', a.folga ? vales(a.folga) : 'sem gastar folga'].filter(Boolean).join(' ');
-  const ato = (a) => `<button type="button" class="ato"${nav({ id: `ato:${a.id}`, act: 'faz', off: a.why, ok: a.modos ? 'Escolher' : 'Fazer', data: { id: a.id } })}>
-    <span class="ato-cab"><b>${esc(a.t)}</b><i class="num">${preco(a)}</i></span><small>${esc(a.can ? a.d : a.why)}</small>${a.can && !a.modos && !a.cena ? `<span class="efeitos">${custas(a.hints)}</span>` : ''}</button>`;
+  const ato = (a) => `<button type="button" class="ato"${nav({ id: `ato:${a.id}`, act: 'faz', off: a.why, ok: a.modos ? 'Escolher' : a.jogo ? 'Jogar' : 'Fazer', data: { id: a.id } })}>
+    <span class="ato-cab"><b>${esc(a.t)}${a.jogo ? '<em class="joga">para jogar</em>' : ''}</b><i class="num">${preco(a)}</i></span><small>${esc(a.can ? a.d : a.why)}</small>${a.can && !a.modos && !a.cena ? `<span class="efeitos">${custas(a.hints)}</span>` : ''}</button>`;
   const fim = (o) => `<div class="lugar-fim papel"><small>${esc(o.t)}</small><p>${esc(o.text)}</p><ul>${o.changes.map(efeito).join('')}</ul></div>`;
 
   async function faz(el, p) {
@@ -31,7 +31,7 @@ export function registerLugar(flow, app, run) {
     } else if (a.cost >= CARO && !(await flow.confirm({ title: `${a.t}?`, text: `Custa ${money(a.cost)} e você tem ${money(run.c.me.cash)}.`, ok: 'Pagar' }))) return;
     const out = K.doAct(run.c, a.id, modo);
     if (!out.ok) { flow.toast(out.message, { type: 'erro' }); return; }
-    if (out.scene) { run.aba = 'cidade'; run.step(); return; }
+    if (out.scene || out.jogo) { run.aba = 'cidade'; run.step(); return; }
     run.save(); p.out = { t: a.t, ...out }; p.canto = CANTO[a.id] || null; p.t = 0;
     flow.refresh();
   }

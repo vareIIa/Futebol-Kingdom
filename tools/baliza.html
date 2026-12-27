@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Baliza: conta</title><style>body { margin: 1rem; background: #15181c; color: #f3f5f4; font: 14px/1.4 ui-monospace, Consolas, monospace; } canvas { display: block; margin-bottom: 1rem; background: #22262b; } pre { margin: 0; }</style></head>
+<body><canvas width="1120" height="360"></canvas><pre></pre>
+<script type="module">
+// A prova da baliza sem o 3D: um piloto automático faz a manobra e o desenho mostra por onde ela passou; e
+// quem só obedece ao instrutor, com mais ou menos pressa, mostra se as falas saem na hora certa.
+//   B.uma({ x, z, giro })   para onde ele vai antes da ré e em que ângulo troca o volante
+//   B.varre()               a mesma manobra partindo de vários pontos: o tamanho da folga de quem joga
+//   B.obedece({ atraso, pe })   segundos para reagir e quanto pisa (0..1) → a prova inteira
+import { CORPO, DT, Prova, RUA, VAGA } from '/src/jogos/baliza/prova.js';
+import { manobrista } from './dirige.js?5';
+const cv = document.querySelector('canvas'), g = cv.getContext('2d'), out = document.querySelector('pre'), K = 38, X = (x) => 40 + (x + 12) * K, Z = (z) => 170 + z * K;
+function rua() { g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#3a4048'; g.fillRect(0, Z(-RUA.meio), cv.width, 2 * RUA.meio * K); g.strokeStyle = '#f3f5f4'; g.lineWidth = 3; g.strokeRect(X(VAGA.x0), Z(VAGA.z0), (VAGA.x1 - VAGA.x0) * K, (VAGA.z1 - VAGA.z0) * K); }
+function carro(P, cor) { g.strokeStyle = cor; g.lineWidth = 1; g.beginPath(); for (const [x, z] of P.cantos()) g.lineTo(X(x), Z(z)); g.closePath(); g.stroke(); }
+const conta = (P) => ({ ok: P.ok, tentativa: P.tentativa, manobras: P.manobras, toques: P.toques, folga: +P.folga.toFixed(2), torto: +P.torto.toFixed(1), t: +P.t.toFixed(1), motivo: P.motivo });
+function uma({ x = 0.1, z = 0.55, giro = 43, desenha = true } = {}) {
+  const P = new Prova(); P.v.z = P.v.pz = VAGA.z0 - z - CORPO.meia; const piloto = manobrista({ x, giro }); let i = 0; if (desenha) rua();
+  while (P.fase === 'prova' && i++ < 120 * 70) { P.passo(DT, piloto(P)); if (desenha && i % 36 === 0) carro(P, P.marcha > 0 ? '#6f8fb8' : '#e0a040'); }
+  if (desenha) { carro(P, P.ok ? '#7be0a3' : '#ff6a5c'); for (const k of P.cones) { g.fillStyle = '#ff7a1a'; g.beginPath(); g.arc(X(k.x), Z(k.z), 5, 0, 7); g.fill(); } }
+  return conta(P);
+}
+function varre() { const L = ['   x     z   ' + [38, 41, 44, 47, 50].map((v) => `troca ${v}°`.padEnd(14)).join('')]; for (const x of [-0.6, -0.3, 0, 0.15, 0.3, 0.6]) for (const z of [0.4, 0.55, 0.75, 0.9]) L.push(`${String(x).padStart(5)} ${String(z).padStart(5)}  ` + [38, 41, 44, 47, 50].map((giro) => { const r = uma({ x, z, giro, desenha: false }); return (r.ok ? `ok ${r.folga}m ${r.toques}t` : `- ${r.motivo || 'fora'}`).padEnd(14); }).join('')); return L.join('\n'); }
+// Lê a etapa, demora para mudar o que está fazendo e, fora da vaga, volta para a faixa dele.
+function obedece({ atraso = 0.45, pe = 0.6, desenha = false } = {}) {
+  const P = new Prova(), fez = []; let atual = 'passe', nova = 'passe', t = 0; if (desenha) rua(); const lim = (q) => Math.max(-1, Math.min(1, q));
+  for (let i = 0; i < 120 * 260 && P.fase !== 'fim'; i++) {
+    const e = P.etapa, v = P.v, c = { volante: 0, gas: 0, freio: 0 }; if (e !== nova) { nova = e; t = 0; } else t += DT; if (nova !== atual && t >= atraso) fez.push(atual = nova);
+    const faixa = lim(-2.2 * v.yaw - 0.7 * (v.z + 0.5));
+    if (atual === 'passe') Object.assign(c, { gas: pe, volante: faixa }); else if (atual === 'direita') Object.assign(c, { volante: 1, freio: v.vol > 0.9 ? pe : 0 }); else if (atual === 'esquerda') Object.assign(c, { volante: -1, freio: pe * 0.8 }); else if (atual === 'volte') c.freio = pe * 0.7;
+    else if (atual === 'saia') Object.assign(c, { gas: pe * 0.6, volante: v.z > 0.4 ? -1 : faixa }); else if (atual === 'alinhe') Object.assign(c, { volante: lim(-9 * v.yaw) * P.marcha, [P.marcha < 0 ? 'freio' : 'gas']: pe * 0.45 }); else if (atual === 'frente') c.gas = pe * 0.45; else if (atual === 'tras') c.freio = pe * 0.45;
+    P.passo(DT, c); if (desenha && i % 36 === 0) carro(P, P.marcha > 0 ? '#6f8fb8' : '#e0a040');
+  }
+  return { ...conta(P), fez: fez.join(' ') };
+}
+function turma() { const L = ['', 'quem só obedece ao instrutor:  reage em  pisa']; let n = 0, ok = 0; for (const atraso of [0.2, 0.35, 0.5, 0.65, 0.8]) for (const pe of [0.4, 0.6, 0.85]) { const r = obedece({ atraso, pe }); n++; ok += r.ok; L.push(`${String(atraso).padStart(38)} ${String(pe).padStart(5)}  ${r.ok ? `passa na ${r.tentativa}ª, ${r.manobras} man., ${r.toques} toque, ${r.folga} m` : `reprova: ${r.motivo}`}`); } L.push(`${ok} de ${n}`); return L.join('\n'); }
+window.B = { uma, varre, obedece, turma, Prova }; out.textContent = JSON.stringify(uma()) + '\n\n' + varre() + '\n' + turma();
+</script></body></html>

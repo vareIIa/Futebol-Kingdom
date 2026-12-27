@@ -1,4 +1,4 @@
-// O traçado do Kartódromo Pneu Careca: 530 metros medidos ao longo do meio da pista, com a
+// O traçado do Kartódromo Pneu Careca: 552 metros medidos ao longo do meio da pista, com a
 // largura, as barreiras e a linha de corrida de cada ponto. Conta pura; quem desenha é cena.js.
 //
 // Tudo é guardado de metro em metro, em listas (P.x[i], P.z[i]...):

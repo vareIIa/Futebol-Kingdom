@@ -173,18 +173,18 @@ export const PRINCIPAL = [
       { t: '“Carro pode esperar”', fx: { trust: 1, ...j({ trabalhador: 1 }) }, entao: [['binho', 'Respeito. Mas o bolo não pode. Está desmontando.']] },
       { t: 'Comprar uma bicicleta (R$ 900)', fx: { cash: -900, ganha: ['carro', 'magrela'], bond: { binho: 5 }, ...j({ humilde: 1 }) }, se: (y) => !('magrela' in y.L.cars), entao: [['binho', 'Tem garupa?'], ['eu', 'Tem.'], ['binho', 'Então é carro.']] }] }] },
 
-  { id: 'carteira', cap: 2, titulo: 'Ponto Morto', sub: 'Prova prática', resumo: 'Você passou na baliza. O cone do meio não quis comentar. A carteira é sua.', fx: { licence: true, morale: 4, unflag: 'aulas' }, falas: [
+  { id: 'carteira', cap: 2, titulo: 'Ponto Morto', sub: 'Prova prática', resumo: 'Vinte aulas na Ponto Morto. O instrutor envelheceu três anos. Faltava a baliza.', jogo: 'baliza', falas: [
     { lugar: 'rua', hora: 'manha', gente: ['binho', 'eu'] },
     [null, 'Autoescola Ponto Morto. O carro da prova tem dois volantes e um bilhete no painel: “Calma”.'],
     ['instrutor', 'Pode ligar quando quiser. Eu é que não queria.'],
     ['binho', 'Mão firme, cabeça erguida, e não olha para o cone. O cone sente.'],
     ['instrutor', 'Quem é esse aí atrás?'],
     ['eu', 'A torcida.'],
-    [null, 'Baliza. Três cones, um meio-fio e a sua dignidade.'],
+    [null, 'Baliza. Quatro cones, um meio-fio e a sua dignidade.'],
     { pergunta: [
-      { t: 'Ir devagar, como no livro', fx: { attr: { composure: 0.4 }, ...j({ trabalhador: 1 }) }, entao: [[null, 'Quatro minutos para estacionar. Uma senhora trouxe cadeira para assistir.'], ['instrutor', 'Aprovado. Meu almoço esfriou, mas aprovado.']] },
-      { t: 'Entrar de uma vez', fx: { morale: 4, ...j({ provocador: 1 }) }, entao: [[null, 'Um movimento só, perfeito. Na vaga do lado.'], ['instrutor', 'Aprovado pela convicção. Não repita.']] },
-      { t: 'Pedir ao Binho para narrar', fx: { bond: { binho: 5 }, ...j({ boleiro: 1 }) }, entao: [['binho', 'Ele vem pela esquerda, engana o cone, olha o retrovisor... PARA TUDO! ESTACIONOU!'], ['instrutor', 'Aprovados. Os dois. Agora desçam.']] }] }] },
+      { t: 'Ir devagar, como no livro', fx: { attr: { composure: 0.4 }, ...j({ trabalhador: 1 }) }, entao: [[null, 'Uma senhora já trouxe cadeira para assistir.'], ['instrutor', 'Devagar é bom. Eu tenho até o almoço.']] },
+      { t: 'Entrar de uma vez', fx: { morale: 4, ...j({ provocador: 1 }) }, entao: [[null, 'O motor roncou. O instrutor segurou na porta.'], ['instrutor', 'Cinto. Por favor. O meu também.']] },
+      { t: 'Pedir ao Binho para narrar', fx: { bond: { binho: 5 }, ...j({ boleiro: 1 }) }, entao: [['binho', 'Ele ajeita o banco, olha o retrovisor, encara o cone... e o cone desvia o olhar!'], ['instrutor', 'Se ele narrar até o fim, eu reprovo os dois.']] }] }] },
 
   // ---------- capítulo 3 ----------
   { id: 'primos', cap: 3, abre: true, em: 'semana', quando: (x) => x.age >= 18 && x.c.week >= 3 && (x.me.cash >= 250e3 || x.p.wage >= 60e3), titulo: 'Todo mundo é primo', sub: 'Almoço de domingo', resumo: 'O dinheiro apareceu no jornal. No domingo, apareceram sete primos novos.', falas: [

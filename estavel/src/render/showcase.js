@@ -10,6 +10,7 @@ import { BallView, PlayerView } from './actors.js';
 import { menuBall } from './anim/gestures/menu.js';
 import { Player } from '../sim/player.js';
 import { disposeBody, setBodyLook, warmBody } from './anim/body/index.js';
+import { compila } from './compila.js';
 import { Enfeites, Pessoa } from './modelos/estudio.js';
 
 const INKS = [0x17a05a, 0xf4d21f, 0xf2662b];       // sem clube (docs/contrato.md, "Cor")
@@ -548,7 +549,7 @@ export function createShowcase(stage) {
     const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 8 }), out = new THREE.WebGLRenderTarget(w, h), old = renderer.getRenderTarget();
     if (!st.ready) {
       // O programa depende do alvo: compila para o da foto, sem esperar parado.
-      await rest(); renderer.setRenderTarget(rt); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(old);
+      await rest(); renderer.setRenderTarget(rt); const done = compila(renderer, scene, camera); renderer.setRenderTarget(old);
       await done; st.ready = true;
     }
     await rest();

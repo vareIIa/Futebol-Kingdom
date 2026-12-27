@@ -35,6 +35,7 @@ técnico:                    [ week → event? → match (qua)? → match (dom)?
 | `callup` | Convocado para a seleção (`first: true` na primeira vez) | `advance` |
 | `event` | Acontecimento com escolha | `choose(c, index)` |
 | `scene` | Cena da história, no lugar do acontecimento, depois de um jogo ou numa visita (`docs/vida.md`) | `playScene(c, index)` |
+| `jogo` | Programa da cidade que se joga: kart, recorde, baliza ou altinha (`docs/jogos.md`) | `playGame(c, placar)`; sem `placar`, no sorteio |
 | `match` | Dia de jogo | igual a `tryout`, ou a simulação ao vivo |
 | `offer` | Chegaram propostas de clubes na janela | `negotiate`, `signOffer`, `declineOffer`; `advance` segue sem assinar |
 | `bids` | Técnico: propostas pelos seus jogadores | `answerBid`; `advance` segue |
@@ -287,7 +288,11 @@ Tudo é uma conta só: dá para trocar luvas por salário, multa menor por salá
   opcoes: [{ index, label, can, why, hints }] }
 ```
 
-`breve: true`: comece na pergunta, com `resumo`. `playScene(c, index)` → `{ ok, falas, changes }`: as falas que a resposta destrava (depois delas vêm as de `depois`) e o que mudou, no formato dos acontecimentos.
+`breve: true`: comece na pergunta, com `resumo`. `playScene(c, index)` → `{ ok, falas, changes, jogo }`: as falas que a resposta destrava (depois delas vêm as de `depois`) e o que mudou, no formato dos acontecimentos. `jogo`: o programa que se joga em seguida (a próxima parada), ou `null`.
+
+### `jogo`
+
+`{ jogo: 'kart' | 'recorde' | 'baliza' | 'altinha', semente, titulo, sub, hints, ... }`, mais o que cada um precisa (a melhor marca, os rivais, as placas). O formato do `placar` está em `docs/jogos.md`, seção 2.
 
 ### `callup`
 

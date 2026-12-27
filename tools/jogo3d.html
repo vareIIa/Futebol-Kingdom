@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- As peças 3D dos jogos da cidade, sozinhas num chão liso, para olhar de perto.
+     ?peca=kart (padrão), ?peca=carro, ?peca=rua, ?peca=laje, ?peca=pista ou ?peca=corrida (&modo=recorde), esta com o piloto
+     automático no lugar de quem joga: V.vai(s) corre s segundos. No console: V.olha(az, altura, dist, [x, y, z], fov) põe
+     a câmera, V.quadros(n) anda n quadros e V.folha([...]) junta vários ângulos numa imagem. -->
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Jogos: peças</title><style>body { margin: 0; background: #111; overflow: hidden; } canvas { display: block; }</style>
+<link rel="stylesheet" href="../src/ui/css/tokens.css">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script></head>
+<body><script type="module">
+  import * as THREE from 'three';
+  import { Mundo } from '../src/jogos/mundo.js';
+  const q = new URLSearchParams(location.search), renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(renderer.domElement);
+  addEventListener('resize', () => renderer.setSize(innerWidth, innerHeight));
+  const stage = { renderer, quality: () => q.get('nivel') || 'high', autoQuality: false, timeOfDay: () => 'night' }, mundo = new Mundo(stage, q.get('hora') || (q.get('peca') === 'laje' ? 'laje' : 'noite')), { cena, camera } = mundo;
+  const peca = q.get('peca') || 'kart', chao = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4a4e55, roughness: 0.8 })); chao.receiveShadow = true; if (peca === 'kart' || peca === 'carro') { cena.add(chao); mundo.ilumina(0, 0, 4); }
+  const V = window.V = { mundo, THREE, olha(az = 0.7, alt = 0.9, d = 3.2, alvo = [0, 0.4, 0], fov = 34) { camera.fov = fov; camera.position.set(alvo[0] + Math.cos(az) * d, alvo[1] + alt, alvo[2] + Math.sin(az) * d); camera.lookAt(...alvo); camera.updateProjectionMatrix(); V.quadros(1); }, passo() {}, quadros(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) V.passo(dt); mundo.render(); },
+    // Vários ângulos numa folha só: cada um são os argumentos de olha().
+    folha(vistas, col = 2) { const c = V.cv || (V.cv = document.body.appendChild(Object.assign(document.createElement('canvas'), { style: 'position:fixed;inset:0' }))), l = Math.ceil(vistas.length / col); c.width = innerWidth; c.height = innerHeight; const g = c.getContext('2d'), w = c.width / col, h = c.height / l; vistas.forEach((a, i) => { if (a[0] === 'atras') V.atras(...a.slice(1)); else V.olha(...a); const s = Math.max(w / innerWidth, h / innerHeight), sw = w / s, sh = h / s; g.drawImage(renderer.domElement, (innerWidth - sw) / 2, (innerHeight - sh) / 2, sw, sh, (i % col) * w, Math.floor(i / col) * h, w, h); }); } };
+  if (peca === 'corrida') {
+    const { JogoKart } = await import('../src/jogos/kart/cena.js'), L = await import('../src/data/looks.js'), cores = [[0xd8412f, 0xf4f1e6], [0x1f4f9c, 0xf2b61c], [0xf2b61c, 0x15181c], [0x2f7a52, 0xf4f1e6], [0x6b3f8f, 0xf4f1e6], [0xe9e5d8, 0xd8412f]], nomes = ['Bravo', 'Tiziu', 'Barreto', 'Neco', 'Lira', 'Dudu'], recorde = q.get('modo') === 'recorde';
+    const pil = nomes.slice(0, recorde ? 1 : 6).map((nome, i) => ({ nome, ritmo: i ? 0.96 - i * 0.018 : +(q.get('ritmo') || 0.97), coragem: 0.5, mao: 0.8, vaga: i ? i - 1 : 5, cor: cores[i][0], cor2: cores[i][1], numero: [9, 4, 11, 6, 8, 3][i], height: 1.8, look: { ...L.PRESETS[i].look, outfit: 'rua' } })); if (recorde) delete pil[0].vaga;
+    const J = V.J = new JogoKart(stage, { modo: recorde ? 'recorde' : 'corrida', pilotos: pil, seed: +(q.get('seed') || 3), recorde: '38s90', dono: 'IMPOSSÍVEL' }), t0 = performance.now(); await J.prepara(); V.ms = Math.round(performance.now() - t0); J.comando = null; J.desloca = 0; V.mundo = J.mundo;
+    V.quadros = (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) J.update(dt); J.render(); }; V.vai = (s) => V.quadros(Math.round(s * 60)); V.olha = () => V.quadros(1);
+    V.foto = (i, col = 2, lin = 2) => { const c = V.cv || (V.cv = document.body.appendChild(Object.assign(document.createElement('canvas'), { style: 'position:fixed;inset:0' }))); if (c.width !== innerWidth) { c.width = innerWidth; c.height = innerHeight; } const w = c.width / col, h = c.height / lin; J.render(); c.getContext('2d').drawImage(renderer.domElement, (i % col) * w, Math.floor(i / col) * h, w, h); };
+  }
+  if (peca === 'rua') {
+    const { Rua, CADEIRA } = await import('../src/jogos/baliza/rua.js'), { Carro3D } = await import('../src/jogos/baliza/carro.js'), { Prova } = await import('../src/jogos/baliza/prova.js'), t0 = performance.now(), r = V.r = new Rua(mundo), P = V.P = new Prova(); V.ms = performance.now() - t0; V.CADEIRA = CADEIRA;
+    const k = V.k = new Carro3D(cena, {}); V.f = {}; V.passo = (dt) => { r.update(dt); r.cones(P.cones); k.poe(P.v.x, P.v.z, P.v.yaw); k.anima(dt, P.v, V.f); }; mundo.ilumina(-1, 0, 17);
+  }
+  if (peca === 'laje') {
+    const { Laje } = await import('../src/jogos/altinha/laje.js'), t0 = performance.now(), l = V.l = new Laje(mundo, { recorde: 62, dono: 'BRAVO' }); V.ms = performance.now() - t0; V.f = { batida: 0, forca: 0.6, festa: 0.5 }; await l.pronta;
+    V.passo = (dt) => { V.f.batida += dt * 1.7; l.update(dt, V.f); }; l.acende(40); l.vizinhos(2); mundo.ilumina(0, 0, 9); V.olha(1.57, 0.45, 6.2, [0, 1.35, 0], 36);
+  }
+  if (peca === 'pista') {
+    const { Cenario } = await import('../src/jogos/kart/cenario.js'), t0 = performance.now(), c = V.c = new Cenario(mundo); V.ms = performance.now() - t0; V.passo = (dt) => c.update(dt); mundo.ilumina(-6, -38, 30);
+    // Atrás de quem corre, no metro s, n metros à direita.
+    V.atras = (s, n = 0, alt = 1.5, d = 3.6, fov = 70) => { const P = c.P, i = Math.round(s / P.ds) % P.n, x = P.x[i] - P.tz[i] * n, z = P.z[i] + P.tx[i] * n; mundo.ilumina(x, z, 30); camera.fov = fov; camera.position.set(x - P.tx[i] * d, alt, z - P.tz[i] * d); camera.lookAt(x + P.tx[i] * 6, 0.5, z + P.tz[i] * 6); camera.updateProjectionMatrix(); V.quadros(1); };
+  }
+  if (peca === 'kart') {
+    const { Kart3D } = await import('../src/jogos/kart/modelo.js'), { Veiculo, KART } = await import('../src/jogos/veiculo.js'), L = await import('../src/data/looks.js'), R = await import('../src/data/roupas.js');
+    const v = V.v = new Veiculo(KART), roupa = R.roupaDe({ cima: ['listrada', 1], baixo: ['tactel', 2], pe: ['feira', 0], cabeca: null, rosto: null, pescoco: null, pulso: ['camelo', 0] });
+    const k = V.k = new Kart3D(cena, { cor: 0xd8412f, cor2: 0xf4f1e6, numero: 9, hero: 1, piloto: q.has('vazio') ? null : { look: { ...L.PRESETS[2].look, outfit: 'rua', roupa }, height: 1.8, number: 9, name: 'Bravo' } });
+    V.passo = (dt) => { k.poe(v.x, v.z, v.yaw); k.anima(dt, v, V.para || 0); };
+  }
+  if (peca === 'carro') {
+    const { Carro3D } = await import('../src/jogos/baliza/carro.js'), { Veiculo } = await import('../src/jogos/veiculo.js'), { CARRO } = await import('../src/jogos/baliza/prova.js'), L = await import('../src/data/looks.js'), rua = (i, height) => ({ look: { ...L.PRESETS[i].look, outfit: 'rua' }, height, number: 9, name: 'Bravo' });
+    const v = V.v = new Veiculo(CARRO), t0 = performance.now(), k = V.k = new Carro3D(cena, { gente: q.has('vazio') ? {} : { volante: rua(2, 1.83), carona: rua(4, 1.78), tras: rua(1, 1.76) } }); V.ms = performance.now() - t0; V.f = {};
+    V.passo = (dt) => { k.poe(v.x, v.z, v.yaw); k.anima(dt, v, V.f); }; V.olha(0.7, 1.6, 6.2, [0, 0.6, 0]);
+  }
+  V.quadros(30); if (!['carro', 'rua', 'laje'].includes(peca)) V.olha(); document.title = 'pronto';
+</script></body></html>

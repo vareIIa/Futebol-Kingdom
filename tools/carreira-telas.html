@@ -4,12 +4,13 @@
      parada, T.semanas(n) passa semanas, T.cortes() lista texto que não coube e
      T.passeio(n) usa as telas por n paradas (como quem joga) e resume tempo e cortes.
      T.vida(n) vive n semanas na cidade: lugares, portas, lojas, celular, conversas e cenas.
-     T.cenas() mostra a história inteira, com cada resposta, sem esperar a hora de cada cena. -->
+     T.cenas() mostra a história inteira, com cada resposta, sem esperar a hora de cada cena.
+     T.programas() passa pelo cartaz e pelo resultado de cada jogo da cidade, sem jogar (o 3D é em jogo3d.html). -->
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><title>Carreira: telas</title>
   <link rel="stylesheet" href="../src/ui/css/tokens.css"><link rel="stylesheet" href="../src/ui/css/componentes.css"><link rel="stylesheet" href="../src/ui/css/telas.css">
-  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/vida.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
+  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/vida.css"><link rel="stylesheet" href="../src/ui/css/jogos.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
   <style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 </head>
@@ -22,6 +23,7 @@
   import { PRINCIPAL } from '../src/career/historia.js';
   import { CENAS_DOS_FIOS } from '../src/career/fios.js';
   import { sceneStop } from '../src/career/cenas.js';
+  import { NOMES, gameStop } from '../src/career/jogos.js';
   const root = document.getElementById('screen'), nada = () => {};
   const vitrine = new Proxy({ active: false, photo: async () => null }, { get: (o, k) => (k in o ? o[k] : nada) }); // aceita tudo e não desenha nada
   const flow = new Flow({ root, palco: new Palco(document.getElementById('fundo'), vitrine) });
@@ -70,7 +72,7 @@
     toque() {
       const foco = (id) => { if (flow.box.querySelector(`[data-nav="${id}"]`)) flow.panel.focusId(id); };
       if (flow.modals.length) { flow.press('ok'); return; }
-      if (flow.cur === 'car-peneira') foco('simular'); else if (flow.cur === 'car-jogo') foco('simular'); else if (flow.cur === 'car-negocio') foco(flow.box.querySelector('[data-nav="next"]') ? 'next' : 'sign');
+      if (flow.cur === 'car-peneira') foco('simular'); else if (flow.cur === 'car-jogo') foco('simular'); else if (flow.cur === 'car-programa') foco(flow.params.out ? 'segue' : 'pula'); else if (flow.cur === 'car-negocio') foco(flow.box.querySelector('[data-nav="next"]') ? 'next' : 'sign');
       else if (flow.cur === 'car-cena') { const o = navs(/^o\d/).filter((e) => !e.dataset.off); if (o.length) foco(sorte(o).dataset.nav); }
       else if (flow.cur === 'car-semana') foco('go'); else if (flow.cur === 'car-evento') { const r = [...flow.box.querySelectorAll('.resposta')]; if (r.length) foco(r[Math.floor(Math.random() * r.length)].dataset.nav); }
       flow.press('ok');
@@ -95,6 +97,14 @@
       }
       return Object.fromEntries(Object.entries(out).map(([k, r]) => [k, [r.telas, r.letras, r.respostas.length, [...r.cortes]]]));
     },
+    programas(vezes = 3) {
+      const out = {}; for (const jogo of NOMES) for (let k = 0; k < vezes; k++) {
+        T.novo(7 + k); T.ate('week'); const c = run.c, r = (out[jogo] ||= { cartaz: '', fim: [], cortes: new Set(), presos: new Set() }); c.queue.unshift(gameStop(c, jogo, { ato: jogo })); run.step(); andar(1); const s = run.s; r.cartaz = flow.box.innerText.replace(/\s+/g, ' ').slice(0, 400);
+        for (let i = 0; run.s === s && i < 9; i++) { for (const x of T.cortes()) r.cortes.add(x); for (const x of T.presos()) r.presos.add(x); if (flow.params.out) r.fim.push(flow.params.out.text); T.toque(); andar(1.5); }
+        if (run.s === s) throw new Error(`programa preso: ${jogo}`);
+      }
+      return Object.fromEntries(Object.entries(out).map(([k, r]) => [k, { ...r, cortes: [...r.cortes], presos: [...r.presos] }]));
+    },
     vida(n = 4, { lojas = true } = {}) {
       const R = {}, vistos = new Set();
       const ve = (nome, presos) => { andar(0.12); const r = (R[nome] ||= { vezes: 0, cortes: new Set(), presos: new Set() }); r.vezes++; for (const x of T.cortes()) r.cortes.add(x); if (presos && !vistos.has(nome)) { vistos.add(nome); const f = flow.focusId(); for (const x of T.presos()) r.presos.add(x); flow.panel.focusId(f); } };
@@ -111,7 +121,8 @@
           if (run.s.type !== 'week') break;
           const sai = aberta(`lugar/${id}`, () => flow.go('car-lugar', { id })), atos = navs(/^(ato|cena):/).filter((e) => !e.dataset.off);
           if (atos.length) { flow.panel.focusId(sorte(atos).dataset.nav); flow.press('ok'); andar(0.3); if (flow.modals.length) { ve('dialogo'); flow.press('ok'); andar(0.3); } ve(`lugar/${id}`); }
-          if (run.s.type === 'scene') { andar(1); cena(); andar(1); } else sai();
+          const programa = () => { let k = 0; while (run.s.type === 'jogo' && k++ < 9) { andar(0.6); ve(`programa/${run.s.jogo}/${flow.params.fase}`, true); T.toque(); } andar(1); };
+          if (run.s.type === 'jogo') { andar(0.6); programa(); } else if (run.s.type === 'scene') { andar(1); cena(); andar(1); if (run.s.type === 'jogo') programa(); } else sai();
         }
         if (run.s.type !== 'week') continue;
         flow.setTab('celular'); andar(0.4); ve('celular', true);

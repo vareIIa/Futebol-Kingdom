@@ -1,0 +1,125 @@
+/* Programas da cidade que se jogam: o papel do cartaz e do resultado, e o placar por cima do
+   jogo. Só com as variáveis de tokens.css, em rem. */
+
+/* ---------- cartaz e resultado ---------- */
+.tela-jogo { display: grid; grid-template-columns: 38rem; align-items: center; padding-block: 1.2rem; }
+.jogo-folha.folha { align-self: center; width: 100%; max-height: 100%; margin: 0; padding: 1.7rem 2rem 1.6rem; gap: .95rem; overflow-y: auto; box-shadow: 0 1rem 2.6rem rgba(10, 12, 16, .34); }
+.jogo-folha h2 { font-size: 3.5rem; font-weight: 880; font-stretch: 62%; line-height: .92; text-transform: uppercase; word-spacing: .1em; }
+.jogo-folha .tempo { text-transform: none; } .jogo-folha > header { margin: 0; } .jogo-folha .aparte { margin: 0; font-size: 1.35rem; line-height: 1.32; }
+.jogo-fatos { display: flex; flex-wrap: wrap; gap: .45rem .55rem; } .jogo-fatos b { padding: .25rem .75rem .2rem; border: .14rem solid var(--tinta); font-size: 1.25rem; font-weight: 760; font-stretch: 82%; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* Uma pintura de kart: as duas cores num quadrado cortado na diagonal. */
+:is(.jogo-grade, .jg-ordem) em { flex: none; width: 1.25rem; height: 1.25rem; background: linear-gradient(135deg, var(--cor) 58%, var(--cor2) 58%); box-shadow: 0 0 0 .1rem var(--tinta); }
+.jogo-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.6rem; list-style: none; margin: 0; padding: 0; }
+.jogo-grade li { display: flex; align-items: center; gap: .7rem; min-height: 2.35rem; border-top: 1px solid var(--fio); min-width: 0; }
+.jogo-grade i { flex: none; width: 1.3rem; font-style: normal; font-size: 1.4rem; font-weight: 860; font-stretch: 70%; text-align: right; }
+.jogo-grade b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.4rem; font-weight: 660; font-stretch: 86%; line-height: 1.2; }
+.jogo-grade .eu { background: var(--tinta); color: var(--papel); border-color: var(--tinta); } .jogo-grade .eu em { box-shadow: 0 0 0 .1rem var(--papel); }
+.jogo-chegada { grid-template-columns: 1fr; } .jogo-chegada li { min-height: 2.6rem; padding-inline: .5rem; } .jogo-chegada span { font-size: 1.35rem; font-weight: 700; }
+
+.jogo-alvos, .jg-alvos { list-style: none; margin: 0; padding: 0; }
+.jogo-alvos li { display: grid; grid-template-columns: 6.4rem 1fr auto; align-items: center; min-height: 2.7rem; padding-inline: .5rem; border-top: 1px solid var(--fio); } .jogo-alvos li:last-child { border-bottom: 1px solid var(--fio); }
+.jogo-alvos b { font-size: 1.75rem; font-weight: 860; font-stretch: 70%; line-height: 1; } .jogo-alvos span { font-size: 1.35rem; font-weight: 600; }
+.jogo-alvos .tem::after { content: "✓"; font-size: 1.6rem; font-weight: 900; color: var(--sobe); }
+.jogo-alvos .vai { background: var(--tinta); color: var(--papel); } .jogo-alvos .vai::after { content: "a próxima"; font-size: 1.1rem; font-weight: 600; }
+
+.jogo-comandos { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem 1.6rem; font-size: 1.25rem; } .jogo-comandos li { display: flex; align-items: center; gap: .55rem; min-width: 0; } .jogo-comandos span { line-height: 1.15; }
+.jogo-dica { font-size: 1.25rem; line-height: 1.32; padding: .5rem .8rem; background: var(--papel-2); }
+.jogo-pe { display: flex; flex-wrap: wrap; gap: .8rem; padding-top: 1rem; border-top: .2rem solid var(--tinta); }
+.jogo-texto { font-size: 1.65rem; font-weight: 580; line-height: 1.32; text-wrap: pretty; }
+.jogo-efeitos { display: flex; flex-wrap: wrap; gap: .1rem 1.6rem; } .jogo-efeitos li { display: flex; gap: .5rem; font-size: 1.35rem; opacity: 0; transition: opacity .2s; } .jogo-efeitos li.ja { opacity: 1; } .jogo-efeitos b { font-weight: 780; }
+
+/* ---------- placar por cima do jogo ---------- */
+#screen:has(.jg):not(:has(#camada.aberta)) #comandos { display: none; }
+#screen:has(.jg) #screenBox { bottom: 0; }
+.jg { position: absolute; inset: 0; color: var(--papel); line-height: 1; pointer-events: none; }
+.jg > * { position: absolute; }
+.jg small { font-size: 1.15rem; font-weight: 600; }
+.jg-pos { left: var(--margem); top: 2rem; width: 10.7rem; display: grid; grid-template-columns: auto 1fr; align-items: start; height: 6.4rem; box-sizing: border-box; padding: .75rem 1.1rem 0; color: var(--letra); background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 60%, var(--c3)); box-shadow: 0 .3rem 1rem rgba(0, 0, 0, .28); }
+.jg-pos b { grid-row: 1 / 3; font-size: 6.6rem; font-weight: 900; font-stretch: 64%; line-height: .76; } .jg-pos i { font-style: normal; font-size: 2.6rem; font-weight: 900; line-height: .7; } .jg-pos span { align-self: end; padding: 0 0 .75rem .35rem; font-size: 1.35rem; font-weight: 760; white-space: nowrap; }
+.jg-pos.pula b { animation: pula .5s cubic-bezier(.2, 1.4, .4, 1); }
+.jg-volta { left: calc(var(--margem) + 11.2rem); top: 2rem; height: 6.4rem; box-sizing: border-box; min-width: 7rem; padding: .85rem 1.2rem .7rem; display: flex; flex-direction: column; justify-content: space-between; background: var(--tinta); }
+.jg-volta b { font-size: 3rem; font-weight: 880; font-stretch: 68%; }
+.jg:not(:has(.jg-pos)) .jg-volta { left: var(--margem); }
+.jg-ordem { left: var(--margem); top: 9rem; width: 18.2rem; margin: 0; padding: 0; list-style: none; }
+.jg-ordem li { display: flex; align-items: center; gap: .6rem; height: 2.15rem; padding: 0 .8rem; background: rgba(21, 24, 28, .74); font-size: 1.35rem; }
+.jg-ordem i { width: 1.1rem; font-style: normal; font-weight: 860; font-stretch: 72%; text-align: right; } .jg-ordem em { box-shadow: none; width: 1.05rem; height: 1.05rem; }
+.jg-ordem b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 680; font-stretch: 84%; line-height: 1.3; } .jg-ordem span { font-weight: 640; }
+.jg-ordem .eu { background: var(--papel); color: var(--tinta); } .jg-ordem .eu b { font-weight: 860; }
+.jg-tempo { right: var(--margem); top: 2rem; min-width: 10rem; padding: .8rem 1.2rem .7rem; box-sizing: border-box; background: var(--tinta); text-align: right; }
+.jg-tempo b { display: block; font-size: 3rem; font-weight: 880; font-stretch: 72%; } .jg-tempo small { display: block; margin-top: .35rem; } .jg-tempo small:empty { display: none; }
+.jg-vel { right: var(--margem); bottom: 2rem; display: flex; align-items: baseline; gap: .5rem; padding: .7rem 1.2rem .55rem; background: var(--tinta); }
+.jg-vel b { min-width: 2ch; text-align: right; font-size: 4.6rem; font-weight: 900; font-stretch: 66%; line-height: .8; }
+.jg-mapa { left: var(--margem); bottom: 2rem; width: 17rem; height: 11.6rem; }
+
+.jg-luzes { left: 50%; top: 2rem; display: flex; gap: 1rem; padding: 1rem 1.4rem; background: var(--tinta); opacity: 0; transform: translate(-50%, -1rem); transition: opacity .2s, transform .2s; }
+.jg-luzes.show { opacity: 1; transform: translate(-50%, 0); } .jg-luzes i { width: 3.4rem; height: 3.4rem; border-radius: 50%; background: #3a3f46; }
+.jg-luzes .acesa { background: #ff3b2f; box-shadow: 0 0 1.6rem rgba(255, 59, 47, .65); } .jg-luzes.verde .acesa { background: #35d06f; box-shadow: 0 0 1.8rem rgba(53, 208, 111, .7); }
+
+.jg-aviso { left: 50%; top: 2rem; display: flex; align-items: center; gap: .9rem; min-height: 3.5rem; padding: 0 1.4rem; box-sizing: border-box; background: var(--papel); color: var(--tinta); white-space: nowrap; opacity: 0; transform: translate(-50%, -.8rem); transition: opacity .12s, transform .12s; }
+.jg-aviso.show { opacity: 1; transform: translate(-50%, 0); } .jg-aviso b { font-size: 2.1rem; font-weight: 860; font-stretch: 68%; } .jg-aviso span { font-size: 1.35rem; font-weight: 580; } .jg-aviso span:empty { display: none; }
+.jg-aviso.bom { border-left: .7rem solid var(--clube); }
+.jg-aviso.grande { min-height: 6rem; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 60%, var(--c3)); color: var(--letra); border: 0; } .jg-aviso.grande b { font-size: 4rem; } .jg-aviso.ruim { background: #ff9c92; color: var(--tinta); }
+.jg-luzes.show ~ .jg-aviso { visibility: hidden; }
+
+/* Contra o relógio: o cronômetro no alto, no meio, com a diferença para a melhor volta. */
+.jg-crono { left: 50%; top: 2rem; transform: translateX(-50%); display: flex; align-items: stretch; height: 5rem; background: var(--tinta); }
+.jg-crono b { min-width: 13rem; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 1.3rem; font-size: 4rem; font-weight: 900; font-stretch: 72%; }
+.jg-crono i { min-width: 7.2rem; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 2.3rem; font-weight: 860; font-stretch: 78%; padding: 0 .9rem; } .jg-crono i:empty { display: none; }
+.jg-crono .bom { background: #7be0a3; color: var(--tinta); } .jg-crono .ruim { background: #ff9c92; color: var(--tinta); }
+.jg-crono ~ .jg-aviso { top: 7.6rem; } .jg-crono ~ .jg-aviso.grande { top: 8rem; }
+.jg-alvos { right: var(--margem); top: 2rem; width: 19rem; }
+.jg-alvos li { display: grid; grid-template-columns: 5.4rem 1fr auto; align-items: center; height: 2.3rem; padding: 0 .8rem; background: rgba(21, 24, 28, .74); font-size: 1.25rem; } .jg-alvos b { font-size: 1.5rem; font-weight: 860; font-stretch: 72%; }
+.jg-alvos .tem::after { content: "✓"; font-weight: 900; color: #7be0a3; font-size: 1.5rem; } .jg-alvos .vai { background: var(--papel); color: var(--tinta); }
+
+/* Prova da baliza: os três passos no papel; no jogo, as casas de manobra e de toque, o volante com a
+   marcha, a rua vista de cima e a fala de quem vai junto. */
+.jogo-passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; list-style: none; margin: 0; padding: 0; }
+.jogo-passos svg { display: block; width: 100%; background: var(--papel-2); overflow: hidden; } .jogo-passos span { display: block; margin-top: .5rem; font-size: 1.2rem; line-height: 1.2; } .jogo-passos span b { font-weight: 860; }
+.jogo-passos rect { fill: var(--tinta); } .jogo-passos g path { fill: var(--papel-2); } .jogo-passos .oco rect { fill: none; stroke: var(--tinta-2); stroke-width: .1; stroke-dasharray: .3 .24; } .jogo-passos .oco path { fill: none; }
+.jogo-passos .calcada { fill: var(--fio-forte); } .jogo-passos .vaga { fill: none; stroke: var(--tinta); stroke-width: .1; } .jogo-passos circle { fill: #e0561c; } .jogo-passos .seta { fill: none; stroke: var(--tinta); stroke-width: .2; }
+.jogo-exame { position: relative; } .jogo-exame dl { margin: 0; } .jogo-exame dl > div { display: flex; justify-content: space-between; align-items: center; min-height: 2.6rem; border-top: 1px solid var(--fio); font-size: 1.4rem; } .jogo-exame dl > div:last-child { border-bottom: 1px solid var(--fio); } .jogo-exame dd { margin: 0; font-weight: 760; }
+.jogo-exame .sum-carimbo { position: absolute; right: 17%; top: 50%; margin: 0; font-size: 3.4rem; transform: translateY(-50%) rotate(-9deg); animation: carimba .22s cubic-bezier(.3, 1.6, .5, 1) .35s backwards; } .jogo-exame .bom { color: var(--sobe); border-color: var(--sobe); }
+@keyframes carimba { from { opacity: 0; transform: translateY(-50%) rotate(-4deg) scale(1.9); } }
+.jg-regras { left: var(--margem); top: 2rem; display: flex; gap: .5rem; } .jg-regras div { padding: .8rem 1.2rem 1rem; background: var(--tinta); } .jg-regras p { display: flex; gap: .5rem; margin-top: .7rem; }
+.jg-regras i { width: 2.1rem; height: 2.1rem; box-sizing: border-box; border: .18rem solid rgba(243, 245, 244, .55); } .jg-regras .foi { background: var(--papel); border-color: var(--papel); } .jg-regras .foi:last-child { background: #ff9c92; border-color: #ff9c92; }
+.jg-tempo .acaba { color: #ff9c92; }
+.jg-mapa-alto { width: 11.5rem; height: 17rem; }
+.jg-cambio { right: var(--margem); bottom: 2rem; display: flex; align-items: center; gap: 1.1rem; padding: .8rem 1.3rem .8rem 1rem; background: var(--tinta); } .jg-cambio svg { width: 6rem; height: 6rem; fill: none; stroke: var(--papel); stroke-width: 2.1; } .jg-cambio .meio { fill: var(--papel); stroke: none; } .jg-cambio .alto { stroke: #ffd23f; } .jg-cambio b { min-width: 3.6rem; font-size: 3.2rem; font-weight: 880; font-stretch: 68%; }
+.jg-fala { left: 50%; bottom: 2rem; transform: translateX(-50%); display: flex; align-items: center; gap: 1rem; min-height: 3.8rem; padding: .5rem 1.5rem; box-sizing: border-box; background: var(--papel); color: var(--tinta); opacity: 0; } .jg-fala b { font-size: 1.2rem; font-weight: 700; color: var(--tinta-2); } .jg-fala span { font-size: 1.7rem; font-weight: 660; line-height: 1.15; } .jg-fala.show { opacity: 1; animation: fala .16s ease-out; }
+@keyframes fala { from { opacity: 0; transform: translate(-50%, .7rem); } }
+.jg-veu { inset: 0; background: var(--tinta); opacity: 0; }
+
+/* Altinha: no papel, o corpo com o botão de cada parte e a conta de cada bola; no jogo, o anel que fecha
+   no toque, a frase que vem, quem pede a bola e as três bolas. */
+.jogo-corpo { display: grid; grid-template-columns: auto 1fr; height: 15.4rem; background: var(--papel-2); }
+.jogo-corpo svg { display: block; height: 15.4rem; } .jogo-corpo ul { display: grid; grid-template-rows: repeat(4, 1fr); padding-block: .42rem; list-style: none; margin: 0; } .jogo-corpo li { display: flex; align-items: center; gap: .8rem; padding-left: .5rem; font-size: 1.5rem; } .jogo-corpo li b { font-size: 1.7rem; font-weight: 760; font-stretch: 82%; }
+.jogo-corpo .gente { stroke: var(--tinta); stroke-linecap: round; stroke-linejoin: round; fill: none; } .jogo-corpo circle.gente { fill: var(--tinta); stroke: none; } .jogo-corpo .bola { fill: var(--papel); stroke: var(--tinta); stroke-width: .42; } .jogo-corpo .fio { fill: none; stroke: var(--tinta-2); stroke-width: .14; } .jogo-corpo .chao { stroke: var(--fio-forte); stroke-width: .3; }
+.jogo-series { list-style: none; margin: 0; padding: 0; } .jogo-series li { display: grid; grid-template-columns: 7rem 6rem 1fr; align-items: baseline; padding: .5rem .8rem .35rem; border-top: 1px solid var(--fio); font-size: 1.4rem; } .jogo-series b { font-size: 2.6rem; font-weight: 880; font-stretch: 68%; line-height: 1; } .jogo-series em { font-style: normal; color: var(--tinta-2); }
+.jogo-series .melhor { background: var(--tinta); color: var(--papel); border-color: var(--tinta); } .jogo-series .melhor em { color: inherit; }
+.jg-conta { left: var(--margem); top: 2rem; display: flex; gap: .5rem; } .jg-conta .jg-pos { width: auto; column-gap: .4rem; } .jg-conta .jg-pos b { min-width: 1.6ch; } .jg-conta .jg-pos span { grid-row: 2; padding-left: 0; }
+/* A conta pula a cada toque: pouco, para não cobrir a palavra ao lado. */
+.jg-conta .jg-pos.pula b { animation: pulinho .24s cubic-bezier(.2, 1.2, .4, 1); transform-origin: 0 60%; } @keyframes pulinho { from { transform: scale(1.16); } }
+.jg-bolas { right: var(--margem); top: 2rem; display: flex; gap: .5rem; margin: 0; padding: .9rem 1.1rem; list-style: none; background: var(--tinta); } .jg-bolas li { position: relative; width: 4.6rem; height: 4.6rem; display: grid; place-items: center; }
+.jg-bolas i { position: absolute; inset: .3rem; border-radius: 50%; background: var(--papel); opacity: .4; } .jg-bolas .vai i { opacity: 1; } .jg-bolas .foi i { background: none; opacity: 1; box-shadow: inset 0 0 0 .16rem rgba(243, 245, 244, .5); } .jg-bolas b { position: relative; font-size: 2rem; font-weight: 860; font-stretch: 72%; }
+.jg-aneis { inset: 0; width: 100%; height: 100%; } .jg-aneis circle { fill: none; opacity: 0; } .jg-aneis .alvo, .jg-aneis .outra { stroke: rgba(243, 245, 244, .6); stroke-width: .18rem; } .jg-aneis .outra { stroke-dasharray: .5rem .4rem; } .jg-aneis .sombra { stroke: rgba(21, 24, 28, .5); stroke-width: .8rem; } .jg-aneis .anel { stroke: var(--papel); stroke-width: .42rem; } .jg-aneis .agora { stroke: #7be0a3; stroke-width: .6rem; }
+.jg :is(.jg-marcas, .jg-botao, .jg-frase, .jg-aqui) { left: 0; top: 0; }
+.jg-marcas b { position: absolute; left: 0; top: 0; margin: -4.4rem 0 0 -5rem; font-size: 2.8rem; font-weight: 900; font-stretch: 72%; opacity: 0; text-shadow: 0 .1rem .5rem rgba(0, 0, 0, .6); } .jg-marcas .bom { color: #7be0a3; } .jg-marcas :is(.bom, .foi) { animation: mais .6s ease-out; }
+.jg-marcas b::after { content: ""; position: absolute; left: 5rem; top: 4.4rem; width: 6rem; height: 6rem; margin: -3rem 0 0 -3rem; border: .34rem solid currentColor; border-radius: 50%; } .jg-marcas .ruim { color: #ff9c92; animation: mais .6s ease-out; }
+@keyframes mais { 0% { opacity: 1; } 55% { opacity: .9; } 100% { opacity: 0; } }
+.jg-marcas b:is(.bom, .foi, .ruim)::after { animation: onda .42s ease-out forwards; } @keyframes onda { from { scale: .7; opacity: 1; } to { scale: 1.9; opacity: 0; } }
+.jg-botao { opacity: 0; font-size: 2.1rem; } .jg-botao .tecla { background: var(--papel); color: var(--tinta); box-shadow: 0 .2rem .8rem rgba(0, 0, 0, .45); } .jg-botao.agora .tecla { background: #7be0a3; }
+.jg-frase { display: flex; gap: .5rem; font-size: 1.35rem; opacity: .85; } .jg-frase:empty { display: none; } .jg-frase .tecla { background: rgba(21, 24, 28, .8); color: var(--papel); } .jg-frase .tecla:first-child { background: var(--papel); color: var(--tinta); }
+.jg-aqui { display: flex; align-items: center; gap: .7rem; padding: .45rem .9rem; background: var(--papel); color: var(--tinta); font-size: 1.5rem; opacity: 0; transition: opacity .12s; } .jg-aqui.show { opacity: 1; } .jg-aqui b { font-size: 1.9rem; font-weight: 860; font-stretch: 72%; }
+
+/* Acabou: a faixa de cartaz atravessa a tela, como a do gol. */
+.jg-grito { left: 0; right: 0; bottom: 16vh; height: 11rem; display: none; align-items: center; padding: 0 var(--margem); color: var(--letra); overflow: hidden; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); clip-path: polygon(0 3%, 12% 0, 31% 2.5%, 48% .5%, 66% 3%, 83% 0, 100% 2%, 100% 98%, 88% 100%, 70% 97.5%, 52% 100%, 33% 97%, 15% 100%, 0 98%); }
+.jg-grito.show { display: flex; animation: rola .26s cubic-bezier(.2, .7, .3, 1); } .jg-grito b { font-size: 9.6rem; font-weight: 900; font-stretch: 78%; line-height: .8; text-transform: uppercase; word-spacing: .08em; white-space: nowrap; animation: bate .34s cubic-bezier(.2, 1.3, .4, 1) .1s backwards; }
+.jg:has(.jg-grito.show) :is(.jg-mapa, .jg-vel, .jg-aviso, .jg-cambio, .jg-fala, .jg-frase, .jg-aqui) { visibility: hidden; }
+
+@media (max-aspect-ratio: 3/2) {
+  .tela-jogo { grid-template-columns: min(34rem, 56%); }
+  .jg-ordem { width: 15.5rem; }
+  .jg-aviso { top: 9.6rem; }
+  .jg-grito b { font-size: 7.4rem; }
+}

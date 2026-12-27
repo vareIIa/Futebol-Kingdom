@@ -86,6 +86,7 @@ img.mini { display: block; flex: none; background: none; }
 .lugar-lista { display: grid; min-height: 0; overflow-y: auto; margin-inline: -.5rem; padding-inline: .5rem; } .lugar-lista .chamado { margin-bottom: .5rem; }
 .ato { display: block; width: 100%; box-sizing: border-box; padding: .75rem .9rem .8rem; border-top: 1px solid var(--fio-forte); transition: transform var(--t-foco); }
 .ato-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; } .ato-cab b { font-size: 1.65rem; font-weight: 820; font-stretch: 78%; line-height: 1.1; } .ato-cab i { flex: none; font-style: normal; font-size: 1.25rem; font-weight: 640; }
+.ato .joga { margin-left: .7rem; padding: .16rem .6rem .12rem; background: var(--clube); color: var(--clube-letra); font-style: normal; font-size: 1.1rem; font-weight: 760; font-stretch: 84%; vertical-align: .2em; }
 .ato small { display: block; font-size: 1.2rem; line-height: 1.28; color: var(--tinta-2); padding-top: .1rem; } .ato .efeitos { margin-top: .15rem; }
 .ato.foco { background: var(--tinta); color: var(--papel); transform: translateX(.45rem); } .ato.foco small { color: inherit; opacity: .85; } .ato.foco .sobe, .encontro.foco .sobe { color: #7be0a3; } .ato.foco .cai { color: #ff9c92; }
 .lugar-portas { display: flex; flex-wrap: wrap; gap: .6rem; padding-top: .7rem; border-top: 1px solid var(--fio-forte); }

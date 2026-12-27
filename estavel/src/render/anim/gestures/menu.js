@@ -20,7 +20,7 @@ import { BALL } from '../../../config.js';
 import { angleDiff, clamp } from '../../../sim/util.js';
 import { FOOT, IKO, LMAX, LegKin, POSE_KEYS, TOE, groundBoots, lerp, poseRig, smooth, updateBody } from '../rig.js';
 import { sample } from '../timeline.js';
-import { clapHands, combHair, onChest, onFace, onHip, onSleeve, onThigh } from './hands.js';
+import { clapHands, combHair, onChest, onFace, onHead, onHip, onSleeve, onThigh, raised } from './hands.js';
 import { aim, applyHands, torsoPt } from './reach.js';
 import { KIND } from './celebrate.js';
 import { placeFeet } from './feet.js';
@@ -185,10 +185,12 @@ const POSES = {
 
   conversa: { fid: [], f: converse },
   embaixadinha: { fid: [], free: true, f: juggle },
+  altinha: { fid: [], free: true, f: circle },
   apresenta: { fid: [], f: present },
   comemora: { fid: [], f: cheer },
   taca: { fid: [], f: trophy },
   mesa: { fid: [], fixWs: 0, f: desk },
+  kart: { fid: [], fixWs: 0, calm: true, f: driver },
   luvas: { fid: [], f: gloves },
   perfilado: { fid: [], calm: true, f: lineUp },
 };
@@ -215,7 +217,7 @@ function ballHand(v, i, B, x, y, z, f, e, c0, c1, w = 1, layer = 0, gap = 0) {
 // Cada toque joga a bola num arco de verdade até a próxima parte do corpo: a
 // altura do arco sai do sorteio, o tempo sai da gravidade, e a perna chega lá junto.
 const PART = { // centro da bola no contato: à frente, para fora, altura
-  pe: [0.35, 0.115, 0.4], coxa: [0.27, 0.115, 1.065], testa: [0.125, 0, 1.845],
+  pe: [0.35, 0.115, 0.4], coxa: [0.27, 0.115, 1.065], peito: [0.27, 0, 1.36], testa: [0.125, 0, 1.845],
 };
 // Subida e descida do pé em volta do toque (s): chega subindo e passa um pouco.
 const LIFT = [[-0.3, 0], [-0.17, 0.22], [0, 1], [0.05, 1.08], [0.17, 0.5], [0.31, 0]];
@@ -240,6 +242,16 @@ function throwTo(M, A) {
   A.vy = Math.sqrt(2 * G * (top + up - a.y)); A.T = A.vy / G + Math.sqrt(2 * (top + up - b.y) / G);
   A.prev = A.from; A.pT = A.t0 !== undefined ? A.T0 : 0; A.T0 = A.T; A.from = a; A.to = b; A.t = 0; A.t0 = 0;
 }
+// Perna i a caminho da bola (centro dela em f, s, y): e = 1 é o toque, e um pouco mais, a passagem.
+function legTo(M, i, e, part, f, s, y) {
+  const foot = part === 'pe', o = M['fj' + i] || (M['fj' + i] = {}), F = M.foot[i];
+  // Bola no peito do pé: tornozelo atrás e abaixo do centro dela; na coxa, a canela pende do joelho.
+  const pt = foot ? -0.12 : -0.5, af = foot ? f - 0.105 : 0.385, ay = foot ? y - R - 0.058 : 0.43;
+  o.f = lerp(F.f, af, smooth(0, 1, e) + Math.max(0, e - 1)); o.s = lerp(F.s, foot ? s : s * 1.05, Math.min(1, e));
+  o.y = lerp(FOOT, ay, e); o.pitch = pt * Math.min(1, e) - 0.35 * bell(e) * (1 - e); o.yaw = lerp(F.yaw, 0.05, Math.min(1, e));
+  o.y = Math.max(o.y, toeUp(o.pitch));
+  S.over[i] = o; S.sh[1 - i] += 0.28 * e; S.sh[i] -= 0.16 * e; S.twist += SG(i) * 0.1 * e;
+}
 function juggle(v, M, dt) {
   let A = M.act;
   if (!A || A.kind !== 'emb') { A = M.act = { kind: 'emb', n: 0, run: 5, to: null, t: 0 }; A.to = place(M, { part: 'pe', i: 1 }); throwTo(M, A); }
@@ -255,14 +267,7 @@ function juggle(v, M, dt) {
     if (A.to.part !== 'testa' && A.to.i === i) { e = sample(LIFT, A.t - A.T); T = A.to; }
     if (A.from.part !== 'testa' && A.from.i === i) { const e2 = sample(LIFT, A.t); if (e2 > e) { e = e2; T = A.from; } }
     if (!T || e <= 0.001) continue;
-    const foot = T.part === 'pe', o = M['fj' + i] || (M['fj' + i] = {}), F = M.foot[i];
-    // Bola no peito do pé: tornozelo atrás e abaixo do centro dela; na coxa, a canela pende do joelho.
-    const pt = foot ? -0.12 : -0.5, af = foot ? T.f - 0.105 : 0.385, ay = foot ? T.y - R - 0.058 : 0.43;
-    o.f = lerp(F.f, af, smooth(0, 1, e) + Math.max(0, e - 1)); o.s = lerp(F.s, foot ? T.s : T.s * 1.05, Math.min(1, e));
-    o.y = lerp(FOOT, ay, e); o.pitch = pt * Math.min(1, e) - 0.35 * bell(e) * (1 - e); o.yaw = lerp(F.yaw, 0.05, Math.min(1, e));
-    o.y = Math.max(o.y, toeUp(o.pitch) * Math.min(1, 1));
-    S.over[i] = o; need += (i ? -1 : 1) * Math.min(1, e);
-    S.sh[1 - i] += 0.28 * e; S.sh[i] -= 0.16 * e; S.twist += (i ? 1 : -1) * 0.1 * e;
+    legTo(M, i, e, T.part, T.f, T.s, T.y); need += (i ? -1 : 1) * Math.min(1, e);
   }
   // Peso adiantado para a perna de apoio do próximo toque.
   const next = A.to.part === 'testa' ? 0 : A.to.i ? -1 : 1;
@@ -275,6 +280,58 @@ function juggle(v, M, dt) {
   for (let i = 0; i < 2; i++) { S.ab[i] = 0.42 + 0.1 * hi + 0.03 * Math.sin(M.clock * 3.1 + i * 2); S.el[i] = 0.62 + 0.25 * hi; S.sh[i] += 0.14; S.tw[i] = 0.35; S.fist[i] = 0.05; }
   // Olhos e cabeça na bola.
   M.watch = B; S.headK = 0.8;
+}
+
+// ---------- altinha ----------
+// Roda de embaixadinha: o jogo (jogos/altinha/cena.js) diz onde está a bola e o que cada corpo faz,
+// em player.menuAlta, tudo no referencial da raiz:
+//   bola { x, y, z } · batida (a da música, para o balanço) · apoio (-1 esquerda, +1 direita)
+//   toques [{ parte, i, e, f, s, y, chao }]   e: quanto do gesto está feito (1 no toque, 1,1 passando) ·
+//                                       f, s, y: o centro da bola nele · chao: levanta a bola parada
+//   chama (braço erguido), braco (qual) · ai (mãos na cabeça) · sorri, de 0 a 1
+const LONGE = { bola: { x: 3, y: 1.2, z: 0 }, batida: 0, apoio: 0, toques: [], chama: 0, braco: 1, ai: 0, sorri: 0.2 };
+function circle(v, M, dt) {
+  const A = v.p.menuAlta || LONGE, perna = [null, null]; let busy = 0, up = 0; anchor(v, M);
+  S.lean -= 0.05; S.nom[0].s = -0.125; S.nom[1].s = 0.125; S.nom[0].f = 0.03; S.nom[1].f = -0.03; S.sway1 = 0.3; S.drop += 0.02;
+  for (let i = 0; i < 2; i++) { S.ab[i] = 0.36; S.el[i] = 0.62; S.sh[i] += 0.1; S.tw[i] = 0.35; S.fist[i] = 0.08; }
+  for (const T of A.toques) {
+    const e = T.e, k = Math.min(1, e), falta = T.y > 1.03 ? 1.03 + (PART[T.parte][2] - 1.03) * v.bodyState.look.hs - T.y : 0; if (e <= 0.001) continue; busy = Math.max(busy, k);
+    if (T.parte === 'pe' || T.parte === 'coxa') { if (!perna[T.i] || e > perna[T.i].e) perna[T.i] = T; }
+    else if (T.parte === 'peito') {
+      // Deita o tronco para trás, abre os braços e cede os joelhos com a bola. O quadril empurra o peito
+      // até ela: quanto falta é medido na camisa do quadro anterior, porque cada corpo tem um peito.
+      torsoPt(v, 1.33, 0, 1, T0); toRoot(v, _a.fromArray(T0.p).applyMatrix4(T0.on.matrixWorld), _a);
+      M.peito = clamp((M.peito || 0.05) + (T.f - 0.97 * R - _a.x) * Math.min(1, dt * 14) * smooth(0.3, 0.7, k), -0.05, 0.24);
+      S.lean += 0.26 * k; S.fwdS += M.peito * k; S.drop += 0.045 * k + clamp(falta, 0, 0.3) * k; S.nod -= 0.16 * k;
+      for (let i = 0; i < 2; i++) { S.ab[i] = lerp(S.ab[i], 0.98, k); S.el[i] = lerp(S.el[i], 0.85, k); S.sh[i] = lerp(S.sh[i], -0.18, k); }
+    } else {
+      // Agacha antes e estica no toque; passa da bola um pouco.
+      up = Math.max(up, k); S.drop += 0.075 * bell(k) - 0.02 * Math.max(0, e - 1) * 10 + clamp(falta, 0, 0.3) * k; S.lean += 0.12 * k - 0.16 * smooth(0.6, 1.08, e); S.nod += 0.1 * bell(k) - 0.12 * smooth(0.8, 1.08, e);
+      for (let i = 0; i < 2; i++) { S.ab[i] = lerp(S.ab[i], 0.72, k); S.el[i] = lerp(S.el[i], 1.05, k); }
+    }
+  }
+  let need = 0;
+  perna.forEach((T, i) => {
+    if (!T) return; need -= SG(i) * Math.min(1, T.e);
+    if (!T.chao) { legTo(M, i, T.e, T.parte, T.f, T.s, T.y); return; }
+    // Bola parada no chão: a ponta do pé entra por trás e sobe com ela.
+    const e = Math.min(1, T.e), sai = Math.max(0, T.sai || 0), o = M['fj' + i] || (M['fj' + i] = {}), F = M.foot[i]; o.f = lerp(F.f, T.f - 0.27 + 0.1 * sai, e); o.s = lerp(F.s, T.s, e); o.pitch = -0.3 * e + 0.42 * sai; o.yaw = lerp(F.yaw, 0.04, e); o.y = toeUp(o.pitch) + 0.035 * bell(e) + 0.17 * sai; S.over[i] = o; S.sh[1 - i] += 0.2 * e; S.lean -= 0.06 * e;
+  });
+  M.wsGoal = clamp(need + (Math.abs(need) < 0.2 ? A.apoio : 0.4 * A.apoio), -1, 1);
+  // Entre um toque e outro, o joelho e o ombro marcam a música.
+  const g = (1 - busy) * (1 - A.ai), b = A.batida * Math.PI; S.drop += 0.014 * g * (1 + Math.cos(b * 2)); S.shift += 0.014 * g * Math.sin(b); S.roll += 0.02 * g * Math.sin(b); for (let i = 0; i < 2; i++) S.sh[i] += 0.07 * g * Math.sin(b + i * Math.PI);
+  if (A.chama > 0.01) { const i = A.braco, w = smooth(0, 1, A.chama); raised(v, i, w, 0.98 + 0.03 * Math.sin(M.clock * 11), 0.1, 0.36 + 0.05 * Math.sin(M.clock * 11), 1); S.sh[i] += 2.2 * w; S.ab[i] += 0.3 * w; M.expr.open = 0.4 * w; }
+  if (A.ai > 0.01) { const w = smooth(0, 1, A.ai); for (let i = 0; i < 2; i++) { onHead(v, i, w, 1.35, 0.075, 1); S.sh[i] = lerp(S.sh[i], 2.1, w); S.el[i] = lerp(S.el[i], 1.9, w); S.ab[i] = lerp(S.ab[i], 0.5, w); } S.lean += 0.05 * w; M.expr.open = Math.max(M.expr.open, 0.35 * w); M.expr.raise = 0.7 * w; M.expr.frown = 0.3 * w; }
+  M.expr.smile = lerp(0.12, 0.85, A.sorri) * (1 - 0.7 * A.ai); M.watch = A.bola; S.headK = 0.8;
+}
+// O jogo leva a raiz até onde a bola vai cair: os pés ficam onde estavam no mundo, e o passo vem depois.
+function anchor(v, M) {
+  const p = v.root.position, y = -v.root.rotation.y, a = M.raiz && !M.fresh ? M.raiz : (M.raiz = { x: p.x, z: p.z, y }), c0 = Math.cos(a.y), s0 = Math.sin(a.y), c1 = Math.cos(y), s1 = Math.sin(y), d = angleDiff(a.y, y);
+  if (a.x !== p.x || a.z !== p.z || d) {
+    const leva = (o) => { const x = a.x + c0 * o.f - s0 * o.s - p.x, z = a.z + s0 * o.f + c0 * o.s - p.z; o.f = c1 * x + s1 * z; o.s = -s1 * x + c1 * z; };
+    M.foot.forEach((F, i) => { if (!F.set) return; leva(F); F.yaw -= SG(i) * d; if (M.step && M.step.i === i) { leva(M.step); M.step.yaw -= SG(i) * d; } });
+  }
+  a.x = p.x; a.z = p.z; a.y = y;
 }
 
 // ---------- apresenta ----------
@@ -439,6 +496,52 @@ function desk(v, M) {
     S.sh[i] = 0.55; S.el[i] = 1.2; S.ab[i] = 0.3;
   }
   M.expr.open = w * 0.4 * Math.max(0, 0.55 * Math.sin(t * 12.7) + 0.45 * Math.sin(t * 7.9 + 1) + 0.12); M.expr.raise = 0.22 * w; M.expr.smile = 0.15;
+}
+
+// ---------- ao volante, no kart e no carro ----------
+// Sentado, mãos no aro e pés nos pedais. player.menuKart, escrito a cada quadro por
+// jogos/kart/modelo.js e jogos/baliza/carro.js: vira (rad que o volante girou, + à direita), gas e
+// freio (0..1), lado e frente (−1..1: para onde a curva e a arrancada empurram o corpo), olha (rad,
+// para onde vai a cabeça) e festa (0..1: punho no ar; no carro, teto: 1, o punho fica na altura do
+// rosto). Quem vai de carona (carona: 1) leva as mãos nas coxas; com susto (0..1), uma vai à alça
+// do teto e a outra ao painel; com palmas (0..1), bate palmas.
+const RODA = { c: [0.28, 0.555, 0], n: [-0.55, 0.835, 0], a: [0.835, 0.55, 0], r: 0.158, quadril: 0.225, pe: 0.79, alto: 0.125 };
+const PARADO = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, festa: 0 };
+// Onde vai cada mão do carona: [lugar, dedos, palma, cotovelo, dedos dobrados], no referencial do boneco.
+// alca: 1 com a porta à direita, −1 à esquerda; 0, no meio do banco de trás, segura nos da frente.
+const MAO = {
+  coxa: (sg) => [[0.33, 0.345, sg * 0.13], [0.95, -0.1, -sg * 0.25], [0, -1, 0], [-0.5, -0.2, sg], 0.25],
+  alca: (sg) => [[0.12, 1.03, sg * 0.25], [0.25, 0.9, -sg * 0.2], [0.35, 0, sg], [-0.1, -1, sg * 0.3], 1.2],
+  painel: (sg) => [[0.6, 0.63, -sg * 0.08], [0.5, 0.85, 0], [1, -0.2, 0], [-0.2, -0.6, -sg * 0.8], 0.1],
+  banco: (sg) => [[0.5, 0.68, sg * 0.21], [0.7, 0.5, 0], [0.2, -1, 0], [-0.3, -0.7, sg], 0.7],
+  palma: (sg, t) => [[0.36, 0.78, sg * (0.022 + 0.05 * (1 + Math.cos(t * 12.5)))], [0.45, 0.9, -sg * 0.1], [0, 0, -sg], [-0.3, -0.7, sg], 0.05],
+  punho: (sg, t) => [[0.3, 0.86 + 0.06 * Math.sin(t * 10 + (sg > 0 ? 0 : 0.5)), sg * 0.19], [0.12, 1, sg * 0.05], [0.1, 0, -sg], [-0.2, -1, -sg * 0.25], 1.45], // (cotovelo para dentro: a porta está logo ali)
+};
+function passenger(v, K, t) {
+  const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0) * (1 - su);
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i), porta = K.alca || 0, a = MAO.coxa(sg), b = porta ? (sg === porta ? MAO.alca(sg) : MAO.painel(-sg)) : MAO.banco(sg), c = MAO.palma(sg, t), m = (k) => a[k].map((x, n) => x + (b[k][n] - x) * su + (c[k][n] - x) * pa), dobra = lerp(lerp(a[4], b[4], su), c[4], pa);
+    aim(v, i, 1, v.root, m(0), m(1), m(2), m(3), dobra, dobra); S.sh[i] = 0.6 + 0.8 * su; S.el[i] = 1.1; S.ab[i] = 0.25;
+  }
+}
+function driver(v, M) {
+  const C = RODA, K = v.p.menuKart || PARADO, g = M.gz, t = M.clock, fe = smooth(0, 1, K.festa), A = M.act && M.act.kind === 'kart' ? M.act : (M.act = { kind: 'kart', o: [{}, {}] });
+  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.15; S.lean += 0.27 - 0.09 * K.frente * (K.frente < 0 ? -1 : -0.5) - 0.12 * fe; S.roll += 0.13 * K.lado; S.twist += 0.10 * clamp(K.vira, -1, 1); S.tilt -= 0.16 * K.lado; S.nod -= 0.2 - 0.12 * fe;
+  // Os olhos vão na frente do kart, para onde a curva sai.
+  g.ty = K.olha; g.tp = -0.05; g.next = 1; g.cam = false;
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i), o = A.o[i], pisa = i ? K.gas : K.freio; o.f = C.pe + 0.02 * pisa; o.s = sg * 0.15; o.y = C.alto + 0.012 * pisa; o.pitch = 0.98 - 0.34 * pisa; o.yaw = 0.06; S.over[i] = o;
+    // As mãos vão com o aro até onde o braço alcança.
+    const q = clamp(sg * 1.38 + K.vira, i ? 0.1 : -2.35, i ? 2.35 : -0.1), c = Math.cos(q), s = Math.sin(q), r = C.r, [ax, ay] = C.a, [nx, ny] = C.n, up = fe * (i ? 1 : 0.25);
+    if (K.carona) continue;
+    // Debaixo de teto a festa são os punhos na altura do rosto; no kart, o braço para o alto.
+    const w = K.teto ? 0 : up, P = [C.c[0] + ax * c * r + nx * 0.012, C.c[1] + ay * c * r + ny * 0.012, s * r]; set3(F3, -nx * 0.75 + ax * 0.35, -ny * 0.75 + ay * 0.35, sg * 0.08); set3(N3, -ax * c, -ay * c, -s); set3(E3, -0.35, -0.8, sg * 0.8);
+    if (K.teto && fe) { const p = MAO.punho(sg, t); [P, F3, N3, E3].forEach((a, k) => { for (let n = 0; n < 3; n++) a[n] += (p[k][n] - a[n]) * fe; }); }
+    aim(v, i, 1 - w, v.root, P, F3, N3, E3, K.teto ? lerp(0.92, 1.45, fe) : 0.92, 0.95);
+    S.sh[i] = lerp(0.75, 2.7 + 0.12 * Math.sin(t * 13), w); S.el[i] = lerp(1.35, 0.5 + 0.3 * Math.sin(t * 13), w); S.ab[i] = lerp(0.28, 0.35, w); S.fist[i] = 1;
+  }
+  if (K.carona) { passenger(v, K, t); const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0); M.expr.open = 0.55 * su + 0.2 * pa; M.expr.raise = 0.1 + 0.8 * su; M.expr.smile = 0.75 * pa * (1 - su); M.expr.frown = 0; return; }
+  M.expr.open = 0.5 * fe; M.expr.raise = 0.15 + 0.3 * fe; M.expr.smile = 0.05 + 0.8 * fe; M.expr.frown = 0.25 * (1 - fe);
 }
 
 // ---------- luvas (goleiro) ----------
@@ -655,6 +758,13 @@ export function mixSnap(v, dt) {
   v.jt.forEach((o, i) => { o.quaternion.slerpQuaternions(Z.q[i], _qo.copy(o.quaternion), e); });
   const op = 0.22 * bell(e);
   v.armL.shoulder.quaternion.premultiply(_qo.setFromAxisAngle(AXX, op)); v.armR.shoulder.quaternion.premultiply(_qo.setFromAxisAngle(AXX, -op));
+}
+
+// Da corrida para a pose, sem corte: o corpo sai de onde estava e os pés ficam onde pisam (o
+// caminho de volta é PlayerView.leaveMenu).
+export function entraNaPose(v) {
+  const M = v.menu = makeState(v), { x, z } = v.root.position, y = -v.root.rotation.y, c = Math.cos(y), s = Math.sin(y);
+  M.foot.forEach((F, i) => { const dx = v.plant[i].x - x, dz = v.plant[i].z - z; F.f = c * dx + s * dz; F.s = -s * dx + c * dz; F.yaw = SG(i) * angleDiff(y, v.plantYaw[i]); F.set = true; });
 }
 
 export function menuUpdate(v, dt) {

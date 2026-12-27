@@ -33,6 +33,7 @@ Vale de 1280×720 a ultralargo, e continua usável em 1024×768. Tudo funciona c
 | **Gráfico** (corpo, roupa, chuteira, gramado, rede, estádio, modelos e luz; `docs/grafico.md`) | `src/render/anim/body/**`, `src/render/env/**` (menos `camera.js`), `src/render/stage.js`, `src/render/modelos/**`, `assets/modelos/`, `tools/grafico.html`, `tools/grafico/`, `tools/modelos/` |
 | **Carreira** (motor, sem tela) | `src/career/**`, `src/data/teams.js`, `docs/carreira.md`, `tools/carreira.html` |
 | **Vida** (cidade, casa, celular, roupa e cenas; `docs/vida.md`, `docs/historia.md`) | `src/career/{vida,cenas,conta,historia,fios,passeios,recados,resenha}.js`, `src/data/{bens,roupas}.js`, `src/ui/arte/**`, `src/ui/screens/carreira/vida/**`, `src/ui/css/vida.css`, `tools/{arte,roupas,carreira-telas}.html` |
+| **Jogos da cidade** (kart, baliza, altinha; `docs/jogos.md`) | `src/jogos/**`, `src/career/jogos.js`, `src/ui/screens/carreira/vida/jogo*.js`, `src/ui/css/jogos.css`, `tools/{jogos,baliza,altinha,jogo3d}.html`, `tools/{dirige,ouve}.js` |
 | **Jogo** (partida, movimento e IA; `docs/movimento.md`) | `src/app/session.js`, `src/sim/**` (menos os de Bola e Corpo; inclui `tabela.js` e `crosses.js`), `src/ui/{indicators,stats,watch,replay}.js`, `src/render/env/camera.js`, `src/config.js`, `tools/{validate,posicao,giro,tatico}.html`, `tools/inteira.js` |
 | **Bola** (animação com bola e pernas) | `src/render/anim/{locomotion,passos,contact,layers,ball,rig,timeline,style}.js`, `gestures/{dribble,kick,after,feet,skill,skillplans}.js`, `src/sim/{carry,touch,kicks,passes,after,skills,execution}.js`, `tools/{conducao,filmstrip,dribles,varias,lance}.html`, `tools/{passes,depois,pernas,toque,estalos}.js`, `docs/bateria.js` |
 | **Corpo** (animação sem bola, goleiro, reações, poses) | `src/render/anim/{view,upper}.js`, `tools/corpo.html`, `gestures/{offball,defense,keeper,aerial,acro,queda,throwin,reach,hands,celebrate,react,menu}.js`, `src/sim/{keeper,celebration,aerial,heading,acrobatics,queda}.js`, `tools/pebola.js` |
@@ -148,13 +149,16 @@ stage.render()
 - **Evento novo da partida** chega à torcida e aos técnicos por `crowd.event(e)`. Quem reage a quê está em `env/beira.js` (`shot`, `save`, `post`, `tackle`, `foul`).
 - **Marca no gramado** nasce do que se vê: posição dos pés, ação do boneco e velocidade da bola (`env/turf.js`). Ação nova que raspe o chão precisa entrar ali. `dano.marca(tipo, x, z, ...)` grava uma.
 - **Corpo** (`anim/body/index.js`): `benchBodies([{ who, kit }])` prepara os reservas na folga dos quadros; `nearNow(vistas)` termina já quem abre a cena de perto; `retireBody(vista)` devolve a memória de quem saiu de campo; `disposeBody(vista)`, a de quem não volta mais.
+- **Torcida fora do estádio**: `new Crowd(cena, renderer, faixas, lugares)` aceita outra arquibancada (formato em `torcida/lugares.js`), e `crowd.tinge(i => cor)` dá uma camisa a cada um.
+- **Vento na roupa**: `vista.abrigo` (0 a 1) é quanto o corpo está protegido, para quem vai sentado num kart ou num carro.
+- **Compilar antes da hora**: `await compila(renderer, coisa, camera, cena)` (`render/compila.js`), no lugar do `compileAsync` do three, que quebra se um material é descartado no meio da espera.
 - **Modelo**: `const M = await modelo('taca-liga')` (`modelos/index.js`); `M.niveis[0]` é a malha mais detalhada e `M.material()`, o material. Sem o arquivo devolve `null`, e quem chamou segue sem ele.
 - **Medidas de que os gestos dependem** (altura da sola, ponta do pé, largura do ombro, cabeça) não mudam sem aviso às frentes de Bola e Corpo.
 - **Nomes lidos de fora**: `tools/filmstrip.html` mede a sola com `baixo()` (`body/calcado/pisada.js`) e lê a dobra da ponta em `vista.bodyState.calcado.d[27 + 4 * i]` (i: 0 esquerda, 1 direita). Mudou um, mude lá também.
 
 ### Poses de menu — Corpo
 
-`player.menuPose` (nome) e `player.menuT` (s desde o começo) ligam as poses de `gestures/menu.js`: `espera`, `bracos_cruzados`, `maos_cintura`, `bola_no_braco`, `pe_na_bola`, `embaixadinha`, `apresenta`, `comemora`, `luvas` (goleiro), `perfilado` (hino e entrada em campo), `taca` (ergue a taça com as duas mãos), `mesa` (sentado à mesa da entrevista), `conversa` (em cena com alguém: gesticula quando `player.menuFala`, e desvia o olhar para o lado de `player.menuLado`). Nas poses com bola, `menuBall(view, out)` diz onde ela está.
+`player.menuPose` (nome) e `player.menuT` (s desde o começo) ligam as poses de `gestures/menu.js`: `espera`, `bracos_cruzados`, `maos_cintura`, `bola_no_braco`, `pe_na_bola`, `embaixadinha`, `apresenta`, `comemora`, `luvas` (goleiro), `perfilado` (hino e entrada em campo), `taca` (ergue a taça com as duas mãos), `mesa` (sentado à mesa da entrevista), `conversa` (em cena com alguém: gesticula quando `player.menuFala`, e desvia o olhar para o lado de `player.menuLado`), `altinha` (na roda, comandada por `player.menuAlta`) e `kart` (sentado ao volante ou de carona, comandada por `player.menuKart`); os campos das duas estão no comentário delas. Nas poses com bola, `menuBall(view, out)` diz onde ela está. `entraNaPose(view)` começa a pose com os pés onde estão, para quem chega andando.
 
 ### Escudos — Rosto
 
@@ -170,14 +174,18 @@ flow.add(nome, { render(p) → HTML, enter, leave, act: { nome(el, p) }, adjust(
   zoom(v, p) analógico direito na vertical, page(dir, p) gatilhos, mount(p, el) depois de cada desenho, tick(dt, p) a cada quadro,
   theme(p) → time | null (cores do jogo) | undefined (mantém), scene(p) → { print, quadro, models, props, view, side, up, zoom, alvo, avanca } | 'field' | null,
   music: 'cheio' | 'meio' | 'leitura' | 'abertura' | 'fora' (ou função de p),
-  sons: { nome da ação: som de audio/ui.js } })   // no lugar do carimbo de confirmar
+  sons: { nome da ação: som de audio/ui.js },   // no lugar do carimbo de confirmar
+  joga(inp, p) → true se a tela é um jogo e os comandos crus do quadro são dela (o menu não anda),
+  vista(p) → { update(dt), render(), dispose() } | null })   // outro mundo no lugar da cena; quem descarta é o fluxo, com a tinta cobrindo
 flow.go / replace / reset(nome, p, [telas do voltar]) · back · refresh · has
 await flow.confirm({ title, text, ok, cancel, danger }) · await flow.prompt({ title, label, value, max, note, check }) · flow.modal(tela, p) / flow.done(v)
 flow.toast(texto, { type: 'ok' | 'erro' | 'info', title })
 ```
 
 - Time: `flow.go('time', { source })` abre a prancheta (`screens/team.js`). Sem `source`, é a partida em andamento; antes do jogo, `careerSource(E, c, { team, saved })`. `boardArt(source.read())` devolve só o desenho. A interface de `source` está no topo do arquivo.
-- Trilha (`src/audio/music.js`): sem `music`, a tela toca 'leitura' nos menus e nada com partida atrás. 'cheio' é do início e do menu; 'meio', de tela de escolha.
+- Trilha (`src/audio/music.js`): sem `music`, a tela toca 'leitura' nos menus e nada com partida atrás. 'cheio' é do início e do menu; 'meio', de tela de escolha. As amostras de percussão (`kitPronto()`, `amostra()`, `cavaquinho()`) servem também aos jogos da cidade.
+- Entrada (`src/core/input.js`): para o que se dirige, `inp.steer` (−1 a 1), `inp.gas`, `inp.brake` (0 a 1) e `inp.lookBack`. O nome de cada botão na tela sai de `glyph(botão, família)`; botão novo entra em `ui/controls.js`.
+- Som de jogo da cidade sai pelo canal `sound.fora`: segue o volume dos efeitos e soa com o campo calado.
 - `back(p)` que devolve `true` segue para a tela anterior; `false` prende.
 - `p` é o estado da tela: sobrevive ao "voltar". `<!--abas-->` no HTML marca onde entram as abas.
 - Peças em `kit.js` (assinatura no comentário de cada uma); todo item focável aceita `{ id, act, off: 'motivo', ok: 'verbo', adj, muda: 'verbo de ← →', first, data }`. Marcação de foco (`data-group`, `data-geo`, `data-scroll`, `data-reader`) em `panel.js`.

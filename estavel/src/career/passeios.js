@@ -7,7 +7,8 @@
 //   custo R$ (ou x => R$) · folga dias que gasta (1) · cada semanas até poder de novo (1)
 //   quando(x) aparece? · trava(x) motivo de estar fechado, ou nada
 //   fx sempre · fim: [{ p: peso, se(x), fx, r }] sorteia um desfecho
-//   modos: [{ t, fx, fim }] se antes é preciso escolher o jeito · cena: abre uma cena da história }
+//   modos: [{ t, fx, fim }] se antes é preciso escolher o jeito · cena: abre uma cena da história
+//   jogo: abre um programa que se joga (jogos.js) }
 // fx: as chaves de events-player.js mais as da vida (docs/vida.md): bond laço · fol seguidores
 //   · foco pontos no foco do treino · viagem ônibus até o Bairro Novo.
 // x: contextoVida(c), em vida.js.
@@ -84,7 +85,8 @@ export const ATOS = [
 
   // ---------- Assombro Motores ----------
   { id: 'autoescola', lugar: 'patio', t: 'Fazer a autoescola Ponto Morto', d: 'Fica na porta ao lado. Não é coincidência.', custo: 2900, quando: (x) => !x.L.licence && !x.me.flags.aulas, trava: (x) => x.age < 18 && 'Só aos dezoito. Volta com bolo.', cena: 'carteira' },
-  { id: 'exame', lugar: 'patio', t: 'Fazer a prova prática', d: 'As aulas já estão pagas. Falta a baliza.', quando: (x) => !x.L.licence && !!x.me.flags.aulas, cena: 'carteira' },
+  { id: 'exame', lugar: 'patio', t: 'Fazer a prova prática', d: 'As aulas já estão pagas. Falta a baliza.', quando: (x) => !x.L.licence && !!x.me.flags.aulas && !x.viu('carteira'), cena: 'carteira' },
+  { id: 'refazer', lugar: 'patio', t: 'Refazer a prova da baliza', d: 'O cone ainda não superou a última. Você já.', custo: 120, quando: (x) => !x.L.licence && !!x.me.flags.aulas && x.viu('carteira'), jogo: 'baliza' },
   { id: 'volta', lugar: 'patio', t: 'Dar uma volta de teste', d: 'O vendedor vai junto. Ele diz que é pela companhia.', cada: 3, quando: (x) => x.L.licence, fx: { morale: 4 }, fim: [
     { r: 'Deu a volta no quarteirão em onze minutos. O vendedor envelheceu dois anos.' }, { r: 'Ligou o limpador de para-brisa em vez da seta. Todo mundo entendeu o recado.' }, { fx: { fol: 1 }, r: 'Um menino gritou “é ele!”. O carro era do vizinho dele. Você também serviu.' }] },
 
@@ -119,13 +121,13 @@ export const ATOS = [
     { r: 'Falaram de tudo, menos de impedimento. Foi de propósito.' }, { r: 'Pediram a conta e o garçom pediu uma foto. Dos dois. Ele não sabia quem era você.' }] },
 
   // ---------- laje ----------
+  { id: 'altinha', lugar: 'laje', t: 'Altinha na laje', d: 'Quatro andares até a rua. A bola não sabe disso.', trava: (x) => x.p.inj && 'De tala, só na torcida.', fx: { morale: 2, squad: 0.5, energy: -3, ...j({ boleiro: 0.4 }) }, jogo: 'altinha' },
   { id: 'roda', lugar: 'laje', t: 'Roda de samba', d: 'Guaraná, tamborim e gente que canta melhor do que joga.', cada: 2, fx: { morale: 6, squad: 1, energy: -6, ...j({ boleiro: 0.8 }) }, fim: [
     { p: 3, r: 'Tocou tamborim. O tamborim pediu desculpa.' }, { p: 3, r: 'A vizinha de baixo bateu no teto com a vassoura, no tempo certo. Entrou para o grupo.' }, { p: 2, fx: { trust: -2 }, r: '“Vou embora cedo”, disse você, à uma da manhã. {coach} marcou treino às sete.' }] },
   { id: 'festa', lugar: 'laje', t: 'Festa com lista na porta', d: 'Do outro lado da rua. Seu nome está na lista, se o tênis deixar.', custo: 900, cada: 3, quando: (x) => x.age >= 18, trava: (x) => (x.estilo < 26 ? 'Na porta, olharam o seu tênis por tempo demais. Pede estilo 26.' : null), fx: { fol: 7, morale: 4, energy: -9, trust: -1, ...j({ provocador: 0.9 }) }, fim: [
     { r: 'Três pessoas famosas perguntaram quem você era. Duas já sabiam.' }, { r: 'Anunciaram o seu nome na entrada. Errado, mas com luz de efeito.' }, { fx: { fans: -1 }, r: 'Saiu na coluna de sábado, de olho fechado. A Duda recortou.' }] },
 
   // ---------- kart ----------
-  { id: 'kart', lugar: 'kart', t: 'Kart com o elenco', d: 'Quem perder leva a chuteira dos outros por uma semana.', custo: 180, cada: 2, trava: (x) => x.p.inj && 'De tala não entra.', fx: { squad: 2.5, morale: 4, energy: -3, hurt: 0.005 }, fim: [
-    { p: 2, fx: { morale: 3 }, r: 'Primeiro lugar. {mate} exigiu a pesagem do seu capacete.' }, { p: 3, r: 'Quarto lugar, e uma amizade atropelada com carinho na curva dois.' }, { p: 2, r: 'Rodou na primeira curva e assumiu a liderança dos aplausos.' }] },
-  { id: 'recorde', lugar: 'kart', t: 'Tentar o recorde da pista', d: 'Está escrito a giz: 38s90. Assinado: “impossível”.', custo: 60, trava: (x) => x.p.inj && 'De tala não entra.', fx: { morale: 2, energy: -2 }, volta: true },
+  { id: 'kart', lugar: 'kart', t: 'Kart com o elenco', d: 'Quem perder leva a chuteira dos outros por uma semana.', custo: 180, cada: 2, trava: (x) => x.p.inj && 'De tala não entra.', fx: { squad: 2.5, morale: 4, energy: -3, hurt: 0.005 }, jogo: 'kart' },
+  { id: 'recorde', lugar: 'kart', t: 'Tentar o recorde da pista', d: 'Está escrito a giz: 38s90. Assinado: “impossível”.', custo: 60, trava: (x) => x.p.inj && 'De tala não entra.', fx: { morale: 2, energy: -2 }, jogo: 'recorde' },
 ];

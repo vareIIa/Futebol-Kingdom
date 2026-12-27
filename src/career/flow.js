@@ -16,6 +16,7 @@ import { matchObjectives, seasonGoalViews, boardGoals, expectedPos } from './obj
 import { callUp, seasonAwards, awardsOf, AWARD_LABEL } from './awards.js';
 import { openLife, restLife, closeLife, lifeRecap } from './vida.js';
 import { sceneStop, storyStop, sceneView, runScene } from './cenas.js';
+import { gameStop, gameView, runGame } from './jogos.js';
 import { lanca } from './conta.js';
 import { mine, recoveryK, createMe, finishTryout, trainMe, payMe, afterMatch, startSeasonMe, closeSeasonGoals, pastLine, ASSETS } from './player-mode.js';
 import { createBoss, takeClub, leaveClub, trainSquad, noteWeek, boardAfter, boardWeek, closeBoardGoals, jobOffers, jobView, academyYear } from './manager-mode.js';
@@ -27,7 +28,7 @@ import { playTo, reportOf, subIn, retactic } from './matchsim.js';
 import { tell } from './news.js';
 import { the, ofThe, fill as phrase, dec } from './text.js';
 
-export const VERSION = 3;
+export const VERSION = 4;
 // scenes: 'completas' ou 'resumo' (só o resumo e a escolha de cada cena).
 export const DEFAULT_OPTIONS = { difficulty: 'normal', duration: 360, control: 'jogador', scenes: 'completas' };
 
@@ -188,6 +189,7 @@ export function now(c) {
     case 'offer': return { ...base, type: 'offer', must: false, offers: c.me.offers.filter((o) => s.ids.includes(o.id)).map((o) => offerView(c, o)) };
     case 'event': return { ...base, ...eventView(c, s) };
     case 'scene': return { ...base, ...sceneView(c, s) };
+    case 'jogo': return { ...base, ...gameView(c, s) };
     case 'callup': { const N = c.season.nat, f = c.season.fx.find((x) => x.k === 'NAT' && x.w === c.week); return { ...base, type: 'callup', first: c.me.caps[0] === 0, fixture: fixtureView(c, f), list: N.ids.map((id) => c.players[id]).map((p) => ({ id: p.id, name: p.name, pos: p.pos, ovr: p.ovr, clubName: c.clubs[p.club].name, me: p.id === c.me.id })) }; }
     case 'bids': return { ...base, type: 'bids', bids: c.boss.bids.map((b) => bidView(c, b)) };
     case 'fired': return { ...base, type: 'fired', club: { id: s.club, name: c.clubs[s.club].name }, text: `${c.clubs[s.club].president} chamou você na sala e nem ofereceu cadeira.` };
@@ -224,7 +226,15 @@ export function playScene(c, index) {
   const s = current(c, 'scene');
   if (!s) return refuse(c, 'cena');
   const out = runScene(c, s, index);
-  if (out.ok) { c.queue.shift(); pump(c); }
+  if (out.ok) { c.queue.shift(); if (out.jogo) c.queue.unshift(gameStop(c, out.jogo, { modo: index })); pump(c); }
+  return out;
+}
+// Programa da cidade que se joga. placar: o que a tela mediu (jogos.js); sem ele, vai no sorteio.
+export function playGame(c, placar = null) {
+  const s = current(c, 'jogo');
+  if (!s) return refuse(c, 'um programa da cidade');
+  const out = runGame(c, s, placar);
+  c.queue.shift(); pump(c);
   return out;
 }
 

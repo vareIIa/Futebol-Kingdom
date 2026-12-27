@@ -113,7 +113,7 @@ Capítulo não tem data: tem gatilho. Cada um abre com um cartaz e uma cena, e f
 7. ✔ **O nome errado**: a estreia, narrada por Marlene.
 8. ✔ **O nome certo**: o primeiro gol.
 9. ✔ **Dezoito**: o bolo que veio de ônibus e o primeiro volante.
-10. ✔ **Ponto Morto**: a prova da carteira, na autoescola.
+10. ✔ **Ponto Morto**: a prova da carteira, na autoescola. Termina na baliza, que se joga.
 11. ✔ **Todo mundo é primo**: o dinheiro aparece, e a família cresce.
 12. ✔ **Mala pronta**: a troca de clube.
 13. ✔ **Taça na mesa**: o primeiro título.

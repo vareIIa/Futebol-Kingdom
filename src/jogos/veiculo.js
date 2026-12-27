@@ -60,18 +60,19 @@ export class Veiculo {
     let puxa = this.gas * Math.min(T.empurra, T.potencia / Math.max(1, au)), fF = 0, fR = 0;
     if (this.freio > 0) {
       if (this.u > 0.4) { const F = this.freio * T.freia * m * G; fF = F * (1 - T.atras); fR = F * T.atras; }
-      else puxa = this.u > -T.re ? -this.freio * T.empurra * 0.55 : 0; // parado, o freio vira ré
+      else puxa = this.u > -T.re ? -this.freio * T.empurra * 0.8 : 0; // parado, o freio vira ré
     }
     this.trava = this.freio > 0 && fR > mr * 1.02 ? macio(1.02, 1.5, fR / mr) : 0;
     fF = Math.min(fF, mf); fR = Math.min(fR, mr);
     this.gira = puxa > mr ? macio(1, 1.6, puxa / mr) : 0;
     const xr = lim(puxa - fR * sinal, -mr, mr), xf = -fF * sinal;
-    // Rodando sem gás o motor segura um pouco.
-    const segura = (T.rola + (this.gas < 0.05 ? 70 : 0) + chao.arrasto * m) * Math.sign(this.u) * Math.min(1, au / 0.6) + T.arrasto * this.u * au;
+    // Rodando sem gás o motor segura um pouco. O chão fofo segura conforme a velocidade: freia
+    // quem entra correndo, mas deixa sair quem parou nele.
+    const segura = (T.rola + (this.gas < 0.05 && puxa >= 0 ? 70 : 0) + chao.arrasto * m * (0.25 + 0.75 * macio(1.5, 8, au))) * Math.sign(this.u) * Math.min(1, au / 0.6) + T.arrasto * this.u * au;
 
     // De lado: a força nasce do ângulo entre a roda e o caminho dela, e divide a borracha com
-    // a de frear ou puxar.
-    this.af = Math.atan2(this.v + T.a * this.r, um) - this.d * sinal; this.ar = Math.atan2(this.v - T.b * this.r, um);
+    // a de frear ou puxar. (Quase parado o ângulo encolhe junto com a velocidade: roda virada não freia.)
+    this.af = Math.atan2(this.v + T.a * this.r, um) - this.d * sinal * (au / um); this.ar = Math.atan2(this.v - T.b * this.r, um);
     const curva = (al) => Math.sin(T.queda * Math.atan((al / T.pico) * Math.tan(Math.PI / 2 / T.queda)));
     const sobra = (F, M) => Math.sqrt(Math.max(0.12, 1 - (F / M) ** 2));
     const yf = -mf * curva(this.af) * sobra(xf, mf), yr = -mr * curva(this.ar) * sobra(xr, mr), cd = Math.cos(this.d), sd = Math.sin(this.d);

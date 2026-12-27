@@ -1,5 +1,6 @@
 // No estúdio dos menus (showcase.js): objetos em volta do jogador e gente dos modelos no lugar dele.
 import * as THREE from 'three';
+import { compila } from '../compila.js';
 import { modelo } from './index.js';
 import { pintura } from './pintura.js';
 import { completa, mistura, peNoChao, posa, POSES } from './pose.js';
@@ -29,7 +30,7 @@ export class Enfeites {
     const m = await modelo(it.id); if (!m) return null; const g = m.niveis[Math.min(this.nivel, m.niveis.length - 1)], o = new THREE.Mesh(g, this.material(m, it)); o.castShadow = o.receiveShadow = true;
     if (it.mao) o.rotation.y = Math.PI / 2; else { o.position.set(it.x || 0, it.y || 0, it.z || 0); o.rotation.y = it.yaw || 0; } o.scale.setScalar(it.escala || 1);
     if (!it.mao && !it.y) { const b = g.boundingBox, q = new THREE.Mesh(new THREE.PlaneGeometry((b.max.x - b.min.x) * 1.34, (b.max.z - b.min.z) * 1.34 + 0.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: manchaTex(), color: 0, transparent: true, depthWrite: false, opacity: 0.5 })); q.position.y = 0.003; q.renderOrder = 1; o.add(q); o.userData.mancha = q; }
-    o.userData.item = it; try { await this.renderer.compileAsync(o, this.camera, this.scene); } catch { /* compila na hora de desenhar */ }
+    o.userData.item = it; await compila(this.renderer, o, this.camera, this.scene);
     return o;
   }
   async set(lista) {
@@ -69,7 +70,7 @@ export class Pessoa {
   async carrega(item) {
     const vez = ++this.vez, m = await modelo(item.pessoa); if (!m || vez !== this.vez) return;
     const face = { ...m.pintura, ...item.rosto, olho: { ...m.pintura.olho, ...item.rosto?.olho }, sobr: { ...m.pintura.sobr, ...item.rosto?.sobr }, boca: { ...m.pintura.boca, ...item.rosto?.boca } }, mat = m.material({ pintura: face }); if (item.cores) mat.userData.pinta(item.cores);
-    const b = m.boneco(0, mat); b.castShadow = b.receiveShadow = true; b.scale.setScalar(item.escala || 1); try { await this.renderer.compileAsync(b, this.camera, this.scene); } catch { /* compila na hora de desenhar */ }
+    const b = m.boneco(0, mat); b.castShadow = b.receiveShadow = true; b.scale.setScalar(item.escala || 1); await compila(this.renderer, b, this.camera, this.scene);
     if (vez !== this.vez) { mat.dispose(); return; }
     this.larga(); this.corpo = b; this.mat = mat; this.face = face; this.tex.set('0|0|0', mat.userData.tinta.value); this.raiz.add(b); this.update(0);
   }

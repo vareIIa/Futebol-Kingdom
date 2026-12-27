@@ -15,27 +15,34 @@ export const LABELS = {
     skill: 'U', close: 'H', switch: 'L', start: 'Enter', finesse: 'O', chip: 'P', pause: 'Esc',
     // Menus.
     ok: 'Enter', back: 'Esc', north: 'R', west: 'F', prev: 'Q', next: 'E', pageUp: 'PgUp', pageDown: 'PgDn', turn: 'Z X', zoom: 'T', nav: '↑ ↓ ← →', horiz: '← →',
+    // Dirigindo.
+    steer: 'A D', gas: 'W', brake: 'S', look: 'C',
+    // Altinha: para quem vai a bola.
+    mira: 'W S', cima: 'W', baixo: 'S',
   },
   xbox: {
     move: 'Analógico esquerdo', sprint: 'RT', pass: 'A', through: 'Y', shoot: 'B', lob: 'X',
     skill: 'Analógico direito', close: 'LT', switch: 'LB', start: 'Menu', finesse: 'RB', chip: 'LB', pause: 'View',
     ok: 'A', back: 'B', north: 'Y', west: 'X', prev: 'LB', next: 'RB', pageUp: 'LT', pageDown: 'RT', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
+    steer: 'LS', gas: 'RT', brake: 'LT', look: 'B', mira: 'LS', cima: '↑', baixo: '↓',
   },
   ps: {
     move: 'Analógico esquerdo', sprint: 'R2', pass: CROSS, through: TRIANGLE, shoot: CIRCLE, lob: SQUARE,
     skill: 'Analógico direito', close: 'L2', switch: 'L1', start: 'Options', finesse: 'R1', chip: 'L1', pause: 'Share',
     ok: CROSS, back: CIRCLE, north: TRIANGLE, west: SQUARE, prev: 'L1', next: 'R1', pageUp: 'L2', pageDown: 'R2', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
+    steer: 'LS', gas: 'R2', brake: 'L2', look: CIRCLE, mira: 'LS', cima: '↑', baixo: '↓',
   },
   nintendo: {
     move: 'Analógico esquerdo', sprint: 'ZR', pass: 'B', through: 'X', shoot: 'A', lob: 'Y',
     skill: 'Analógico direito', close: 'ZL', switch: 'L', start: '+', finesse: 'R', chip: 'L', pause: '−',
     // Botão pela posição: o de baixo (B) confirma, o da direita (A) volta.
     ok: 'B', back: 'A', north: 'X', west: 'Y', prev: 'L', next: 'R', pageUp: 'ZL', pageDown: 'ZR', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
+    steer: 'LS', gas: 'ZR', brake: 'ZL', look: 'A', mira: 'LS', cima: '↑', baixo: '↓',
   },
 };
 export const DEVICE_NAMES = { keyboard: 'Teclado', xbox: 'Xbox', ps: 'PlayStation', nintendo: 'Nintendo' };
 
-const ROUND = new Set(['pass', 'through', 'shoot', 'lob', 'ok', 'back', 'north', 'west']);
+const ROUND = new Set(['pass', 'through', 'shoot', 'lob', 'ok', 'back', 'north', 'west', 'look']);
 
 // Um botão desenhado: tecla quadrada no teclado, redondo os quatro da frente do
 // controle, comprido os de ombro. Duas teclas no mesmo rótulo viram duas teclas.

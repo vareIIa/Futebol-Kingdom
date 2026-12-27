@@ -1,5 +1,5 @@
 // Decisão automática para cada parada: o "simular até" das telas e o robô dos testes.
-import { now, advance, choose, playScene, simulateMatch, signOffer, takeJob, answerRetire } from './flow.js';
+import { now, advance, choose, playScene, playGame, simulateMatch, signOffer, takeJob, answerRetire } from './flow.js';
 import { offerView } from './deals.js';
 
 const RANK = { reserva: 0, promessa: 1, rodizio: 2, titular: 3, estrela: 4 };
@@ -20,6 +20,7 @@ export function autoStep(c, pick = null) {
       const open = s.opcoes.filter((x) => x.can), sum = open.map((x) => x.hints.reduce((v, h) => v + h.dir * h.size, 0));
       playScene(c, (pick ? open[pick(open.length)] : open[sum.indexOf(Math.max(...sum))]).index); break;
     }
+    case 'jogo': playGame(c); break;
     case 'offers': { const o = pick ? s.offers[pick(s.offers.length)] : s.offers.slice().sort((a, b) => taste(b) - taste(a))[0]; signOffer(c, o.id); break; }
     case 'offer': {
       const p = c.players[c.me.id], best = c.me.offers.filter((o) => o.kind === 'compra').map((o) => offerView(c, o)).sort((a, b) => taste(b) - taste(a))[0];

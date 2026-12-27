@@ -25,7 +25,7 @@ export function setOptions(c, o) {
 }
 
 // ---------- andamento ----------
-export { now, advance, choose, playScene, matchSpec, applyMatch, simulateMatch, openLive, playLive, liveView, subLive, tacticsLive, closeLive, answerRetire, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
+export { now, advance, choose, playScene, playGame, matchSpec, applyMatch, simulateMatch, openLive, playLive, liveView, subLive, tacticsLive, closeLive, answerRetire, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
 export { skipTo, autoStep } from './auto.js';
 
 // ---------- jogador ----------

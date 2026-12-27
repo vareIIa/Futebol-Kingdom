@@ -10,6 +10,13 @@ import { entre, giro } from './pista.js';
 
 const lim = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// Que ritmo fecha a volta num tempo (s): medido volta a volta em tools/jogos.html.
+const VOLTAS = [[37.9, 1.05], [38.2, 1], [38.9, 0.95], [39.8, 0.9], [40.8, 0.85], [41.95, 0.8], [43.2, 0.75], [44.6, 0.7], [46.2, 0.65], [48, 0.6], [50, 0.55], [52.3, 0.5]];
+export function ritmoDe(t) {
+  const i = lim(VOLTAS.findIndex(([v]) => v >= t), 1, VOLTAS.length - 1), [a, x] = VOLTAS[i - 1], [b, y] = VOLTAS[i];
+  return x + (y - x) * lim((t - a) / (b - a), 0, 1);
+}
+
 export class Piloto {
   constructor(P, { ritmo = 0.95, coragem = 0.5, mao = 0.7, seed = 1 } = {}) {
     Object.assign(this, { P, ritmo, coragem, mao, r: rng(seed) });

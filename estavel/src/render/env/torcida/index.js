@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { TEAMS } from '../../../config.js';
 import { rng, tagEnv } from '../common.js';
-import { ANGULOS, DEPE, FIG, GENTE, PASSO, SENTADAS, fotografa } from './atlas.js';
+import { ANGULOS, DEPE, FIG, PASSO, SENTADAS, fotografa } from './atlas.js';
 import { lugares } from './lugares.js';
 
 const PELE = [0xf0c8a6, 0xdca57c, 0xc08a5e, 0x9c6640, 0x75492d, 0x543322], CABELO = [0x17110e, 0x2a1c13, 0x4a3020, 0x7a5432, 0xb08a4e, 0x8c8c8c];
@@ -13,8 +13,10 @@ const NEUTRO = [0xe9e9e6, 0x23262d, 0x5d6672, 0xb4bcc4, 0x7d5238, 0x33425f, 0x4d
 const COMUM = 'vec3 lin(vec3 c) { return pow(c, vec3(2.2)); } float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }';
 
 export class Crowd {
-  constructor(scene, renderer, faixas = null) { // faixas([cores 0], [cores 1]): pinta o que mais leva a cor das torcidas
-    const L = lugares(), P = L.filter((q) => !q.vazio), n = P.length, R = rng(43); this.count = n; this.gente = P;
+  // faixas([cores 0], [cores 1]): pinta o que mais leva a cor das torcidas · L: outra arquibancada
+  // que não a do estádio, no formato de lugares.js
+  constructor(scene, renderer, faixas = null, L = lugares()) {
+    const P = L.filter((q) => !q.vazio), n = P.length, R = rng(43); this.count = n; this.gente = P;
     this.uniforms = { uTime: { value: 0 }, uExcite: { value: 0.2 }, uJump0: { value: 0 }, uJump1: { value: 0 }, uShade: { value: 1 }, tForma: { value: null }, tParte: { value: null }, uCorte: { value: 0.02 } };
     this.jump = [0, 0]; this.faixas = faixas; this.junto = []; // quem mais ouve setTeams, celebrate e update (a beira do campo)
 
@@ -151,6 +153,9 @@ export class Crowd {
     for (const i of [0, 2]) { const [a, b] = [this.corBandeira.value[i], this.corBandeira.value[i + 1]]; if (Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 0.25) b.setHex(a.r + a.g + a.b > 1.5 ? 0x15181e : claro); }
     this.faixas?.([main[0], second?.[0] ?? claro], [main[1], second?.[1] ?? claro]);
   }
+
+  // Fora do estádio, uma camisa para cada um: f(i) devolve a cor.
+  tinge(f) { this.gente.forEach((q, i) => { const h = f(i); this.cor[i * 4] = (h >> 16) & 255; this.cor[i * 4 + 1] = (h >> 8) & 255; this.cor[i * 4 + 2] = h & 255; }); this.figuras.geometry.attributes.aCor.needsUpdate = true; }
 
   // Cores conforme os times da partida: kit = { shirt, shorts, socks, gk }.
   // A torcida 0 fica na ponta x < 0 e na metade x < 0 das laterais.

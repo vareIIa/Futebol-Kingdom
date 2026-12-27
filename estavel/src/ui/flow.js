@@ -28,10 +28,14 @@
 //   page(dir, params)       gatilhos fora de tabela; devolve true se mudou algo
 //   mount(params, el)       depois de cada desenho, com o HTML já na página
 //   tick(dt, params)        uma vez por quadro, com a tela aberta
+//   joga(inp, params)       a tela é um jogo: recebe os comandos crus de cada quadro (input.js) e
+//                           devolve true se eles são dela; aí o menu não anda
 //   theme(params)           → time, tema de theme.js, null (cores do jogo) ou undefined (mantém)
 //   music           cena da trilha (audio/music.js), ou função(params) que a devolve; sem
 //                   ela, 'leitura' nos menus e silêncio com partida atrás
 //   scene(params)           → cena de palco.js · 'field' (campo à mostra) · nada: só o degradê
+//   vista(params)           → outro mundo no lugar da cena: { update(dt), render(), dispose() },
+//                           ou null. Quem descarta é o fluxo, quando a tinta cobre a troca
 //
 // go() empilha, então "voltar" funciona igual em qualquer caminho. Diálogos são
 // telas também: flow.modal(tela, params) devolve uma Promise resolvida por done().
@@ -67,6 +71,7 @@ export class Flow {
     this.family = 'keyboard';
     this.wipe = null;   // { t, dir, done, old } da transição em curso
     this.field = false; // campo à mostra atrás da tela
+    this.vista = null;  // mundo próprio da tela aberta (def.vista), desenhado por main.js
     this.overMatch = () => false; // main.js: há partida atrás (pausa, intervalo, fim)?
 
     const P = this.panel;
@@ -149,6 +154,7 @@ export class Flow {
     while (this.modals.length) this.done(null);
     if (this.def && this.def.leave) this.def.leave(this.params);
     if (this.wipe) this.endWipe();
+    this.olha(null);
     this.stack = []; this.cur = null; this.params = {};
     this.root.classList.remove('show'); this.panel.clear(); this.bar.replaceChildren(); this.hintKey = '';
   }
@@ -224,12 +230,15 @@ export class Flow {
     if (!this.cur) return;
     this.theme = this.nextTheme();
     applyTheme(this.root, this.theme); applyTheme(this.notes, this.theme);
-    const s = this.def.scene ? this.def.scene(this.params) : null;
+    this.olha(this.def.vista ? this.def.vista(this.params) : null);
+    const s = this.def.scene && !this.vista ? this.def.scene(this.params) : null;
     this.field = this.overMatch() || s === 'field';
     this.root.classList.toggle('no-campo', this.field);
-    if (this.palco) { this.palco.hide(this.field); if (!this.field) this.palco.set(this.theme, s); }
+    if (this.palco) { this.palco.hide(this.field || !!this.vista); if (!this.field && !this.vista) this.palco.set(this.theme, s); }
     this.hints(); // a cena decide se dá para girar o boneco
   }
+
+  olha(v) { if (this.vista && this.vista !== v) this.vista.dispose(); this.vista = v || null; }
 
   // Barra de comandos: o que cada botão faz agora, no dispositivo em uso.
   hints() {
@@ -241,7 +250,7 @@ export class Flow {
     const x = def.extra ? def.extra(params, el) || {} : {};
     for (const b of ['west', 'north', 'zoom']) if (x[b]) list.push({ btn: b, label: x[b].label, act: `__${b}`, off: x[b].off });
     if (el && el.closest('[data-table]')) list.push({ btn: 'pageDown', label: 'Pular página', act: '__page' });
-    if (!this.modals.length && this.palco && this.palco.scene && this.palco.scene.models && !this.field && !this.overMatch()) list.push({ btn: 'turn', label: 'Girar', plain: true });
+    if (!this.modals.length && this.palco && this.palco.scene && this.palco.scene.models && !this.field && !this.vista && !this.overMatch()) list.push({ btn: 'turn', label: 'Girar', plain: true });
     // Start só aparece se faz algo que o confirmar não faz agora. No teclado os dois são
     // Enter: ele só chega ao Start com o foco num item que não responde.
     const say = (label) => (typeof label === 'function' ? label(params) : label), start = say(def.startLabel);
@@ -318,6 +327,7 @@ export class Flow {
     const a = this.active, P = this.panel;
     if (!a) return;
     if (a.def.any) { if (inp.anyPressed || inp.okPressed || inp.startPressed || inp.backPressed) this.any(); return; }
+    if (a.def.joga && a.def.joga(inp, a.params)) return;
     if (inp.spinX) this.turn(inp.spinX * 0.055);
     if (inp.spinZ) { if (a.def.zoom) a.def.zoom(inp.spinZ, a.params); else P.scroll(inp.spinZ * 16); }
     if (inp.tabDir) { if (!this.stepTab(inp.tabDir) && a.def.shoulder) { a.def.shoulder(inp.tabDir, a.params, P.focused); this.play('change', inp.tabDir); this.refresh(); } }

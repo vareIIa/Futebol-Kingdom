@@ -3,6 +3,7 @@
 //   elenco(run, quem, s, lugar)   item da vitrine de alguém da cena (s: K.now da cena)
 //   eu(run, mais)                 o usuário de roupa de rua · euNo(run, lugar, mais): com a
 //                                 roupa que o lugar pede (vestiário, treino, rua)
+//   deRua(run, p)                 alguém do elenco com a roupa de rua dele
 //   COR[quem]                     a cor de cada um: etiqueta da fala e fundo da foto do celular
 //   foto(quem)                    miniatura de perfil, ou '' de quem não tem
 import { SKINS, lookFromSeed } from '../../../../data/looks.js';
@@ -43,6 +44,8 @@ export function euNo(run, lugar, mais = {}) {
 const BINHO = { ...lookFromSeed(47), skin: 8, hair: { style: 'degrade', color: 0 }, beard: { style: 'nada', color: 0 } };
 const ROUPA_DO_BINHO = roupaDe({ cima: ['listrada', 1], baixo: ['tactel', 2], pe: ['feira', 0], cabeca: ['aba_reta', 2], rosto: null, pescoco: null, pulso: ['camelo', 0] });
 const BRANCO = { cor: 0xd9dbdc, cor2: 0xf6f7f7 };
+export const deRua = (run, p, mais = {}) => doll(run, p.id, { pose: 'conversa', look: rua(p.look, sorteada(p.id + p.name)), height: p.height, ...mais });
+export const binho = () => FIXOS.binho();
 const pele = (run) => SKINS[run.c.players[run.c.me.id].look.skin ?? 6];
 
 const FIXOS = {

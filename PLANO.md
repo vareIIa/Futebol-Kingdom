@@ -347,10 +347,21 @@ Como funciona está em `docs/vida.md`; quem é quem, o tom e o prompt para escre
 - **Carreira salva** na versão anterior abre com a vida montada a partir do que já tinha.
 - **Números**: nenhuma tela ou cena com texto cortado em 16:9 e 4:3; motor com mais de 440 mil conferências sem falha; oito carreiras antigas levadas até a aposentadoria; partida inteira sem erro nem salto de bola, no mesmo custo por quadro de antes (metade dos quadros em até 2,7 ms, 95% em até 8,6 ms).
 
+### Programas para jogar (27 de dezembro)
+
+Quatro programas da cidade saíram do texto e viraram jogo, com 3D, som e física próprios. O guia é `docs/jogos.md`.
+
+- **Kart com o elenco**: três voltas contra cinco colegas numa pista de 552 m, largando em último. A turma fica mais rápida quando ele ganha.
+- **Recorde da pista**: três voltas contra o fantasma da melhor dele, três placas e o “impossível” de 38s90.
+- **Prova da baliza**: entra no fim da cena da carteira; reprovado, refaz quando quiser. O instrutor fala na hora de virar o volante.
+- **Altinha na laje**: um botão para cada parte do corpo, no tempo do samba. Acendem os telhados, junta gente e entra um instrumento a cada nível.
+- Todos com cartaz, pausa, resultado e um botão para resolver sem jogar. Funcionam no teclado e no controle.
+- **Números**: bola da altinha sem salto (maior passo entre dois quadros: 12 cm em 3.600 quadros); 1,5 a 2,2 ms de placa de vídeo por quadro, da qualidade baixa à alta; a memória volta ao que era ao sair; motor da carreira com 13.532 conferências sem falha; 33 cenas e os quatro programas sem texto cortado; partida inteira sem erro.
+
 ### Fila da próxima etapa
 
 - **Cidade**: hoje é um mapa com lugares para entrar. Andar e dirigir por ela em 3D seria outra etapa, e das grandes.
-- **Programas para jogar**: pelada, kart e prova da carteira se resolvem em texto e sorteio; são os primeiros candidatos a virar minijogo.
+- **Mais programas para jogar**: a pelada do campinho e os cem chutes de fora da área ainda são texto e sorteio; os dois podem usar o campo e os bonecos da partida.
 - **História**: os passos 4 e 5 de cada fio (dez cenas) estão no guia e ainda não no jogo.
 - **Modelos 3D**: faltam 23 dos 33; a ordem do que mais rende está em `docs/modelos-ia.md`.
 - **Dribles**: em quadros isolados a chuteira ainda entra na bola (até 7 cm, no chapéu de costas), e a cada quatro dribles um pé vai e volta rápido demais por um ou dois quadros.
@@ -360,7 +371,7 @@ Como funciona está em `docs/vida.md`; quem é quem, o tom e o prompt para escre
 
 ### Pendências conhecidas
 
-- **Só o usuário julga**: som, trilha e a sensação do controle físico (testado só por comandos simulados).
+- **Só o usuário julga**: som, trilha e a sensação do controle físico (testado só por comandos simulados), agora também a do volante no kart e na baliza e a do ritmo na altinha.
 - **Fluidez em sessão longa**: medido o custo por quadro com a janela escondida, não uma hora de jogo na tela.
 - **Fácil**: a IA quase não finaliza contra quem pressiona.
 - **Goleiro personagem**: a criação não oferece goleiro na carreira de jogador.

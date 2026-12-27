@@ -71,6 +71,7 @@ const KB_AIM_HOLD = 0.5;
 
 const DEAD_IN = 0.16;  // zona morta radial interna (absorve folga/drift do analógico)
 const DEAD_OUT = 0.05; // zona externa: muitos analógicos não chegam a 1.0 exato
+const DEAD_VOL = 0.1;  // zona morta do volante (analógico só na horizontal), mais fina que a de andar
 const TRIG_ON = 0.35;  // gatilho analógico conta como apertado a partir daqui...
 const TRIG_OFF = 0.25; // ...e só solta abaixo disto (histerese evita "tremer")
 
@@ -187,6 +188,7 @@ export class Input {
     this.released = blank();
     this.padMove = [0, 0];
     this.padAim = [0, 0];   // analógico direito do controle ativo, a cada leitura
+    this.padDrive = [0, 0, 0]; // volante, acelerador e freio do controle ativo
     this.flick = null;
     // Teclado: rumo antes de apertar U, quando U foi apertado e se estava apertado.
     this.kbLastMove = [0, 0]; this.kbAimAt = 0; this.kbAimWas = false;
@@ -287,6 +289,7 @@ export class Input {
         v = typeof b === 'number' ? b : (typeof b.value === 'number' ? b.value : 0);
         if (!(v > 0) && b.pressed) v = 1; // controle que só informa pressed
       }
+      rec.forca[key] = Math.max(0, Math.min(1, ((v || 0) - 0.06) / 0.88));
       const on = rec.trig[key] ? v > TRIG_OFF : v >= TRIG_ON;
       rec.trig[key] = !!on;
       return !!on;
@@ -297,6 +300,9 @@ export class Input {
     st.close = trigger(P.l2, 'l2');
     st.sprint = trigger(P.r2, 'r2');
     st.pagePrev = st.close; st.pageNext = st.sprint;
+    // Volante e pedais, para o que se dirige: a força do gatilho e o analógico só na horizontal.
+    const lx = X[P.lx] || 0, vira = Math.min(1, Math.max(0, Math.abs(lx) - DEAD_VOL) / (0.94 - DEAD_VOL)) ** 1.3;
+    st.steer = vira ? Math.sign(lx) * vira : 0; st.gas = rec.forca.r2; st.brake = rec.forca.l2;
 
     let [mx, mz] = stick(X[P.lx] || 0, X[P.ly] || 0);
     if (!mx && !mz) {
@@ -316,6 +322,7 @@ export class Input {
         dx = Math.round(X[P.dpadAxes[0]] || 0);
         dz = Math.round(X[P.dpadAxes[1]] || 0);
       }
+      if (dx) st.steer = Math.sign(dx);
       const len = Math.hypot(dx, dz);
       if (len) { mx = dx / len; mz = dz / len; } // diagonal com módulo 1
     }
@@ -346,7 +353,7 @@ export class Input {
         rec = {
           index: gp.index, id: gp.id, name, family: familyOf(gp.id, vendor), profile, guessed,
           prev: null, cur: null, edges: [], mask: null, moveMask: false,
-          trig: { l2: false, r2: false }, armed: new Set(), hatAxis: -1, lastInput: 0,
+          trig: { l2: false, r2: false }, forca: { l2: 0, r2: 0 }, armed: new Set(), hatAxis: -1, lastInput: 0,
           flickArmed: false, flick: null, // analógico direito: só dispara depois de voltar ao centro
         };
         this.pads.set(gp.index, rec);
@@ -361,7 +368,7 @@ export class Input {
         if (!this.active && !byFresh) byFresh = rec;
       }
       for (const a of rec.mask) { if (st[a]) st[a] = false; else rec.mask.delete(a); }
-      if (rec.moveMask) { if (st.mx || st.mz) st.mx = st.mz = 0; else rec.moveMask = false; }
+      if (rec.moveMask) { if (st.mx || st.mz) st.mx = st.mz = st.steer = 0; else rec.moveMask = false; }
 
       rec.edges = ACTIONS.filter((a) => st[a] && !rec.prev[a]);
       const startedMoving = !!(st.mx || st.mz) && !(rec.prev.mx || rec.prev.mz);
@@ -396,11 +403,13 @@ export class Input {
       for (const a of act.edges) { this.pressed[a] = true; this.anyEdge = true; }
       this.padMove = [act.cur.mx, act.cur.mz];
       this.padAim = [act.cur.sx, act.cur.sz];
+      this.padDrive = [act.cur.steer, act.cur.gas, act.cur.brake];
       if (act.flick) this.flick = act.flick;
     } else {
       for (const a of ACTIONS) this.pad[a] = false;
       this.padMove = [0, 0];
       this.padAim = [0, 0];
+      this.padDrive = [0, 0, 0];
     }
     for (const r of this.pads.values()) { r.edges = []; r.flick = null; } // borda já entregue (ou de controle inativo)
     this.combine();
@@ -418,6 +427,7 @@ export class Input {
       if (KEYS.right.includes(c)) moveX = 1; else if (KEYS.left.includes(c)) moveX = -1;
       else if (KEYS.down.includes(c)) moveZ = 1; else if (KEYS.up.includes(c)) moveZ = -1;
     }
+    const kx = moveX, kz = moveZ;
     if (moveX && moveZ) { moveX *= Math.SQRT1_2; moveZ *= Math.SQRT1_2; } // diagonal com módulo 1
     const now = performance.now() / 1000;
     // Teclado: U segurado transforma WASD no analógico direito; o jogador
@@ -436,7 +446,7 @@ export class Input {
     const [sx, sz] = this.padAim;
     if (sx || sz) { aimX = sx; aimZ = sz; }
 
-    const p = this.pressed, h = this.held, r = this.released;
+    const p = this.pressed, h = this.held, r = this.released, [volante, gas, freio] = this.padDrive;
     // Toque de LB / RB (CUE_TAP): sai na soltura, se nada estragou no meio.
     const busy = CUE_SPOIL.some((a) => p[a] || h[a]) || !!this.flick || Math.hypot(aimX, aimZ) > 0.5;
     const cue = { chip: false, finesse: false };
@@ -482,6 +492,11 @@ export class Input {
       // soltura: LB / P pede a corrida em profundidade, RB / O chama para vir
       // buscar. A simulação só atende com a bola no pé e sem chute carregando.
       cueRun: cue.chip, cueShort: cue.finesse,
+      // Dirigindo (programas da cidade): volante de -1 a 1, pedais de 0 a 1 e olhar para trás.
+      // No controle, A e X valem pedal inteiro; no teclado, WASD ou setas, com Espaço no freio.
+      steer: volante || kx,
+      gas: Math.max(gas, this.pad.pass || kz < 0 ? 1 : 0), brake: Math.max(freio, this.pad.lob || kz > 0 || k.has('Space') ? 1 : 0),
+      lookBack: this.pad.shoot || k.has('KeyC') || k.has('KeyL'),
       // Só para menus (campos novos; os de cima não mudam): direção com repetição
       // (-1/0/1 em cada eixo, um por vez), confirmar e voltar.
       navX: 0, navZ: 0,

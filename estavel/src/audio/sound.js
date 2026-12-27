@@ -5,7 +5,8 @@
 // em silêncio, sem aviso no console.
 //
 // Cadeia: cada som → bus (efeitos | torcida → jogo; interface; música) → master (volume/mudo)
-// → compressor → saída. Cada bus tem o volume da opção dele; a pausa cala só o jogo.
+// → compressor → saída. Cada bus tem o volume da opção dele; a pausa cala só o jogo. `fora` é o
+// canal dos jogos da cidade: volume dos efeitos, mas soa com o campo calado.
 // from(pan) escolhe de que lado da tela saem os efeitos tocados em seguida.
 
 import { TESTE, store } from '../core/store.js';
@@ -127,6 +128,7 @@ export class Sound {
     const lift = ctx.createGain(); lift.gain.value = Math.SQRT2; lift.connect(this.sfx); // (o panorâmico tira 3 dB do centro)
     this.sides = PANS.map((v) => { const p = ctx.createStereoPanner(); p.pan.value = v; p.connect(lift); return p; });
     this.dest = this.sides[2];
+    this.fora = bus('sfx', this.master);
     this.crowdBus = bus('crowd', this.game);
     this.ui = bus('ui', this.master);
     this.music = bus('music', this.master); // trilha dos menus (music.js)
@@ -186,7 +188,7 @@ export class Sound {
   setBus(name, v) {
     this.buses[name] = Math.min(1, Math.max(0, v));
     const node = { sfx: this.sfx, crowd: this.crowdBus, ui: this.ui, music: this.music }[name];
-    if (node && this.ctx) node.gain.setTargetAtTime(BUS_GAIN[name] * this.buses[name], this.ctx.currentTime, 0.03);
+    if (this.ctx) for (const g of name === 'sfx' ? [node, this.fora] : [node]) if (g) g.gain.setTargetAtTime(BUS_GAIN[name] * this.buses[name], this.ctx.currentTime, 0.03);
     this.save();
   }
 

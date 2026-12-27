@@ -219,7 +219,7 @@ function menuInput(inp) {
 }
 
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // o relógio do navegador pode vir um pouco atrasado
   last = now;
   input.poll(); // lê o controle todo quadro: toques curtos entre ticks não se perdem
 
@@ -251,6 +251,8 @@ function present(dt, alpha) {
   if (opening) updateOpening(dt);
   music.setScene(flow.music || (state === 'menu' && flow.cur ? 'leitura' : 'fora'));
 
+  // Tela com mundo próprio (kart, baliza, altinha): ele anda e se desenha no lugar de tudo.
+  if (state === 'menu' && flow.vista) { flow.vista.update(dt); flow.vista.render(); return; }
   // Menus: a vitrine, ou nada (o palco cobre a tela toda). O campo só é desenhado
   // para a tela que o mostra (opções de imagem).
   if (state === 'menu' && !flow.field) { if (showcase.active) { showcase.update(dt); showcase.render(); } return; }

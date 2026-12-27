@@ -31,7 +31,7 @@ import { ATOS } from '../src/career/passeios.js';
 import { MIN_SQUAD, MAX_SQUAD, MIN_GK } from '../src/career/market.js';
 import { newWorld } from '../src/career/flow.js';
 import { budgetOf } from '../src/career/finance.js';
-import { sideOf, buildSpec, runSim, settleReport } from '../src/career/match.js';
+import { sideOf, buildSpec, runSim } from '../src/career/match.js';
 import { Match, IDLE_INPUT } from '../src/sim/match.js';
 import { Stats } from '../src/ui/stats.js';
 import { soloBot } from './partida.js';
@@ -131,10 +131,20 @@ function live(c, r, one) {
     if (!a) continue;
     const o = K.doAct(c, a.id, a.modos ? Math.floor(r() * a.modos.length) : 0);
     check(o.ok === a.can, 'ato trancado abriu, ou o contrário', [a.id, a.why, o.message]);
-    if (o.ok) { atos[a.id] = (atos[a.id] || 0) + 1; check(c.me.life.free === free - a.folga, 'folga não gastou', a.id); if (!o.scene) { const b = scan(o); check(o.text && !b.length, 'ato com texto quebrado', b); } }
+    if (o.ok) { atos[a.id] = (atos[a.id] || 0) + 1; check(c.me.life.free === free - a.folga, 'folga não gastou', a.id); if (o.jogo) joga(c, r); else if (!o.scene) { const b = scan(o); check(o.text && !b.length, 'ato com texto quebrado', b); } }
   }
 }
-const atos = {}, one_ = (r, l) => l[Math.floor(r() * l.length)];
+// Programa que se joga, com um placar ao acaso: bom, ruim, largado no meio ou resolvido no sorteio.
+const PLACAR = {
+  kart: (r) => ({ pos: 1 + Math.floor(r() * 6), melhor: Math.round(3850 + r() * 900), rival: 'Caneco' }), recorde: (r) => ({ melhor: Math.round(3830 + r() * 900), volta: { hz: 5, d: [1, 2, 3] } }),
+  baliza: (r) => ({ ok: r() < 0.6, toques: 0, manobras: 1 + Math.floor(r() * 3) }), altinha: (r) => ({ toques: Math.floor(r() * 100) }),
+};
+function joga(c, r) {
+  const s = K.now(c), b = scan(s, 'jogo'); check(s.type === 'jogo' && s.titulo && !b.length, 'programa com texto quebrado', b);
+  const o = K.playGame(c, r() < 0.2 ? null : r() < 0.15 ? { desistiu: true, toques: 0, melhor: 0, ok: false } : PLACAR[s.jogo](r)), e = scan(o);
+  check(o.ok && o.text && !e.length, 'fim de programa quebrado', [s.jogo, e]); jogos[s.jogo] = (jogos[s.jogo] || 0) + 1;
+}
+const jogos = {}, atos = {}, one_ = (r, l) => l[Math.floor(r() * l.length)];
 // Mexe em tudo que o usuário poderia mexer numa semana, ao acaso.
 function chaos(c, r) {
   const n = (k) => Math.floor(r() * k), one = (l) => l[n(l.length)];
@@ -284,8 +294,9 @@ const TESTS = {
         const t = K.now(c), b = scan(t, t.id || t.type); check(!b.length, 'parada com texto quebrado', b);
         if (t.type === 'scene') {
           check(t.opcoes.length >= 2 && t.opcoes.some((o) => o.can), 'cena sem saída', t.id);
-          const o = K.playScene(c, one_(r, t.opcoes.filter((q) => q.can)).index), e = scan(o); check(o.ok && !e.length, 'resposta quebrada', [t.id, e]);
-        } else {
+          const o = K.playScene(c, one_(r, t.opcoes.filter((q) => q.can)).index), e = scan(o); check(o.ok && !e.length, 'resposta quebrada', [t.id, e]); if (o.jogo) joga(c, r);
+        } else if (t.type === 'jogo') joga(c, r);
+        else {
           if (t.type === 'week') { chaos(c, r); if (i % 60 === 0) for (const v of readAll(c)) { const e = scan(v); check(!e.length, 'consulta quebrada', e); } }
           if (t.type === 'season') { F.push(c.me.life.fol); M.push(`${K.money(c.me.cash)} (${K.money(c.players[c.me.id].wage)}, ${c.players[c.me.id].ovr})`); }
           Object.assign(got, c.me.life.got); K.autoStep(c, (k) => Math.floor(r() * k));
@@ -296,7 +307,7 @@ const TESTS = {
       for (const id in c.me.life.seen) seen[id] = (seen[id] || 0) + 1;
     }
     const every = [...PRINCIPAL, ...CENAS_DOS_FIOS].map((q) => q.id);
-    R.numbers.cenas = seen; R.numbers.cenasNuncaVistas = every.filter((id) => !seen[id]); R.numbers.recadosNuncaVistos = RECADOS.map((q) => q.id).filter((id) => !(id in got)); R.numbers.atos = { ...atos }; R.numbers.atosNuncaFeitos = ATOS.map((a) => a.id).filter((id) => !atos[id] && !ATOS.find((a) => a.id === id).cena);
+    R.numbers.cenas = seen; R.numbers.cenasNuncaVistas = every.filter((id) => !seen[id]); R.numbers.recadosNuncaVistos = RECADOS.map((q) => q.id).filter((id) => !(id in got)); R.numbers.atos = { ...atos }; R.numbers.jogos = { ...jogos }; R.numbers.atosNuncaFeitos = ATOS.map((a) => a.id).filter((id) => !atos[id] && !ATOS.find((a) => a.id === id).cena);
     R.numbers.seguidores = fol; R.numbers.dinheiroSalarioNota = cash;
   },
   // Mesma semente e mesmas escolhas dão o mesmo estado; salvar e abrir não muda nada.
