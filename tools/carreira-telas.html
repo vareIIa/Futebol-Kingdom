@@ -5,12 +5,15 @@
      T.passeio(n) usa as telas por n paradas (como quem joga) e resume tempo e cortes.
      T.vida(n) vive n semanas na cidade: lugares, portas, lojas, celular, conversas e cenas.
      T.cenas() mostra a história inteira, com cada resposta, sem esperar a hora de cada cena.
+     T.rua(semente) começa no bairro (docs/terra-batida.md); T.ate('placar') anda nele;
+     T.bairro(semente) joga a fase inteira pelos botões, da primeira cena ao contrato.
+     ?faz=T.rua(7) roda uma linha ao abrir, para fotografar a tela sem janela.
      T.programas() passa pelo cartaz e pelo resultado de cada jogo da cidade, sem jogar (o 3D é em jogo3d.html). -->
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><title>Carreira: telas</title>
   <link rel="stylesheet" href="../src/ui/css/tokens.css"><link rel="stylesheet" href="../src/ui/css/componentes.css"><link rel="stylesheet" href="../src/ui/css/telas.css">
-  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/vida.css"><link rel="stylesheet" href="../src/ui/css/jogos.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css">
+  <link rel="stylesheet" href="../src/ui/css/partida.css"><link rel="stylesheet" href="../src/ui/css/craque.css"><link rel="stylesheet" href="../src/ui/css/carreira.css"><link rel="stylesheet" href="../src/ui/css/vida.css"><link rel="stylesheet" href="../src/ui/css/jogos.css"><link rel="stylesheet" href="../src/ui/css/tecnico.css"><link rel="stylesheet" href="../src/ui/css/clube.css"><link rel="stylesheet" href="../src/ui/css/rua.css">
   <style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 </head>
@@ -20,6 +23,7 @@
   import { Palco } from '../src/ui/palco.js';
   import { registerScreens } from '../src/ui/screens/index.js';
   import { loadSetup } from '../src/ui/setup.js';
+  import { fontReady } from '../src/ui/type.js';
   import { PRINCIPAL } from '../src/career/historia.js';
   import { CENAS_DOS_FIOS } from '../src/career/fios.js';
   import { sceneStop } from '../src/career/cenas.js';
@@ -37,6 +41,7 @@
   window.T = {
     flow, app, run, K, andar,
     novo(seed = 7, player = bravo) { run.open(K.newCareer({ mode: 'player', seed, player }), 1); andar(1); return run.s.type; },
+    rua: (seed = 7, mais = {}) => T.novo(seed, { ...bravo, comeco: 'rua', coracao: 'mare', ...mais }),
     tecnico(seed = 7, clubId = 'mare') { run.open(K.newCareer({ mode: 'manager', seed, manager: { first: 'Rui', last: 'Prado', nick: '', look: { seed: 8 } }, clubId }), 2); andar(1); return run.s.type; },
     ate(tipo, max = 6000) { for (let i = 0; i < max && ![tipo, 'over'].includes(K.now(run.c).type); i++) K.autoStep(run.c); run.step(); andar(1); return `${run.s.type} ${run.s.year}/${run.s.week}`; },
     semanas(n) { for (let k = 0; k < n; k++) { do K.autoStep(run.c); while (K.now(run.c).type !== 'week' && K.now(run.c).type !== 'over'); } run.step(); andar(1); return `${run.s.type} ${run.s.year}/${run.s.week}`; },
@@ -75,7 +80,25 @@
       if (flow.cur === 'car-peneira') foco('simular'); else if (flow.cur === 'car-jogo') foco('simular'); else if (flow.cur === 'car-programa') foco(flow.params.out ? 'segue' : 'pula'); else if (flow.cur === 'car-negocio') foco(flow.box.querySelector('[data-nav="next"]') ? 'next' : 'sign');
       else if (flow.cur === 'car-cena') { const o = navs(/^o\d/).filter((e) => !e.dataset.off); if (o.length) foco(sorte(o).dataset.nav); }
       else if (flow.cur === 'car-semana') foco('go'); else if (flow.cur === 'car-evento') { const r = [...flow.box.querySelectorAll('.resposta')]; if (r.length) foco(r[Math.floor(Math.random() * r.length)].dataset.nav); }
+      else if (flow.cur === 'car-rua-jogo') foco('simular'); else if (flow.cur === 'car-placar') { const g = navs(/^p:/).filter((e) => !e.dataset.off); foco(g.length ? sorte(g).dataset.nav : 'segue'); }
+      else if (flow.cur === 'car-mural') {
+        const livres = flow.params.s.turnos.filter((q) => !q.k).length, bons = navs(/^c:/).filter((e) => !e.dataset.off);
+        if (livres > 2 && Math.random() < 0.4) { flow.press('west'); return; }
+        foco(livres && bons.length && Math.random() < 0.9 ? sorte(bons).dataset.nav : 'toca');
+      }
       flow.press('ok');
+    },
+    // O bairro inteiro pelos botões: por tela, quantas vezes, texto cortado e item que o direcional não alcança.
+    bairro(seed = 7, mais = {}) {
+      const R = {}; T.rua(seed, mais); let i = 0, parado = 0, antes = '';
+      for (; i < 1500 && run.c.me.rua && run.s.type !== 'over' && parado < 40; i++) {
+        andar(1);
+        const nome = `${flow.cur}${flow.modals.length ? '/dialogo' : flow.params.fase ? `/${flow.params.fase}` : ''}`, novo = !R[nome], r = (R[nome] ||= { vezes: 0, cortes: new Set(), presos: [] }), agora = `${nome} ${run.s.type} ${run.c.me.rua.semana} ${flow.box.textContent.length}`;
+        r.vezes++; for (const x of T.cortes()) r.cortes.add(x);
+        if (novo) { const f = flow.focusId(); r.presos = T.presos(); flow.panel.focusId(f); }
+        parado = agora === antes ? parado + 1 : 0; antes = agora; T.toque();
+      }
+      return { toques: i, parou: `${flow.cur} ${run.s.type}`, clube: run.c.clubId, telas: Object.fromEntries(Object.entries(R).map(([k, r]) => [k, [r.vezes, [...r.cortes].slice(0, 6), r.presos]])) };
     },
     cenas(seed = 7) {
       const out = {};
@@ -151,6 +174,7 @@
       return { parou: `${flow.cur} ${run.s && run.s.year}/${run.s && run.s.week}`, toques: toques.slice(1), telas: Object.fromEntries(Object.entries(R).map(([k2, r]) => [k2, [r.vezes, r.ms, [...r.cortes].slice(0, 6)]])) };
     },
   };
+  const faz = new URLSearchParams(location.search).get('faz'); if (faz) fontReady.then(() => new Function('T', faz)(T)); // com a letra certa, para as medidas valerem
 </script>
 </body>
 </html>

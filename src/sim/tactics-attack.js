@@ -8,13 +8,15 @@
 // fica cada um depende da bola, da linha deles e do momento da jogada. O time os
 // reparte de uma vez, pelo menor custo: quem está mais perto, quanto a função
 // combina com o lugar, e uma folga para quem já estava nele.
-import { PITCH, PLAYER, TACTICS as TC } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, TACTICS as TC } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp, distPointSeg } from './util.js';
 import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { fnIndex, fnOf, tacState, withFn } from './tactics.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, RENTE = HW - 3.2;
+const DA_LINHA = 3.2; // quem abre cola a isto da linha lateral
 
 const V = (k, s = 0) => ({ k, s });
 const QUATRO = [V('cb', -1), V('cb', 1), V('lat', -1), V('lat', 1), V('ponta', -1), V('ponta', 1), V('pivo'), V('apoio'), V('elo'), V('nove')];
@@ -123,6 +125,9 @@ function desenha(m, T, st, S) {
 // Onde fica cada lugar agora.
 function lugares(m, T, st, S, C) {
   const { bx, bz, lx, lz, lado } = S, { line, cruza } = C, tres = S.L === TRES;
+  // A bola para quem não dá o passe curto: entre onde ela está e a média dos últimos
+  // instantes. Sem isto cada toque de 15 m levava o time inteiro 15 m junto.
+  const calma = S.area || m.time < S.contra ? 0 : TC.shapeSlow, cx = bx + (lx - bx) * calma, cz = bz + (lz - bz) * calma;
   const contra = m.time < S.contra, rente = Math.abs(bz) > 17, dono = S.para >= 0 ? placeOf(S, m.players[S.para]) : '';
   const post = st.posture * (st.posture > 0 ? TC.tacBlockLosing : TC.tacBlockWinning), alto = line - 0.9;
   const saida = st.buildUp;
@@ -140,8 +145,8 @@ function lugares(m, T, st, S, C) {
     } else if (k === 'lat') {
       if (saida) { x = Math.max(bx + 10, -HL + 26); z = s * (HW - 4.5); }
       else if (S.area) { x = perto ? bx - 9 : Math.min(bx - 6, HL - 22); z = s * (perto ? HW - 9 : HW - 8); } // sobra de um lado, largura do outro
-      else if (v && bx > -15) { x = Math.min(line - 1.5, perto ? bx + 7 : lx + 3); z = s * RENTE; }
-      else if (perto) { x = bx - (rente ? 9 : 6); z = s * (rente ? HW - 9 : HW - 6); }
+      else if (v && bx > -15) { x = Math.min(line - 1.5, perto ? bx + 7 : lx + 3); z = s * (HW - DA_LINHA); }
+      else if (perto) { x = cx - (rente ? 9 : 6); z = s * (rente ? HW - 9 : HW - 6); }
       else { x = lx - 10; z = s * (lx > 4 ? 19 : 14); } // o do outro lado fecha por dentro: opção para sair do lado cheio, e cobertura
     } else if (k === 'ponta') {
       if (saida) { x = Math.min(alto, bx + 34); z = s * (HW - 4); }
@@ -150,10 +155,10 @@ function lugares(m, T, st, S, C) {
       else if (S.area) { x = HL - 14; z = s * 9.5; f = 2; } // por dentro, para o passe para trás
       // (Dos dois lados perto da linha: o ponta que desce e sobe a cada virada de jogo
       // chega sem perna. Quem dá o passe curto ali é o lateral, ou o apoio.)
-      else if (perto) { x = clamp(bx + 13, line - 8, alto); z = s * (v && abre ? 14 : RENTE); f = 2; }
-      else { x = Math.min(alto, Math.max(lx + 9, line - 2)); z = s * (v && abre ? 13.5 : RENTE); f = v && abre ? 3 : 0; } // segura o lateral deles na linha
+      else if (perto) { x = clamp(cx + 13, line - 8, alto); z = s * (v && abre ? 14 : HW - DA_LINHA); f = 2; }
+      else { x = Math.min(alto, Math.max(lx + 9, line - 2)); z = s * (v && abre ? 13.5 : HW - DA_LINHA); f = v && abre ? 3 : 0; } // segura o lateral deles na linha
     } else if (k === 'pivo') {
-      x = clamp(bx - 11, -HL + 17, line - 9); z = clamp(bz * 0.5, -12, 12); f = 3;
+      x = clamp(cx - 11, -HL + 17, line - 9); z = clamp(cz * 0.5, -12, 12); f = 3;
       if (saida || dono === 'cb') { x = bx + 13; z = clamp(bz * 0.4 + lado * 3, -12, 12); } // zagueiro com a bola: o pivô se oferece à frente dele
       else if (S.area) { x = HL - 24; z = lado * 4; } // rebote na entrada da área
     } else if (k === 'apoio') {
@@ -162,7 +167,7 @@ function lugares(m, T, st, S, C) {
       else if (S.area && bx > HL - 22) { x = HL - (cruza ? 13 : 16.5); z = lado * 5; }
     } else if (k === 'elo') {
       // Entre as linhas deles; sem o apoio por perto (ele tem a bola), desce um pouco mais.
-      x = Math.min(line - 7, Math.max(bx + 7, (line + C.meio) / 2)); z = clamp(bz * 0.45 - lado * 2, -11, 11); f = TC.posRadius;
+      x = Math.min(line - 7, Math.max(cx + 7, (line + C.meio) / 2)); z = clamp(cz * 0.45 - lado * 2, -11, 11); f = TC.posRadius;
       if (dono === 'apoio' || dono === 'pivo') x = Math.min(x, bx + 17);
       if (contra) { x = Math.min(line - 1.5, bx + 13); z = -lado * 7; f = 3; }
       else if (S.area) { x = HL - (cruza ? 9.5 : 14); z = -lado * (cruza ? 1 : 3); f = cruza ? 0 : 2; } // marca do pênalti
@@ -192,7 +197,7 @@ function ombro(m, T, dir, line, zb, lado) {
 // Reparte os lugares: uma conta só para o time (menor custo total).
 const M = new Float64Array(121), U = new Float64Array(12), VV = new Float64Array(12), P = new Int8Array(12), W = new Int8Array(12), MIN = new Float64Array(12), USED = new Uint8Array(12);
 function reparte(m, T, st, S, dir, o) {
-  const G = [], human = m.demo || m.lock ? null : m.controlled;
+  const G = [];
   for (const p of m.players) if (p.team === T && p.role !== 'GK' && !p.sentOff) G.push(p);
   const n = G.length, slots = S.L.map((_, i) => i);
   for (let i = 0; slots.length > n && i < VAGO.length; i++) {
@@ -209,7 +214,7 @@ function reparte(m, T, st, S, dir, o) {
     for (let b = 0; b < n; b++) {
       const i = slots[b], { k, s } = S.L[i];
       let c = TC.slotTime * Math.min(8, tempoAte(p, S.X[i] * dir, S.Z[i] * dir, PLAYER.jogSpeed)) * (k === 'nove' ? 1.3 : 1);
-      if (p !== human) { // (o humano vai aonde quer: os outros completam o desenho em volta dele)
+      if (!p.hum || p.hum.lock) { // (o humano vai aonde quer: os outros completam o desenho em volta dele)
         c += ct[k];
         if (s && side && s !== side) c += TC.slotSide;
         // Dois centroavantes: um vem, o outro vai, e trocam de tempos em tempos.

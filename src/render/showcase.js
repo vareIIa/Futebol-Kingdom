@@ -7,7 +7,7 @@
 // depois de clear() (trocar de tela com um clear/show no meio não refaz tudo).
 import * as THREE from 'three';
 import { BallView, PlayerView } from './actors.js';
-import { menuBall } from './anim/gestures/menu.js';
+import { menuBall, pousa } from './anim/gestures/menu.js';
 import { Player } from '../sim/player.js';
 import { disposeBody, setBodyLook, warmBody } from './anim/body/index.js';
 import { compila } from './compila.js';
@@ -287,6 +287,8 @@ export function createShowcase(stage) {
   // Impresso do fundo visto como lugar: quanto aproxima e para onde desloca (null = cartaz parado).
   let quadro = null, luz = LUZ;
   const spin = { yaw: 0, vel: 0, add: 0, home: false };
+  // Virar para uma vista é com o corpo: arranca, vai na velocidade de quem dá passos e assenta.
+  let vira = 0; const passo = (falta, vel, dt) => vel + (clamp(falta * 3.8, -2.5, 2.5) - vel) * ease(9, dt);
   const _h = new THREE.Vector3(), _m4 = new THREE.Matrix4(), size = new THREE.Vector2();
 
   function build() {
@@ -360,7 +362,7 @@ export function createShowcase(stage) {
   function placeCamera(dt) {
     const k = cut ? 1 : ease(5.5, dt), cam = S.camera;
     for (const n of ['x', 'y', 'z', 'dist', 'el', 'fov', 'off', 'up']) C[n] += (G[n] - C[n]) * k;
-    C.base += wrap(G.base - C.base) * (cut ? 1 : ease(6, dt));
+    if (cut || calm()) { C.base += wrap(G.base - C.base); vira = 0; } else { vira = passo(wrap(G.base - C.base), vira, dt); C.base += vira * dt; }
     cut = false;
     const sway = calm() ? 0 : Math.sin(t * 0.31) * 0.012, el = C.el + (calm() ? 0 : Math.sin(t * 0.23 + 1) * 0.004);
     cam.position.set(C.x + Math.sin(sway) * C.dist, C.y + Math.sin(el) * C.dist, C.z + Math.cos(sway) * Math.cos(el) * C.dist);
@@ -430,6 +432,8 @@ export function createShowcase(stage) {
     // (Sentado à mesa ele não gira: a mesa ficaria.)
     turn(rad) { if (figs[0] && figs[0].item && figs[0].item.pose === 'mesa') return; spin.add += rad; spin.home = false; },
     pose(name) { for (const f of figs) f.pose(name); },
+    // Reação do primeiro boneco (gestures/reacoes.js): olhar a chuteira, puxar a manga, acenar...
+    gesto(n, i) { const v = figs[0] && figs[0].view; if (v && n && !calm()) v.p.menuGesto = { n, i }; },
     // Quem está falando (posição na lista de show; -1: ninguém) mexe a boca e as mãos.
     fala(i) { figs.forEach((f, j) => f.falar(j === i)); },
 
@@ -445,9 +449,9 @@ export function createShowcase(stage) {
       // Giro com inércia; trocar de vista traz o boneco de volta para a frente.
       if (spin.add) { spin.yaw += spin.add; if (dt > 0) spin.vel += (spin.add / dt - spin.vel) * 0.35; spin.add = 0; }
       else { spin.yaw += spin.vel * dt; spin.vel *= Math.exp(-3.2 * dt); }
-      if (spin.home) { spin.vel = 0; spin.yaw = wrap(spin.yaw); spin.yaw -= spin.yaw * ease(6, dt); }
+      if (spin.home) { spin.yaw = wrap(spin.yaw); if (calm()) spin.yaw = 0; if (Math.abs(spin.yaw) < 1e-4) spin.yaw = spin.vel = 0; else spin.vel = passo(-spin.yaw, spin.vel, dt); }
       S.scene.updateMatrixWorld();
-      aim(); placeCamera(dt);
+      const corte = cut; aim(); placeCamera(dt); if (corte) for (const f of figs) if (f.view) pousa(f.view);
       for (const [i, f] of figs.entries()) {
         const cam = S.camera.position, o = f.olha;
         // Quem conversa desvia o olhar para o lado da câmera, nunca para o fundo da cena.
@@ -543,7 +547,7 @@ export function createShowcase(stage) {
     fig.set(item);
     for (const f of Object.values(st.figs)) if (f.view) f.view.root.visible = f === fig;
     fig.place(0, 0, V.yaw);
-    fig.pose('perfilado');
+    fig.view.menu = fig.view.snap = null; fig.pose('perfilado'); // (foto não vira nem anda: já nasce no lugar)
     await rest();
     for (let i = 0; i < 10; i++) fig.update(0.08, EYE);
     const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 8 }), out = new THREE.WebGLRenderTarget(w, h), old = renderer.getRenderTarget();

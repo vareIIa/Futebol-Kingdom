@@ -7,6 +7,7 @@ Jogo de futebol original em three.js, 11 contra 11, sem etapa de build: menus pr
 - **Simulação** (`src/sim/`): 60 passos por segundo, independente do desenho. Condução por toques do pé, 25 dribles por estrelas, passe, lançamento, profundidade e chute com preparação, faltas, cartões, pênalti, impedimento, fôlego, lesão, banco e trocas, goleiro com mergulho, soco e abafa, IA por função.
 - **Desenho** (`src/render/`): corpo em malha contínua animado por código, com pés e mãos levados até a bola; rosto, cabelo e uniforme por jogador; vitrine 3D para os menus.
 - **Carreira** (`src/career/`, guias em `docs/carreira.md`, `docs/vida.md` e `docs/historia.md`): motor puro, sem tela, que anda de parada em parada e se salva sozinho.
+- **Multiplayer** (guia em `docs/multiplayer.md`): futebol de rua em cinco lugares (futsal, gaiola 4x4, golzinho 3x3, 2x2 e mano a mano), contra a máquina ou online, como adversários ou no mesmo time; sala com código, senha ou aberta na lista; carreira inteira em dupla. As duas máquinas fazem a mesma conta, e só os comandos viajam. Falta publicar: depende da conta no Netlify ou na Vercel (seção 9 do guia).
 - **Telas** (`src/ui/`, formatos em `docs/contrato.md`): tudo com teclado, controle e mouse.
 - **Entrada e som** (`src/core/input.js`, `src/audio/`): teclado e controles (Xbox, PlayStation, Switch, genéricos); som e trilha sintetizados, sem arquivos.
 - **Ferramentas** (`tools/`): `filmstrip.html` e `conducao.html` desenham e medem lances quadro a quadro; `validate.html` roda partidas inteiras; `carreira.html` confere o motor da carreira; `carreira-telas.html` percorre as telas dela.
@@ -358,8 +359,22 @@ Quatro programas da cidade saíram do texto e viraram jogo, com 3D, som e físic
 - Todos com cartaz, pausa, resultado e um botão para resolver sem jogar. Funcionam no teclado e no controle.
 - **Números**: bola da altinha sem salto (maior passo entre dois quadros: 12 cm em 3.600 quadros); 1,5 a 2,2 ms de placa de vídeo por quadro, da qualidade baixa à alta; a memória volta ao que era ao sair; motor da carreira com 13.532 conferências sem falha; 33 cenas e os quatro programas sem texto cortado; partida inteira sem erro.
 
+### Terra batida: a fase antes do contrato (27 de dezembro de 2026)
+
+A carreira de jogador agora pode começar no bairro, sem clube. O guia é `docs/terra-batida.md`; o do time do coração, `docs/clube.md`.
+
+- **O mural**: 16 semanas de três turnos, com futsal, várzea, Copa do Bairro, pelada, treino e bico. Cada cartaz mostra antes o que rende, paga e cansa.
+- **Crescer**: experiência, nível e ponto para gastar; dinheiro e a feira de sábado (tênis, chuteira, caneleira, celular, bicicleta); fama, que abre a camisa de titular, a Copa e o olheiro.
+- **O campo no mural**: o futsal se joga no ginásio, a pelada na rua (três contra três, até cinco gols) e a várzea no terrão. Gols, nota e pedido do olheiro voltam para a carreira, sair no meio termina na conta, e **Só o resultado** rende o mesmo que jogar.
+- **O homem do boné**: vem em dia marcado, pede uma coisa e anota. Três anotações levam ao teste no clube do time do coração, e o teste, à mesa de propostas.
+- **O time do coração**: um dos vinte ou um criado por quem joga (nome, camisa, escudo, estádio), que entra na liga e vale também na partida rápida. Fica só no computador de quem joga.
+- **Sete cenas novas** e três lugares desenhados (padaria, ginásio, terrão), com o homem do boné de corpo inteiro.
+- **Quem quer a peneira direto** continua com ela, e as duas portas chegam à mesma nota: 58 no contrato, 64 em um ano, 72 em três.
+- **Números**: 190 mil conferências do motor sem falha; a fase inteira só com botões em 1280×720, 1024×768 e 2560×1080, sem texto cortado nem botão fora de alcance.
+
 ### Fila da próxima etapa
 
+- **Terra batida na cópia estável**: futsal e pelada jogados estão em `src/`. Em `estavel/` os dois ainda saem na conta, até o motor de quadra ir para lá com a entrega do multiplayer.
 - **Cidade**: hoje é um mapa com lugares para entrar. Andar e dirigir por ela em 3D seria outra etapa, e das grandes.
 - **Mais programas para jogar**: a pelada do campinho e os cem chutes de fora da área ainda são texto e sorteio; os dois podem usar o campo e os bonecos da partida.
 - **História**: os passos 4 e 5 de cada fio (dez cenas) estão no guia e ainda não no jogo.

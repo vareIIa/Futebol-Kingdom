@@ -256,10 +256,10 @@
 .proximo .proximo-figura { display: flex; align-items: flex-end; justify-content: space-between; padding: 1rem .4rem 1.2rem; }
 .proximo-pe { font-size: 1.25rem; font-weight: 560; line-height: 1.25; padding-top: .8rem; border-top: .18rem solid currentColor; }
 .proximo-pe b { display: block; font-size: 1.9rem; font-weight: 860; font-stretch: 72%; line-height: 1.05; }
-.tec-papel .item { min-height: 3.9rem; }
+.tec-papel .item { min-height: 3.9rem; } .tec-papel .item small { font-stretch: 94%; }
 .tec-pe { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; padding: 1.3rem 0 1.4rem; }
 .tec-pe .secao { font-size: 1.5rem; margin-bottom: .3rem; }
-.tec-tabela .trecho li { grid-template-columns: 1.6rem auto minmax(0, 1fr) auto; }
+.tec-tabela .trecho li { grid-template-columns: 1.6rem auto minmax(0, 1fr) auto; font-stretch: 94%; }
 .tec-tabela { display: block; width: 100%; padding: .3rem .5rem; margin: -.3rem -.5rem; }
 .tec-tabela.foco { background: var(--tinta); color: var(--papel); }
 .tec-meta { font-size: 1.15rem; color: var(--tinta-2); padding: .1rem 0 1rem; }
@@ -387,13 +387,14 @@
   .gazeta-foto .foto { width: 13.5rem; height: 18rem; } .gazeta-escudos { width: 18rem; height: 16rem; } .gazeta-corpo { padding: 1rem 0; }
   .ata-tabela span { font-stretch: 70%; } .ata-tabela li { padding-block: .2rem; } .ata-premios { margin-bottom: .9rem; } .ata-premios li { padding: .3rem 0; } .ata-colunas { gap: 1.6rem; }
   .comparar-radar { padding: 0; } .comparar-radar .radar { width: 14.5rem !important; } .comparar-topo b { font-size: 5rem; } .tela-comparar .folha { padding-block: 1.2rem; }
-  .tec-tabela .trecho li { font-size: 1.15rem; font-stretch: 72%; gap: .45rem; padding: 0 .3rem; } :is(.tec-elenco, .tec-mercado, .elenco-clube) .linha b { font-stretch: 80%; } .tec-pe { grid-template-columns: 1.15fr 1fr; gap: 1.4rem; }
+  .tec-tabela .trecho li { grid-template-columns: 1.4rem auto minmax(0, 1fr) auto; font-size: 1.12rem; font-stretch: 62%; gap: .3rem; padding: 0 .1rem; } :is(.tec-elenco, .tec-mercado, .elenco-clube) .linha b { font-stretch: 80%; } .tec-pe { grid-template-columns: 1.15fr 1fr; gap: 1.4rem; }
   .tela-mesa .folha { padding: 1.2rem 1.8rem 1.1rem; } .tela-mesa .valor { min-height: 3.7rem; } .mesa-topo { padding-bottom: .6rem; } .mesa-topo .titulo { font-size: 2.9rem; } .cafes svg { width: 2.5rem; }
   .mesa-quem { padding: .5rem 0; } .mesa-quem .foto { width: 3.6rem; height: 4.8rem; } .regua-preco { margin: 3.7rem 0 3.3rem; } .regua-preco .minha { bottom: 1.4rem; } .regua-preco .deles { top: 1.5rem; } .mesa-acoes { padding-top: .8rem; } .tela-mesa .descricao { margin-top: .4rem; }
   .tec-elenco, .tec-mercado { --linha-h: 2.95rem; } .tec-mercado .linha b { font-stretch: 72%; }
 }
 /* 4:3: menos largura para o papel. */
 @media (max-aspect-ratio: 3/2) {
+  .tec-papel .item small { font-stretch: 82%; }
   .tela-mesa { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); gap: 0 1.6rem; } .filtros { grid-template-columns: 1fr; } .filtros .valor { min-height: 3.2rem; }
   .liga .linha .liga-clube b { font-size: 1.36rem; font-stretch: 62%; } .liga .liga-clube .escudo { width: 1.9rem !important; height: 1.9rem !important; margin-right: .3rem; }
   .ata-tabela li { padding-block: .08rem; } .ata-campeoes { padding-bottom: .9rem; gap: 1rem; } .ata-campeoes .escudo { width: 3.6rem !important; height: 3.6rem !important; } .ata-campeoes b { font-size: 1.6rem; } .ata-voce { padding: .6rem 0; font-size: 1.2rem; }

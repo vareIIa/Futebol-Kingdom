@@ -5,7 +5,7 @@
 //   const L = new Laje(mundo, { recorde, dono, camisa: [cor, cor2] });
 //   L.acende(n)      n lâmpadas do cordão acesas (de L.total); cada uma estala ao acender
 //   L.vizinhos(k)    k telhados com a luz acesa e gente olhando (0 a 3); os outros ficam vazios
-//   L.update(dt, { batida, forca })   forca: quanto a música pulsa nas luzes · L.aplaude(s)
+//   L.update(dt, { batida, forca })   forca: quanto a música pulsa nas luzes
 //   L.escreve(recorde, dono)          o giz da mureta
 import * as THREE from 'three';
 import { rng } from '../../render/env/common.js';
@@ -195,7 +195,6 @@ export class Laje {
 
   // ---------- por quadro ----------
 
-  aplaude(s = 3) { for (const q of this.telhados) if (q.alvo) q.povo.jump = [s, s]; }
   update(dt, { batida = 0, forca = 0 } = {}) {
     this.t += dt; this.tempo.value += dt; const c = this.cor || (this.cor = new THREE.Color()), pulsa = Math.exp(-6 * (((batida % 1) + 1) % 1)) * forca, B = this.bulbos, luz = this.mundo.q === 'low' ? FOSCA : ACESA; // sem o brilho em volta, a lâmpada forte sairia branca
     // Cada lâmpada estala ao acender e assenta; com a música, todas respiram.

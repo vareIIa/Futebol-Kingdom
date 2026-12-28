@@ -57,7 +57,7 @@ export async function abre({ seed = 7, semana = 6, visual = 2, ano = 0 } = {}) {
         const c = R.vez(); if (c && c !== alvo) { alvo = c; e = Math.random() < falha ? 9 : sigma * 1.6 * (Math.random() + Math.random() + Math.random() - 1.5); }
         const i = { moveZ: R.chama ? (R.chama.q === 1 ? -1 : 1) : 0 }; if (c && R.t >= R.hora(c) + e) i[CAMPO[c.parte]] = true; D.p.G.comando(D.entrada(i), J); D.anda(1 / 60); if (J.fase !== 'jogo' || (para && para(J, R))) break;
       }
-      return { n: R.n, nivel: R.nivel, fase: R.fase, melhor: R.melhor, vies: +R.vies.toFixed(3) };
+      return { n: R.n, nivel: R.nivel, fase: R.fase, melhor: R.melhor, vies: +R.pessoas[0].vies.toFixed(3) };
     },
     fita(L, { col = 4, w = 380, h = 232 } = {}) {
       const J = D.J, c = document.createElement('canvas'), g2 = c.getContext('2d'), cam = J.mundo.camera, cv = g.stage.renderer.domElement; document.getElementById('fita')?.remove(); c.id = 'fita'; c.width = col * w; c.height = Math.ceil(L.length / col) * h; c.style.cssText = `position:fixed;left:0;top:0;z-index:99999;width:100vw;background:#000`; document.body.append(c);

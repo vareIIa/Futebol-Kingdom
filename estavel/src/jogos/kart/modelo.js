@@ -106,7 +106,7 @@ export class Kart3D {
     const g = geos(), base = comuns || (comuns = materiais()); this.cena = cena; this.fantasma = fantasma;
     this.mats = { ...base, pintura: base.pintura.clone(), detalhe: base.pintura.clone(), numero: base.plastico.clone() }; this.mats.pintura.color.set(cor); this.mats.detalhe.color.set(cor2);
     this.mats.numero.map = pintada(256, 256, (c, w, h) => { c.fillStyle = '#f6f3e8'; c.fillRect(0, 0, w, h); letra(c, String(numero), w / 2, h / 2, w * 0.82, h * 0.98, '#14171c'); });
-    if (fantasma) { const m = new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }); for (const k in this.mats) this.mats[k] = m; }
+    if (fantasma) { const m = new THREE.MeshBasicMaterial({ color: fantasma === true ? 0x9fd0ff : new THREE.Color(fantasma).lerp(new THREE.Color(0xffffff), 0.35), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }); for (const k in this.mats) this.mats[k] = m; }
     const o = { sombra: !fantasma, recebe: !fantasma }, raiz = this.raiz = new THREE.Group(); this.caixa = new THREE.Group(); raiz.add(this.caixa); this.caixa.add(veste(g.corpo, this.mats, o));
     this.vol = new THREE.Group(); this.vol.position.set(...VOLANTE.c); this.vol.rotation.z = Math.atan2(VOLANTE.a[1], VOLANTE.a[0]); this.giro = veste(g.volante, this.mats, o); this.vol.add(this.giro); this.caixa.add(this.vol);
     this.rodas = [[EF, RF, -ZF, g.rf], [EF, RF, ZF, g.rf], [ET, RT, -ZT, g.rt], [ET, RT, ZT, g.rt]].map(([x, y, z, q]) => { const e = new THREE.Group(), r = veste(q, this.mats, o); e.position.set(x, y, z); e.add(r); raiz.add(e); return { e, r }; });
@@ -114,7 +114,7 @@ export class Kart3D {
   }
 
   // Quem dirige, de roupa de rua e capacete. (O banco segura o vento: sem o abrigo, a barra da camisa sai por trás dele.)
-  senta(q, id, hero) { this.boneco = new Boneco(this.cena, q, { id, hero, pose: 'kart', abrigo: 0.88, casco: { geos: geos().casco, mats: this.mats } }); this.boneco.p.menuKart = this.gesto = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, festa: 0 }; this.view = this.boneco.view; }
+  senta(q, id, hero) { this.boneco = new Boneco(this.cena, q, { id, hero, pose: 'kart', abrigo: 0.88, casco: { geos: geos().casco, mats: this.mats } }); this.boneco.p.menuKart = this.gesto = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0 }; this.view = this.boneco.view; }
 
   poe(x, z, yaw) {
     this.raiz.position.set(x, 0, z); this.raiz.rotation.y = -yaw; if (this.boneco) this.boneco.poe(x + Math.cos(yaw) * QUADRIL[0], z + Math.sin(yaw) * QUADRIL[0], yaw);

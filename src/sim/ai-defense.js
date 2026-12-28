@@ -2,16 +2,19 @@
 // saídas quando há gatilho, os mais perigosos ganham marcador e o resto guarda o bloco
 // (tactics-defense.js). O duelo com quem tem a bola está em ai-duel.js; a escolha
 // do papel de cada um, em ai.js.
-import { PITCH, PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
-import { clamp, smoothstep } from './util.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
+import { HL } from './campo.js';
+import { clamp, smoothstep, naMao } from './util.js';
 import { attackDir } from './sides.js';
 import { tempoAte } from './motion.js';
 import { anchorOf, pressing, tacState, fnOf, seenBall } from './tactics.js';
 import { zoneMen } from './tactics-defense.js';
 import { duel, follow } from './ai-duel.js';
-import { settle } from './offball.js';
+import { passeio, settle } from './offball.js';
 
-const HL = PITCH.halfLength, TOP = PLAYER.sprintSpeed;
+const PIQUE = PLAYER.sprintSpeed;
+const lerp = (a, b, t) => a + (b - a) * t;
 
 // Quem do time vai na bola: o que chega primeiro, do embalo em que está. Quem já ia
 // continua, a não ser que outro chegue bem antes.
@@ -20,11 +23,13 @@ export function pickChaser(m, team) {
   const o = m.owner, pt = !o && m.passTarget && m.passTarget.team !== team ? m.passTarget : null, on = o ? o.id : -1;
   // No mesmo lance ele só repensa a cada poucos passos.
   const was = st.chaserId >= 0 && st.chaserOn === on ? m.players[st.chaserId] : null;
-  let best = was && !was.busy && was !== m.controlled && (m.tick + team * 2) % 4 ? was : null, bs = Infinity;
+  let best = was && !was.busy && !was.hum && (m.tick + team * 2) % 4 ? was : null, bs = Infinity;
   if (!best) for (const p of m.players) {
-    if (p.team !== team || p.role === 'GK' || p.busy || p === m.controlled) continue;
+    if (p.team !== team || p.role === 'GK' || p.busy || p.hum) continue;
+    const TOP = m.topSpeedOf(p);
     let s;
-    if (o) {
+    if (o && m.adiantada(o)) s = m.intercept(p).t; // (adiantou a bola: quem chega nela primeiro)
+    else if (o) {
       // Até onde ele vai estar, do lado do nosso gol.
       s = tempoAte(p, o.x + o.vx * 0.4 - dir * 1.5, o.z + o.vz * 0.4, TOP, 1, 0.8);
       const past = (p.x - o.x) * dir;
@@ -48,35 +53,40 @@ export function pickChaser(m, team) {
 // O humano está no lance: de pé, perto de quem tem a bola, entre ele e o gol e
 // mais perto que p. Aí p cobre: dois em cima do mesmo já bastam.
 function humanOn(m, p, o) {
-  const h = m.demo ? null : m.controlled;
-  if (!h || h === p || h.team !== p.team || h.busy || (m.lock && m.soloAway() > 0.5)) return false;
-  const d = Math.hypot(h.x - o.x, h.z - o.z);
-  return d < 4.5 && d < Math.hypot(p.x - o.x, p.z - o.z) + 0.5 && (h.x - o.x) * attackDir(p.team) < 0.8;
+  for (const u of m.hum[p.team]) {
+    const h = u.controlled;
+    if (!h || h === p || h.busy || m.soloAway(u) > 0.5) continue;
+    const d = Math.hypot(h.x - o.x, h.z - o.z);
+    if (d < 4.5 && d < Math.hypot(p.x - o.x, p.z - o.z) + 0.5 && (h.x - o.x) * attackDir(p.team) < 0.8) return true;
+  }
+  return false;
 }
 
 export function planDefense(m, T) {
   const st = tacState(m, T), dir = attackDir(T), gx = -dir * HL, b = m.ball;
-  const ch = m.chasers[T], human = m.demo ? null : m.controlled, o = m.owner && m.owner.team !== T ? m.owner : null;
+  const ch = m.chasers[T], o = m.owner && m.owner.team !== T ? m.owner : null;
   zoneMen(m, T, st);
-  for (const p of m.players) if (p.team === T) p.exit = null;
+  for (const p of m.players) if (p.team === T) { p.exitWas = p.exit ? p.exit.id : -1; p.exit = null; }
   // Com o humano no lance, quem ia na bola faz a cobertura dele.
   const hOn = !!(o && ch && !ch.helpPress && humanOn(m, ch, o));
-  const free = (p) => p.team === T && p.role !== 'GK' && p !== human && !p.busy && !p.cover && !p.tacPress && !p.mark && p !== ch;
+  const free = (p) => p.team === T && p.role !== 'GK' && !p.hum && !p.busy && !p.cover && !p.tacPress && !p.mark && p !== ch;
   // Cobertura: o mais perto da bola depois de quem pressiona, se estiver do
   // lado do gol. Zagueiro que sai para o combate: o outro zagueiro cobre. Quem
-  // já cobria continua, a não ser que outro fique bem mais perto.
+  // já cobria continua, a não ser que outro fique bem mais perto (e quem acabou
+  // de assumir a cobertura fica nela: trocavam a cada passe, 45 vezes por minuto).
   const chCB = ch && fnOf(m, ch) === 'CB';
   let cover = hOn ? ch : null, cd = 22;
   if (!cover) for (const p of m.players) {
     if (!free(p) || p.x * dir > b.x * dir + 2) continue;
-    const d = Math.hypot(p.x - b.x, p.z - b.z) - (chCB && fnOf(m, p) === 'CB' ? 6 : 0) - (p.id === st.coverId ? 2 : 0);
+    const d = Math.hypot(p.x - b.x, p.z - b.z) - (chCB && fnOf(m, p) === 'CB' ? 6 : 0) - (p.id === st.coverId ? (m.time < st.coverAte ? 9 : 3.5) : 0);
     if (d < cd) { cd = d; cover = p; }
   }
+  if (cover && cover.id !== st.coverId) st.coverAte = m.time + AP.coverHold;
   st.coverId = cover ? cover.id : -1;
   if (cover) cover.cover = true;
   // Gatilho de pressão: quem cobria vira o segundo homem, e quem está perto fecha as
   // saídas, cada um na linha do passe de um. Na bola mesmo, só o primeiro.
-  if (o && o.role !== 'GK' && pressing(m, T)) {
+  if (o && !naMao(o) && pressing(m, T)) {
     if (cover && !hOn) { cover.cover = false; cover.tacPress = true; }
     closeExits(m, T, o, free);
   }
@@ -117,7 +127,7 @@ function closeExits(m, T, o, free) {
     let best = null, bd = 12;
     for (const p of m.players) {
       if (!free(p) || fnOf(m, p) === 'CB') continue;
-      const d = Math.hypot(p.x - (q.x + o.x) / 2, p.z - (q.z + o.z) / 2);
+      const d = Math.hypot(p.x - (q.x + o.x) / 2, p.z - (q.z + o.z) / 2) - (p.exitWas === q.id ? 4 : 0);
       if (d < bd) { bd = d; best = p; }
     }
     if (best) { best.tacPress = true; best.exit = q; k++; }
@@ -130,7 +140,7 @@ export function defendMove(m, p, dt) {
   const o = m.owner && m.owner.team !== p.team ? m.owner : null, st = tacState(m, p.team), ch = m.chasers[p.team];
   // Companheiro do humano: cerca e só dá o bote quando a hora é boa e o humano não
   // está chegando (o bote principal é dele).
-  const full = p.team === 1 || m.demo || m.lock || p.helpPress ? true : 'mate';
+  const full = !m.mando[p.team] || p.helpPress ? true : 'mate';
   // Acompanhou a bola com os olhos: quem ele marcava já saiu (tabela.js).
   if (m.time < p.olhaAte && ch !== p && !p.helpPress) { m.steer(p, p.vx, p.vz, p.speed * 0.9, dt); return m.face(p, m.ball.x, m.ball.z, dt); }
   if (o && !p.cover && (ch === p || p.helpPress)) return duel(m, p, o, dt, full, st.coverId >= 0);
@@ -148,7 +158,7 @@ export function defendMove(m, p, dt) {
   // Marcação: colado no adversário, do lado do gol. Acompanha no ritmo dele.
   if (p.mark) {
     const t = markSpot(m, p, p.mark), q = p.mark;
-    follow(m, p, t.x, t.z, q.vx * 0.85, q.vz * 0.85, TOP, dt, 2.5);
+    follow(m, p, t.x, t.z, q.vx * 0.85, q.vz * 0.85, PIQUE, dt, 2.5);
     if (Math.hypot(t.x - p.x, t.z - p.z) < 1.2) m.face(p, m.ball.x, m.ball.z, dt);
     return;
   }
@@ -157,7 +167,8 @@ export function defendMove(m, p, dt) {
 }
 
 // Vai para o lugar dele e anda com ele: o bloco desliza inteiro, sem arranca e para.
-// O passo cresce com a distância; com a bola nas costas, volta em pique.
+// O passo cresce com a distância. Com a bola nas costas ele volta, e a pressa é a do
+// perigo: trota com ela longe, corre com ela no nosso campo, dá pique perto da área.
 function hold(m, p, a, dt, loose) {
   if (p.wasTick !== m.tick - 1) { p.wasX = a.x; p.wasZ = a.z; p.goVX = p.vx; p.goVZ = p.vz; }
   p.goVX += ((a.x - p.wasX) / dt - p.goVX) * 0.05; p.goVZ += ((a.z - p.wasZ) / dt - p.goVZ) * 0.05; // velocidade do lugar, sem os soluços
@@ -171,10 +182,11 @@ function hold(m, p, a, dt, loose) {
   }
   p.aiMove = true;
   // Recompondo: a bola (ou o lugar) ficou atrás dele.
-  const late = d > AP.recoverDist && dx * dir < -3 && (p.x - m.ball.x) * dir > -4;
-  const far = smoothstep(28, 48, Math.hypot(m.ball.x - p.x, m.ball.z - p.z));
-  const sp = late || d > 11 ? TOP : Math.min(PLAYER.jogSpeed + 0.3, 1.7 + 0.75 * d) * (1 - 0.3 * far);
-  follow(m, p, a.x, a.z, gx * 0.8, gz * 0.8, Math.max(sp, Math.min(g, TOP)), dt, late ? 9 : 1.6);
+  const late = d > AP.recoverDist && dx * dir < -3 && (p.x - m.ball.x) * dir > -4, trote = PLAYER.jogSpeed;
+  const bx = m.ball.x * dir + HL, foge = -m.ball.vx * dir > 6, far = smoothstep(28, 48, Math.hypot(m.ball.x - p.x, m.ball.z - p.z)); // (foge: a bola já vem nas costas do bloco)
+  const teto = bx < AP.recoverRun ? PIQUE : lerp(PLAYER.runSpeed, trote, foge ? 0 : smoothstep(AP.recoverRun + 8, AP.recoverJog, bx));
+  const sp = late ? teto : d > 16 ? Math.max(teto, PLAYER.runSpeed) : passeio(1.35 * d) * (1 - 0.3 * far);
+  follow(m, p, a.x, a.z, gx * 0.8, gz * 0.8, Math.max(sp, Math.min(g, teto)), dt, late ? 9 : 1.4);
 }
 
 // Lugar do marcador: entre o atacante e o gol, um pouco puxado para a bola.
@@ -186,7 +198,7 @@ function markSpot(m, p, q) {
   const bl = Math.hypot(bx, bz) || 1;
   // Perto do gol, colado; mais longe, a uns 2-3 m (dá para fechar no domínio sem
   // ficar na linha do passe e roubar tudo antes do toque).
-  const k = clamp(vl * 0.09, 1.1, 3) + (m.lock && q === m.controlled ? m.soloSlack() * SOLO.slack[m.levels[p.team]] : 0);
+  const k = clamp(vl * 0.09, 1.1, 3) + (q.hum && q.hum.lock ? m.soloSlack() * SOLO.slack[m.levels[p.team]] : 0);
   return { x: q.x + vx / vl * k + bx / bl * 0.4 + q.vx * 0.2, z: q.z + vz / vl * k + bz / bl * 0.4 + q.vz * 0.2 };
 }
 

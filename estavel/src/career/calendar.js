@@ -1,6 +1,11 @@
 // Calendário da temporada: 28 semanas, de março a setembro. A liga joga no fim de
 // semana, a copa no meio dela. Jogos, sorteios e tabela saem daqui.
 import { shuffle, chance, hash } from './rng.js';
+import { CARTAZES } from '../data/bairro.js';
+import { gente } from './duo.js';
+
+// Competição do bairro (rua.js): existe só na fase antes do contrato, nunca na temporada.
+const doBairro = (id, k, trophy = null) => ({ id, name: CARTAZES[k].nome, short: CARTAZES[k].nome, trophy, venue: CARTAZES[k].onde, time: CARTAZES[k].luz, kick: CARTAZES[k].kick, bairro: true });
 
 export const COMPS = {
   D1: { id: 'D1', name: 'Liga Pindorama', short: 'Liga', trophy: 'Taça Pindorama' },
@@ -8,7 +13,8 @@ export const COMPS = {
   CUP: { id: 'CUP', name: 'Copa Bola de Meia', short: 'Copa', trophy: 'Copa Bola de Meia' },
   FRI: { id: 'FRI', name: 'Amistoso', short: 'Amistoso', trophy: null },
   NAT: { id: 'NAT', name: 'Jogo da Seleção', short: 'Seleção', trophy: null },
-  TRY: { id: 'TRY', name: 'Peneira', short: 'Peneira', trophy: null },
+  TRY: { id: 'TRY', name: 'Peneira', short: 'Peneira', trophy: null, venue: 'Campo do Bairro Novo', time: 'day', kick: '9h' },
+  FUT: doBairro('FUT', 'futsal'), VAR: doBairro('VAR', 'varzea'), CBR: doBairro('CBR', 'copa', 'Copa do Bairro'), PEL: doBairro('PEL', 'pelada'),
 };
 export const CUP_STAGES = [null, 'Primeira fase', 'Oitavas de final', 'Quartas de final', 'Semifinal', 'Final'];
 export const DIV_NAME = { 1: COMPS.D1.name, 2: COMPS.D2.name };
@@ -27,6 +33,10 @@ export const WEEKS = [null,
 ];
 export const LAST_WEEK = WEEKS.length - 1;
 export const windowOf = (week) => (WEEKS[week] && WEEKS[week].win) || 0;
+// A semana de agora. Na fase do bairro ela conta para trás a partir de março: de -16 a -1.
+const ruaDe = (c) => { const [me] = gente(c); return me ? me.rua : null; };
+export const weekOf = (c) => { const R = ruaDe(c); return R ? R.semana - 17 : c.week; };
+export const weekLabel = (c) => (ruaDe(c) ? `Semana ${ruaDe(c).semana} no bairro` : c.week ? WEEKS[c.week].label : 'Peneira');
 
 const WD = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const MO = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];

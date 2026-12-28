@@ -7,6 +7,8 @@ import { registerOptions } from './options.js';
 import { registerMatch } from './match.js';
 import { registerTeam } from './team.js';
 import { registerCraque } from './craque/index.js';
+import { registerClube } from './clube/index.js';
+import { registerOnline } from './online/index.js';
 import { registerCarreira } from './carreira/index.js';
 
 export function registerScreens(flow, app) {
@@ -16,5 +18,7 @@ export function registerScreens(flow, app) {
   registerMatch(flow, app);
   registerTeam(flow, app);
   registerCraque(flow, app);
+  registerClube(flow, app);
+  registerOnline(flow, app);
   registerCarreira(flow, app);
 }

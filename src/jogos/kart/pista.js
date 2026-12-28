@@ -6,6 +6,7 @@
 //   w           meia largura do asfalto · me, md até onde se vai à esquerda e à direita (barreira)
 //   linha       a linha de corrida, em metros à direita do meio · vl a velocidade dela
 // "n" é sempre a distância ao meio da pista, positiva para a direita de quem corre.
+import { Math } from '../../core/mat.js';
 import { KART } from '../veiculo.js';
 
 const G = 9.81, TAU = Math.PI * 2;
@@ -102,7 +103,7 @@ export function ritmo(P, o, { ad = KART.mu[0] * G * 0.9, freia = ad * 0.68, puxa
   const { n, x, z, tx, tz } = P, X = x.map((a, i) => a - tz[i] * o[i]), Z = z.map((a, i) => a + tx[i] * o[i]), k = new Float64Array(n), d = new Float64Array(n), v = new Float64Array(n);
   for (let i = 0; i < n; i++) { const a = volta(i - 3, n), b = (i + 3) % n, x1 = X[i] - X[a], z1 = Z[i] - Z[a], x2 = X[b] - X[i], z2 = Z[b] - Z[i], l1 = Math.hypot(x1, z1), l2 = Math.hypot(x2, z2); k[i] = (2 * (x1 * z2 - z1 * x2)) / (l1 * l2 * Math.hypot(x1 + x2, z1 + z2)); d[i] = Math.hypot(X[(i + 1) % n] - X[i], Z[(i + 1) % n] - Z[i]); }
   const kl = alisa(k, 1, 2); for (let i = 0; i < n; i++) v[i] = Math.min(topo, Math.sqrt(ad / Math.max(1e-4, Math.abs(kl[i]))));
-  const sobra = (i) => Math.sqrt(Math.max(0, 1 - ((v[i] * v[i] * Math.abs(kl[i])) / ad) ** 2));
+  const sobra = (i) => { const q = (v[i] * v[i] * Math.abs(kl[i])) / ad; return Math.sqrt(Math.max(0, 1 - q * q)); };
   for (let q = 2 * n; q--;) { const i = q % n, b = (i + 1) % n; v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * freia * (0.15 + 0.85 * sobra(b)) * d[i])); }
   for (let q = 0; q < 2 * n; q++) { const i = q % n, b = (i + 1) % n; v[b] = Math.min(v[b], Math.sqrt(Math.max(1, v[i] * v[i] + 2 * Math.min(puxa(v[i]), ad * sobra(i)) * d[i]))); }
   let t = 0; for (let i = 0; i < n; i++) t += (2 * d[i]) / (v[i] + v[(i + 1) % n]);
@@ -124,7 +125,7 @@ export const pista = () => pronta || (pronta = monta());
 // Onde um ponto está em relação à pista, procurando perto do metro i: { i, s, n }. s em metros
 // desde a linha de chegada (que fica no metro LARGADA) e n a distância ao meio.
 export function onde(P, x, z, i, o = {}, raio = 7) {
-  let m = 1e9, q = i; for (let j = -raio; j <= raio; j++) { const a = volta(i + j, P.n), d = (P.x[a] - x) ** 2 + (P.z[a] - z) ** 2; if (d < m) { m = d; q = a; } }
+  let m = 1e9, q = i; for (let j = -raio; j <= raio; j++) { const a = volta(i + j, P.n), dx = P.x[a] - x, dz = P.z[a] - z, d = dx * dx + dz * dz; if (d < m) { m = d; q = a; } }
   const dx = x - P.x[q], dz = z - P.z[q]; o.i = q; o.n = -dx * P.tz[q] + dz * P.tx[q]; o.s = q * P.ds + dx * P.tx[q] + dz * P.tz[q];
   return o;
 }

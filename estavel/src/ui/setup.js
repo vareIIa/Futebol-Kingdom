@@ -22,8 +22,8 @@ export const OPTIONS = [
     ['perto', 'Perto', 'Os dribles aparecem melhor.'], ['padrao', 'Média', 'Um equilíbrio entre campo e detalhe.'], ['longe', 'Longe', 'Mostra mais campo: bom para jogar pelos lados.']] },
   { key: 'autoSwitch', tab: 'jogo', label: 'Troca automática de jogador', values: [
     [true, 'Ligada', 'Ao perder a bola, você passa sozinho ao marcador mais bem colocado.'], [false, 'Desligada', 'Você só troca de jogador quando apertar o botão.']] },
-  { key: 'tips', tab: 'jogo', label: 'Ajuda de comandos na partida', values: [
-    [true, 'Ligada', 'Mostra os botões por alguns segundos quando a situação muda.'], [false, 'Desligada', 'A lista completa continua na aba Controles.']] },
+  { key: 'comemora', tab: 'jogo', label: 'Comemoração do gol', values: [
+    [false, 'Desligada', 'Gol feito, o jogo segue direto.'], [true, 'Ligada', 'A câmera vai até quem marcou. Só nas partidas que você joga sozinho.']] },
   { key: 'radar', tab: 'jogo', label: 'Radar do campo', values: [
     [true, 'Ligado', 'Mostra os 22 jogadores e a bola embaixo da tela.'], [false, 'Desligado', 'Deixa a parte de baixo da tela livre.']] },
   { key: 'rumble', tab: 'jogo', label: 'Vibração do controle', values: [
@@ -40,7 +40,7 @@ export const DEFAULT_SETUP = {
   home: TEAM_DB[0].id, away: TEAM_DB[4].id, side: 0,
   homeKit: 'auto', awayKit: 'auto', homeForm: '', awayForm: '', // 'auto' e '' = o do time
   duration: 360, difficulty: 'normal', time: 'dusk', quality: 'high',
-  view: 'auto', camera: 'padrao', autoSwitch: true, tips: true, radar: true, rumble: true,
+  view: 'auto', camera: 'padrao', autoSwitch: true, comemora: false, radar: true, rumble: true,
   craque: 'nao', // o personagem criado: não joga, joga no time ou é o único controlado
 };
 export const CRAQUE_MODES = ['nao', 'time', 'solo'];
@@ -85,6 +85,6 @@ export function quickSpec(S) {
   const { home, away } = quickTeams(S), visitor = S.side === 1;
   return {
     teams: visitor ? [away, home] : [home, away], order: visitor ? [1, 0] : [0, 1],
-    difficulty: S.difficulty, duration: S.duration, time: S.time,
+    difficulty: S.difficulty, duration: S.duration, time: S.time, comemora: S.comemora,
   };
 }

@@ -3,8 +3,9 @@
 // mãos por aim() (reach.js: palma encostada na malha); o corpo (tronco, joelhos,
 // cabeça) é da pose que chama. i: 0 esquerda, 1 direita; w: peso; layer: 0 base,
 // 1 por cima do que a mão já fazia. Usado por menu, offball, react e celebrate.
+import { clamp } from '../../../sim/util.js';
 import { THIGH } from '../rig.js';
-import { aim, torsoPt } from './reach.js';
+import { SH_Y, SH_Z, aim, torsoPt } from './reach.js';
 
 const SG = (i) => (i ? 1 : -1);
 const T0 = { on: null, p: [0, 0, 0], n: [0, 0, 0] };
@@ -72,10 +73,18 @@ export function raised(v, i, w, h = 1.0, x = 0.12, z = 0.4, layer = 0) {
   const sg = SG(i);
   aim(v, i, w, v.spine, set3(P3, x, h, sg * z), set3(F3, 0.05, 1, sg * 0.12), set3(N3, 1, -0.05, -sg * 0.2), set3(E3, 0.2, -0.2, sg), 0.0, 0.05, layer);
 }
-// Braço esticado na direção (x, y, z) do mundo, a partir do ombro. curl: 0 mão aberta, 1 só apontando.
-export function pointTo(v, i, w, x, y, z, palm = -1, layer = 0) {
-  const m = v.spine.matrixWorld.elements, l = Math.hypot(x, y, z) || 1, R = 0.56;
-  const sx = m[12] + m[4] * 0.46 + m[8] * SG(i) * 0.24, sy = m[13] + m[5] * 0.46 + m[9] * SG(i) * 0.24, sz = m[14] + m[6] * 0.46 + m[10] * SG(i) * 0.24;
+// Braço na direção (x, y, z) do mundo, a partir do ombro. R: até onde a mão vai (0,56 quase esticado; menos, cotovelo dobrado).
+export function pointTo(v, i, w, x, y, z, palm = -1, layer = 0, R = 0.56) {
+  const m = v.spine.matrixWorld.elements, s = SG(i);
+  // O braço não atravessa o peito nem vai para trás das costas: passando disso, ele aponta até onde o ombro deixa
+  // e a cabeça faz o resto. (a: à frente do peito · o: para o lado do próprio braço.)
+  const a = x * m[0] + y * m[1] + z * m[2], o = s * (x * m[8] + y * m[9] + z * m[10]), h = Math.hypot(a, o);
+  if (h > 1e-3) {
+    const A = Math.atan2(o, a), B = clamp(A, -0.45, 1.9), da = h * Math.cos(B) - a, d = s * (h * Math.sin(B) - o);
+    x += da * m[0] + d * m[8]; y += da * m[1] + d * m[9]; z += da * m[2] + d * m[10];
+  }
+  const l = Math.hypot(x, y, z) || 1;
+  const sx = m[12] + m[4] * SH_Y + m[8] * SG(i) * SH_Z, sy = m[13] + m[5] * SH_Y + m[9] * SG(i) * SH_Z, sz = m[14] + m[6] * SH_Y + m[10] * SG(i) * SH_Z;
   aim(v, i, w, null, set3(P3, sx + x / l * R, sy + y / l * R, sz + z / l * R), set3(F3, x, y, z), set3(N3, 0, palm, 0), set3(E3, -0.4, -0.6, SG(i)), palm < 0 ? 0.35 : 0.02, palm < 0 ? 0.5 : 0.05, layer);
 }
 // Braços abertos ao lado, palmas para cima ("e aí?"). a: abertura para fora.

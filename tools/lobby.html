@@ -1,0 +1,263 @@
+<!doctype html>
+<!-- A sala com um parceiro de mentira na mesma página. Sempre com ?teste (som mudo, memória só da aba).
+       tools/lobby.html?teste          o jogo inteiro, com os bonecos em 3D
+       tools/lobby.html?teste&leve     sem 3D e com a partida de mentira: texto, medida e comandos
+       tools/lobby.html?arte=quadra    as pinturas (id, hora, w, cols) · ?arte=modos (r: altura sobre largura)
+       &rede                           com o servidor de salas de verdade (node tools/servidor.mjs) e
+                                       L.entra(codigo, senha) / L.abre({ senha, lista }) para o parceiro
+     No console:
+       await L.sala({ eu, vazia, vive })   abre a sala; eu: 0 dono, 1 convidado; vive: o parceiro joga sozinho
+       L.o                                 a sessão do parceiro: L.o.pede('voto', 'gaiola'), L.o.pede('fala', 'Bora!')
+       L.chega() · L.vai() · L.cai(ms) · L.volta()     entra, sai, cai e volta
+       L.fase('times')                     vota pelos dois até lá: jogo, quadra, times, pronto, placar
+       L.anda(s)                           avança a tela; L.para() segura o relógio da sala
+       await L.foto('impar')               um momento pronto para fotografar (a lista: L.fotos)
+       L.cortes() · L.presos()             texto que não coube · item que o direcional não alcança
+       L.salas = 'cheia' | 'vazia' | 'rede'            o que a lista responde
+     Códigos que respondem com erro: SUMIU, CHEIA, ESPER, REDEE. SENHA pede a senha "gol". -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><title>Lobby: bancada</title><base href="../">
+  <link rel="stylesheet" href="./src/ui/css/tokens.css"><link rel="stylesheet" href="./src/ui/css/componentes.css"><link rel="stylesheet" href="./src/ui/css/telas.css">
+  <link rel="stylesheet" href="./src/ui/css/partida.css"><link rel="stylesheet" href="./src/ui/css/craque.css"><link rel="stylesheet" href="./src/ui/css/carreira.css"><link rel="stylesheet" href="./src/ui/css/vida.css"><link rel="stylesheet" href="./src/ui/css/jogos.css"><link rel="stylesheet" href="./src/ui/css/tecnico.css"><link rel="stylesheet" href="./src/ui/css/clube.css"><link rel="stylesheet" href="./src/ui/css/online.css"><link rel="stylesheet" href="./src/ui/css/rua.css">
+  <style>.arte { display: grid; gap: 6px; background: #15181c; padding: 6px; } .arte canvas { width: 100%; display: block; }</style>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body>
+<script type="module">
+const q = new URLSearchParams(location.search), src = new URL('./src/', document.baseURI).href;
+
+if (q.has('arte')) await galeria(); else await bancada();
+window.pronto = true;
+
+async function galeria() {
+  document.body.style.overflow = 'auto';
+  await document.fonts.ready;
+  const { pintaQuadra, horaDaArte } = await import(`${src}ui/screens/online/arte/lugares.js`), { pintaModo } = await import(`${src}ui/screens/online/arte/modos.js`);
+  const { paletaDe } = await import(`${src}ui/arte/traco.js`), { hex } = await import(`${src}ui/theme.js`);
+  const W = +(q.get('w') || 740), box = document.createElement('div'), tela = (h) => { const c = document.createElement('canvas'); c.width = W; c.height = Math.round(h); box.append(c); return c; };
+  box.className = 'arte'; box.style.gridTemplateColumns = `repeat(${q.get('cols') || 3}, 1fr)`; document.body.append(box);
+  if (q.get('arte') === 'modos') for (const id of ['futsal', 'gaiola', 'golzinho', 'dupla', 'mano', 'tanto']) { const c = tela(W * (+q.get('r') || 0.8)); pintaModo(c.getContext('2d'), c.width, c.height, id); }
+  else for (const id of (q.get('id') || 'rua,laje,ginasio,viaduto,terrao,estadio').split(',')) for (const hora of (q.get('hora') || 'noite').split(',')) {
+    const c = tela(W * 9 / 16), g = c.getContext('2d'), d = g.createLinearGradient(0, 0, 0, c.height), o = document.createElement('canvas');
+    paletaDe(horaDaArte(hora)).ceu.forEach((x, i) => d.addColorStop(i / 2, hex(x)));
+    o.width = c.width; o.height = c.height; pintaQuadra(o.getContext('2d'), o.width, o.height, { id, hora, bola: true });
+    g.fillStyle = d; g.fillRect(0, 0, c.width, c.height); g.drawImage(o, 0, 0);
+  }
+}
+
+async function bancada() {
+  const LEVE = q.has('leve'), { flow, app, input, quadro } = LEVE ? await leve() : await inteiro();
+  const { Sessao } = await import(`${src}ui/screens/online/sessao.js`), { par } = await import(new URL('./tools/rede/par.js', document.baseURI).href);
+  const { abreSala } = await import(`${src}ui/screens/online/sala.js`), { pessoa, guardaPessoa } = await import(`${src}ui/screens/online/quem.js`);
+  const { modoDe, lugarDe } = await import(`${src}data/campos.js`), LK = await import(`${src}data/looks.js`), CR = await import(`${src}data/craques.js`), { controle } = await import(new URL('./tools/dirige.js', document.baseURI).href);
+  const craque = (first, last, number, i, club) => ({ id: `teste-${last}`, kind: 'jogador', first, last, nick: last, number, pos: 'ATA', style: '', foot: 'R', height: 1.8, celebration: '', club, look: LK.PRESETS[i].look, createdAt: 1 });
+  const EU = craque('Caio', 'Bravo', 9, 2, 'mare'), ELE = craque('Nina', 'Faísca', 10, 5, 'carvao'), OUTRO = craque('Davi', 'Canela', 6, 7, 'mare');
+  const limpaCraques = (quais) => { for (const c of CR.listCraques()) CR.deleteCraque(c.id); for (const c of quais) CR.saveCraque(c); guardaPessoa({ nome: 'Bravo', time: 'mare', craque: quais.length ? CR.listCraques().find((c) => c.last === 'Bravo').id : null }); };
+  limpaCraques([EU]);
+
+  // ---------- a rede de mentira ----------
+
+  const erro = (motivo, message, segundos) => Object.assign(new Error(message), { motivo, segundos });
+  const ERROS = { SUMIU: ['sumiu', 'Essa sala não existe mais. Confira o código ou crie outra.'], CHEIA: ['cheia', 'A sala já tem dois. Peça outro código ou crie a sua.'], ESPER: ['espere', 'Muitas tentativas. Espere 40 segundos e tente de novo.', 40], REDEE: ['rede', 'Sem resposta do servidor. Confira sua internet e tente de novo.'] };
+  const LISTA = [['K7MQ2', 'Pelada da firma', 'Zeca', 'Futsal, Ginásio da escola', false, 1], ['B3WXT', 'Só golaço', 'Mirtes', 'Golzinho, Rua', true, 1], ['H8JNA', 'Sala de Wanderleia', 'Wanderleia', '', false, 1], ['P4RCV', 'Revanche eterna', 'Tuco', 'Gaiola, Viaduto', false, 2], ['Q9DGY', 'Dupla do bairro', 'Ju e Beto', 'Dupla, Terrão', false, 1], ['T2FEH', 'Mano a mano', 'Pivete', 'Mano a mano, Laje', true, 1], ['X6KNB', 'Depois da aula', 'Duda', 'Futsal, Ginásio da escola', false, 1], ['M5ZRW', 'Bola quente', 'Caju', 'Golzinho, Rua', false, 1], ['C8YTP', 'Última do dia', 'Lena', '', false, 2]].map(([codigo, nome, dono, resumo, trancada, gente]) => ({ codigo, nome, dono, resumo, trancada, gente }));
+  class SalaFalsa {
+    constructor(eu, nomes, elo, { nome = 'Sala de Bravo', codigo = 'K7MQ2', sozinha = false } = {}) {
+      Object.assign(this, { eu, nome, codigo, elo, jogador: nomes[eu], outro: sozinha ? null : { nome: nomes[1 - eu] }, motivo: '', onestado() {} });
+      this.estado = sozinha ? 'esperando' : 'aberta'; if (sozinha) elo.estado = 'ligando';
+      elo.onestado = (e) => this.muda(e === 'aberto' ? 'aberta' : e === 'fechado' ? (this.eu ? 'fechada' : 'esperando') : e);
+    }
+    muda(e) { if (e === 'esperando') this.outro = null; if (e === 'fechada') this.motivo ||= 'dono'; this.estado = e; this.onestado(e); }
+    convite() { return `${location.origin}/#sala=${this.codigo}`; }
+    resumo(t) { this.texto = t; }
+    sai() { this.motivo = 'sai'; this.estado = 'fechada'; this.elo.fecha(); }
+  }
+  const demora = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  if (!q.has('rede')) app.rede = {
+    async cria(o) { await demora(L.demora); if (L.salas === 'rede') throw erro(...ERROS.REDEE); return L.dupla({ eu: 0, vazia: true, nome: o.nome }); },
+    async entra(c, { senha }) { await demora(L.demora); if (ERROS[c]) throw erro(...ERROS[c]); if (c === 'SENHA' && senha !== 'gol') throw erro('senha', 'Senha errada. Confira com quem criou a sala.'); return L.dupla({ eu: 1, codigo: c }); },
+    async lista() { await demora(L.demora); if (L.salas === 'rede') throw erro(...ERROS.REDEE); return L.salas === 'vazia' ? [] : LISTA; },
+    async volta() { return null; },
+    guardada: () => null,
+    convidado: () => (/[#&]sala=([A-Za-z0-9]{5})\b/.exec(location.hash) || [])[1] || null,
+  };
+  // A partida: só o resultado, com quem fez os gols inventado.
+  const comecaFalsa = async () => { L.jogos++; await demora(L.demora); const [a, b] = L.placar; app.resultado(a, b); return { placar: [a, b], report: {}, motivo: L.motivo }; };
+  app.online = { comeca: comecaFalsa, volta: comecaFalsa, atual: null };
+  if (LEVE) app.quadra = { comeca: (E) => { L.escolhas = E; return comecaFalsa(); } };
+  app.resultado = (a, b) => {
+    const { teams } = app.session, eventos = Array.from({ length: a + b }, (_, i) => ({ type: 'goal', min: i + 1, team: i % 2 ? (Math.ceil(i / 2) <= b ? 1 : 0) : i / 2 < a ? 0 : 1, id: teams[0].squad?.[i % 4 + 1]?.id, assist: null }));
+    app.report = () => ({ events: eventos });
+  };
+
+  // ---------- a carreira de mentira ----------
+
+  // As vagas que K.listSaves() devolve, já com o que a dupla traz, e um mundo que acaba num clique.
+  const { store } = await import(`${src}core/store.js`);
+  const lado = (c, more = {}) => ({ name: c.last, look: c.look, pos: c.pos, number: c.number, foot: c.foot, height: c.height, ...more });
+  const vagaFalsa = (id, n, eu, mais = {}) => ({ savedAt: n, mode: 'player', dupla: true, id, n, eu, ...lado(eu ? ELE : EU), ele: lado(eu ? EU : ELE, { pos: 'MEI', foot: 'L' }), clubId: 'mare', clubName: 'Maré Alta', year: 2031, week: 14, weekLabel: '', over: false, ...mais });
+  const VAGAS = [vagaFalsa(11, 900, 0), vagaFalsa(12, 40, 0, { clubId: null, clubName: null, year: 2028, week: 3, weekLabel: 'Terceira semana no bairro' })];
+  const poeVagas = (L1) => store.set('carreira.indice', Object.fromEntries(L1.map((v, i) => [i + 1, v])));
+  const { minhasGuardadas } = await import(`${src}ui/screens/online/carreira.js`), daVaga = (L1) => { const era = store.get('carreira.indice', {}); poeVagas(L1); const r = minhasGuardadas(); store.set('carreira.indice', era); return r; };
+  if (!q.has('semdupla')) app.dupla = { entra: (ses) => new Promise((ok) => { L.mundos++; ses.elo.onmsg = (m) => ses.chega(m); flow.reset('mundo-falso', { ses, ok }); }) };
+  const { button } = await import(`${src}ui/kit.js`), { abreConversa } = await import(`${src}ui/screens/online/index.js`);
+  flow.add('mundo-falso', {
+    render: (p) => `<section class="tela"><div class="papel" style="padding:2rem;display:grid;gap:1rem;width:30rem"><h1 class="titulo">Na carreira</h1><p>${JSON.stringify([p.ses.S.carreira.qual, p.ses.S.gente.map((g) => g && g.coracao)])}</p>${button({ id: 'sala', act: 'sala', label: 'Voltar para a sala', strong: true, first: true })}${button({ id: 'sai', act: 'sai', label: 'Sair de tudo' })}${button({ id: 'fala', act: 'fala', label: 'Conversar' })}</div></section>`,
+    act: { sala: (el, p) => p.ok('sala'), sai: (el, p) => p.ok('saiu'), fala: (el, p) => { abreConversa(flow, p.ses); } }, back: false,
+  });
+
+  // ---------- o parceiro ----------
+
+  // Anda entre os cartazes, hesita, crava, conversa e fica pronto, como quem está do outro lado.
+  function vida(dt) {
+    const { o } = L; if (!o || !L.vive || o.sala.estado !== 'aberta') return;
+    const S = o.S, g = o.meu, v = L.v; v.t -= dt;
+    if (['jogo', 'quadra'].includes(S.fase) && !S.decisao) {
+      const n = (S.fase === 'jogo' ? 5 : modoDe(S.modo).lugares.length) + 1, x = (v.em + 0.72) / n;
+      v.x += (x - v.x) * Math.min(1, dt * 6); v.y += (0.1 + 0.05 * Math.sin(v.t * 3) - v.y) * Math.min(1, dt * 6); o.cursor(v.x, v.y, '');
+      if (v.t <= 0 && !g.voto) { v.t = 0.7 + Math.random(); v.pulos--; if (v.pulos > 0) v.em = Math.floor(Math.random() * (n - 1)); else { const L1 = S.fase === 'jogo' ? ['futsal', 'gaiola', 'golzinho', 'dupla', 'mano'] : modoDe(S.modo).lugares; o.pede('voto', L1[Math.min(v.em, L1.length - 1)]); v.pulos = 4; } }
+    } else if (S.fase === 'times' && v.t <= 0 && !g.pronto) { v.t = 1.4; if (--v.pulos <= 0) { o.pede('pronto', true); v.pulos = 4; } } else if (S.fase === 'carreira' && v.t <= 0 && !g.pronto) { v.t = 2.5; o.pede('pronto', true); } else if (S.fase === 'placar' && v.t <= 0 && !g.voto) { o.pede('voto', 'revanche'); v.t = 3; }
+    if (Math.random() < dt / 14) o.pede(Math.random() < 0.5 ? 'fala' : 'gesto', Math.random() < 0.5 ? 'Bora!' : 'comemora');
+  }
+
+  const L = window.L = {
+    flow, app, input, salas: 'cheia', demora: 60, placar: [5, 3], motivo: 'fim', jogos: 0, mundos: 0, vagas: poeVagas, VAGAS, vagaFalsa, craques: limpaCraques, vive: false, v: { x: 0.7, y: 0.1, em: 3, t: 1, pulos: 4 }, o: null, p: null, controle,
+    limpa() { const w = flow.wipe; if (!w) return; if (!w.done) { if (w.old) w.old.remove(); w.old = null; flow.wipe = null; flow.dress(); flow.wipe = w; } flow.endWipe(); },
+    dupla({ eu = 0, vazia = false, nome, codigo, nomes = ['Bravo', 'Faísca'], ida = 38 } = {}) {
+      const elos = par({ ida, treme: 4 }), gente = eu ? [nomes[1], nomes[0]] : nomes;
+      const minha = new SalaFalsa(eu, gente, elos[eu], { nome, codigo, sozinha: vazia }), dele = new SalaFalsa(1 - eu, gente, elos[1 - eu], { nome, codigo, sozinha: vazia });
+      const o = L.o = new Sessao(dele, { nome: nomes[1], craque: L.dele === undefined ? ELE : L.dele, time: 'carvao', uniforme: 'auto', coracao: null }, { semente: 4, guardadas: L.dasDele ? daVaga(L.dasDele) : null });
+      o.prende(); o.onmuda = (m) => { if (m.has('fase') && o.S.fase === 'partida') { o.solta(); demora(L.demora).then(() => o.resultado({ placar: L.placar, motivo: L.motivo }, [])); } };
+      return minha;
+    },
+    async sala(op = {}) {
+      L.vive = !!op.vive; guardaPessoa({ nome: (op.nomes || ['Bravo'])[0] });
+      L.p = abreSala(flow, app, L.dupla(op), { ...pessoa(app), ...(op.pessoa || {}) }); L.eu = L.p.ses;
+      await L.espera(120); L.limpa(); L.anda(0.5); return L.estado();
+    },
+    // A mesa da carreira. meus, dele: os personagens de cada lado; vagas: as minhas; dasDele: as dele.
+    async mesa({ meus = [EU], dele = ELE, vagas = [], dasDele = null, ...op } = {}) {
+      limpaCraques(meus); L.dele = dele; poeVagas(vagas); L.dasDele = dasDele;
+      await L.sala(op); L.eu.pede('mesa', { comeco: 'rua', difficulty: 'normal', duration: 360 }); await L.passa(); await L.passa(); L.dele = undefined; L.dasDele = null;
+    },
+    async assinam(ate = 0) { L.o.pede('pronto', true); await L.espera(90); L.eu.pede('pronto', true); await L.espera(90); L.para(); if (ate) L.anda(ate); },
+    // O cartaz do confronto, sem montar a partida. mais: o que muda em S (e gente: [{...}, {...}]).
+    async cartaz({ gente = [{}, {}], ...mais } = {}) {
+      await L.sala({ nomes: ['Ana', 'Beto'] }); const { descreve } = await import(`${src}app/quadra.js`), S = JSON.parse(JSON.stringify(L.eu.S));
+      S.gente.forEach((g, i) => Object.assign(g, { clube: null }, gente[i])); Object.assign(S, { modo: 'mano', lugar: 'rua', hora: 'tarde', regra: { gols: 7, tempo: 0, moral: true } }, mais);
+      flow.reset('quadra-abre', { spec: descreve(S, 7) }); await L.passa();
+    },
+    // O parceiro pela rede de verdade: outra Salas, com memória própria, na mesma página.
+    async liga(sala) { const o = L.o = new Sessao(sala, { nome: 'Faísca', craque: ELE, time: 'carvao', uniforme: 'auto' }, { semente: 4 }); o.prende(); L.vive = false; return sala.codigo; },
+    async outraSalas() { const { Salas } = await import(`${src}rede/salas.js`), m = {}; return new Salas({ memoria: { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; }, removeItem: (k) => { delete m[k]; } } }); },
+    async entra(codigo, senha = '') { return L.liga(await (await L.outraSalas()).entra(codigo, { jogador: 'Faísca', senha })); },
+    async abre(o = {}) { return L.liga(await (await L.outraSalas()).cria({ nome: 'Sala da Faísca', jogador: 'Faísca', lista: true, ...o })); },
+    get dono() { return L.eu.dono ? L.eu : L.o; },
+    chega() { for (const s of [L.eu.sala, L.o.sala]) { s.outro = { nome: s === L.eu.sala ? L.o.pessoa.nome : L.eu.pessoa.nome }; } L.eu.elo.estado = L.o.elo.estado = 'ligando'; L.o.elo.muda('aberto'); L.eu.elo.muda('aberto'); },
+    vai() { L.o.sai(); }, cai(ms) { L.o.elo.derruba(ms); }, volta(novo = false) { L.o.elo.religa({ novo }); },
+    para() { clearTimeout(L.dono.relogio); },
+    async espera(ms) { await demora(ms); },
+    anda(s, dt = 1 / 60) { const t0 = performance.now(), n = Math.max(1, Math.round(s / dt)); for (let i = 0; i < n; i++) { vida(dt); quadro(dt); } return +((performance.now() - t0) / n).toFixed(2); },
+    estado: () => `${flow.cur} ${L.p ? L.eu.S.fase : ''}`,
+    async passa() { await L.espera(90); L.anda(0.1); L.limpa(); L.anda(0.5); },
+    async fase(alvo, { modo = 'golzinho', lugar } = {}) {
+      const ordem = ['jogo', 'quadra', 'times', 'pronto', 'placar'], D = L.dono;
+      for (let i = 0; i < 12 && D.S.fase !== alvo; i++) {
+        const { fase } = D.S;
+        if (fase === 'jogo' || fase === 'quadra') { const v = fase === 'jogo' ? modo : lugar || modoDe(D.S.modo).lugares[0]; for (const s of [L.eu, L.o]) if (D.S.gente[s.eu] && !D.S.gente[s.eu].voto) s.pede('voto', v); await L.espera(90); L.para(); if (D.S.decisao) D.adota(); }
+        else if (fase === 'times') { L.eu.pede('pronto', true); L.o.pede('pronto', true); await L.espera(90); L.para(); }
+        else if (fase === 'pronto') { D.S.fase = 'partida'; D.espalha(); await L.espera(300); }
+        await L.passa();
+      }
+      return [L.estado(), ordem.indexOf(alvo) >= 0];
+    },
+    cortes() {
+      const out = [], W = innerWidth, H = innerHeight - document.getElementById('comandos').offsetHeight;
+      for (const raiz of [flow.box, flow.panel.layer]) for (const el of raiz ? raiz.querySelectorAll('*') : []) {
+        if (el.closest('svg') || !el.textContent.trim() || (el.children.length > 0 && ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))) continue;
+        const r = el.getBoundingClientRect(), cs = getComputedStyle(el), nome = `${el.tagName.toLowerCase()}.${el.className} "${el.textContent.trim().slice(0, 40)}"`;
+        if (!r.width || cs.visibility === 'hidden') continue;
+        if (el.scrollWidth > el.clientWidth + 1 && cs.overflow !== 'visible' && el.clientWidth) out.push(`cortado ${nome}`);
+        if (!el.closest('[data-scroll], .conteudo') && (r.right > W + 1 || r.left < -1 || r.bottom > H + 1 || r.top < -1)) out.push(`fora ${nome} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+      }
+      for (const v of document.querySelectorAll('.valor, .botao')) { const r = v.getBoundingClientRect(); for (const f of v.querySelectorAll('.valor-seta, b, span')) { const q = f.getBoundingClientRect(); if (q.width && (q.right > r.right + 1 || q.left < r.left - 1)) out.push(`sai da linha ${v.dataset.nav}: ${f.className || f.textContent}`); } }
+      return [...new Set(out)];
+    },
+    // Anda com as setas a partir de cada item achado, até não achar mais nenhum.
+    presos() {
+      const P = flow.panel, todos = [...(P.layer || flow.box).querySelectorAll('[data-nav]')].filter((e) => e.offsetParent).map((e) => e.dataset.nav), vi = new Set(P.focused ? [P.focused.dataset.nav] : []), fila = [...vi];
+      while (fila.length) { const id = fila.pop(); for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { P.focusId(id); P.move(x, z); const n = P.focused && P.focused.dataset.nav; if (n && !vi.has(n)) { vi.add(n); fila.push(n); } } }
+      return todos.filter((id) => !vi.has(id));
+    },
+    fotos: {
+      async vazia() { await L.sala({ vazia: true }); },
+      async jogo() { await L.sala(); L.o.pede('voto', 'gaiola'); L.o.pede('fala', 'Bora de gaiola!'); await L.passa(); },
+      async igual() { await L.sala(); L.o.pede('voto', 'gaiola'); L.eu.pede('voto', 'gaiola'); await L.espera(90); L.para(); L.anda(0.6); },
+      async impar() { await L.sala(); L.o.pede('voto', 'gaiola'); L.eu.pede('voto', 'golzinho'); await L.espera(90); L.para(); L.anda(1.2); },
+      async deu() { await L.fotos.impar(); L.anda(2); },
+      async quadra() { await L.sala(); await L.fase('quadra'); L.eu.pede('gesto', 'comemora'); await L.passa(); },
+      async times() { await L.sala(); await L.fase('times'); },
+      async juntos() { await L.sala(); L.eu.pede('juntos', true); await L.fase('times', { modo: 'futsal' }); },
+      async pronto() { await L.sala(); await L.fase('pronto'); },
+      async placar() { await L.sala(); await L.fase('placar'); },
+      async caiu() { await L.sala(); L.cai(); await L.passa(); },
+      async comprido() { await L.sala({ nomes: ['WWWWWWWWWWWWWWWW', 'Maria Conceição M'.slice(0, 16)], nome: 'Sala de Wanderle' }); L.o.pede('fala', 'Essa quadra é boa demais, da outra vez eu fiz três gols nela'); await L.passa(); },
+      async conversa() { await L.sala(); flow.press('west'); L.anda(0.3); },
+      async regras() { await L.sala(); flow.press('north'); L.anda(0.3); },
+      async painel() { await L.sala(); flow.press('zoom'); L.anda(0.3); },
+      async menu() { flow.reset('main'); await L.passa(); },
+      async online() { flow.reset('online', {}, ['main']); await L.passa(); },
+      async cria() { flow.reset('online-cria', {}, ['main', 'online']); await L.passa(); },
+      async codigo() { flow.reset('online-codigo', { v: 'K7M' }, ['main', 'online']); await L.passa(); },
+      async lista() { L.salas = 'cheia'; flow.reset('online-salas', {}, ['main', 'online']); await L.passa(); await L.passa(); },
+      async listavazia() { L.salas = 'vazia'; flow.reset('online-salas', {}, ['main', 'online']); await L.passa(); await L.passa(); },
+      async semrede() { L.salas = 'rede'; flow.reset('online-salas', {}, ['main', 'online']); await L.passa(); await L.passa(); },
+      async so() { flow.reset('quadra', {}, ['main']); await L.passa(); },
+      async abre() { await L.cartaz(); },
+      async mesa() { await L.mesa({ meus: [EU, OUTRO] }); },
+      async mesaescreve() { await L.mesa({ vagas: VAGAS }); L.eu.pede('pronto', true); await L.espera(60); L.anda(0.1); flow.refresh(); L.anda(0.62); },
+      async mesaum() { await L.mesa({ meus: [EU, OUTRO] }); L.o.pede('pronto', true); L.o.pede('fala', 'Vai de peneira não'); await L.espera(90); L.anda(1.9); },
+      async mesavazia() { await L.mesa({ vazia: true }); },
+      async mesasem() { await L.mesa({ meus: [], dele: null }); },
+      async mesacria() { await L.mesa({ dele: null }); L.o.pede('longe', 'personagem'); L.o.pede('carreira', { comeco: 'peneira' }); await L.espera(90); L.anda(0.1); },
+      async mesaguardada() { await L.mesa({ vagas: VAGAS, dasDele: [vagaFalsa(11, 890, 1), vagaFalsa(20, 5, 1)] }); L.eu.pede('carreira', { qual: 11 }); await L.espera(90); L.anda(0.1); },
+      async mesabairro() { await L.mesa({ vagas: VAGAS, vazia: true }); L.eu.pede('carreira', { qual: 12 }); await L.espera(90); L.anda(0.1); },
+      async mesajunta() { await L.mesa(); await L.assinam(1.95); },
+      async mesafecha() { await L.mesa(); await L.assinam(2.5); },
+      async mesafim() { await L.mesa({ vagas: VAGAS }); L.eu.pede('carreira', { qual: 11 }); await L.assinam(4.4); },
+      async velha() { await L.sala(); L.o.elo.manda({ l: 'v', v: 'outra' }); await L.passa(); },
+      async solugar() { flow.reset('quadra-lugar', {}, ['main', 'quadra']); await L.passa(); },
+      async sojogo() { flow.reset('quadra-jogo', {}, ['main', 'quadra', 'quadra-lugar']); await L.passa(); },
+      async sofim() { app.resultado(...L.placar); flow.reset('quadra-fim', { placar: L.placar, gols: L.gols() }, ['main']); await L.passa(); },
+    },
+    gols: () => Array.from({ length: L.placar[0] + L.placar[1] }, (_, i) => ({ min: String(i + 1), side: i < L.placar[0] ? 0 : 1, name: ['Bravo', 'Nilo', 'Bravo', 'Tainá'][i % 4], note: i % 2 ? '' : 'passe de Nilo' })),
+    async foto(n) { flow.modals.length && flow.done(null); await L.fotos[n](); for (const a of document.getAnimations()) try { a.finish(); } catch { /* as que não acabam */ } return L.estado(); },
+    modoDe, lugarDe,
+  };
+  document.title = 'Lobby: pronto';
+}
+
+// O jogo de verdade, com a vitrine 3D. O laço é o dele; L.anda desenha na hora.
+async function inteiro() {
+  document.body.className = 'carregando';
+  document.body.insertAdjacentHTML('afterbegin', '<div id="vignette"></div><div id="hud"></div><div id="screen"><div id="fundo"></div></div><div id="abrindo">Montando o campo…</div>');
+  await import(`${src}main.js`);
+  const g = window.__game; while (g.state !== 'menu') await new Promise((ok) => { setTimeout(ok, 100); });
+  return { flow: g.flow, app: g.app, input: g.input, quadro: (dt) => g.loopFrame(dt) };
+}
+
+// Só as telas: a vitrine aceita tudo e não desenha nada.
+async function leve() {
+  document.body.insertAdjacentHTML('afterbegin', '<div id="screen"><div id="fundo"></div></div>');
+  const [{ Flow }, { Palco }, { registerScreens }, { loadSetup }, { Input }] = await Promise.all(['ui/flow', 'ui/palco', 'ui/screens/index', 'ui/setup', 'core/input'].map((m) => import(`${src}${m}.js`)));
+  const root = document.getElementById('screen'), nada = () => {}, vitrine = new Proxy({ active: false, photo: async () => null }, { get: (o, k) => (k in o ? o[k] : nada) });
+  const flow = new Flow({ root, palco: new Palco(document.getElementById('fundo'), vitrine) }), input = new Input();
+  const app = { setup: loadSetup(), saveSetup: nada, input, stage: { renderer: { domElement: root } }, startMatch: nada, toMenu: nada, quitToMenu: () => flow.reset('main'), inMatch: () => false, showcase: vitrine };
+  input.onDeviceChange = (i) => flow.setDevice(i.family || (i.device === 'pad' ? 'xbox' : 'keyboard'));
+  registerScreens(flow, app); flow.reset('main');
+  const { TEAM_DB } = await import(`${src}data/teams.js`); app.session = { match: { players: [] }, order: [0, 1], teams: TEAM_DB.slice(0, 2) };
+  return { flow, app, input, quadro: (dt) => { if (input.poll) input.poll(); flow.input(input.sample()); flow.update(dt); } };
+}
+</script>
+</body>
+</html>

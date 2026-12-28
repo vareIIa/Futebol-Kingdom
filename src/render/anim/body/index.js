@@ -18,9 +18,10 @@
 // pescoço, braço com pivô no eixo da malha, mandíbula, tecido), atualizados aqui
 // depois da pose (updateBody).
 import * as THREE from 'three';
-import { BONES, ARM_Z, BIND_A, WRIST_D, KNUCKLE_D, FTIP_D, bodySteps, buildHeadPart, headTemplate, joinParts, shapeHead, shapeSteps, templateSteps } from './shape.js';
+import { BONES, ARM_Z, BIND_A, CABECA, OMBRO_Y, WRIST_D, KNUCKLE_D, FTIP_D, bodySteps, buildHeadPart, headTemplate, joinParts, shapeHead, shapeSteps, templateSteps } from './shape.js';
 import { SIZE, adiantaPintura, paintPlayer, sharedNormal } from './atlas.js';
 import { bakeMask, makeMask } from './face.js';
+import { centroOlho } from './cabeca.js';
 import { clamp } from './geo.js';
 import { makeLook, rng, teamOf } from './aparencia.js';
 import { cacheKey, onCompile, sombra } from './sombreador.js';
@@ -58,6 +59,7 @@ function slotFor(key, hero) {
     uHeadR: { value: new THREE.Matrix3() }, uMask: { value: null },
     uSkin: { value: new THREE.Color() }, uHair: { value: new THREE.Color() }, uBeard: { value: new THREE.Color() }, uBrow: { value: new THREE.Color() }, uIris: { value: new THREE.Color() },
     uTraits: { value: new THREE.Vector4() }, // corado, sardas, sombra de barba feita
+    uOlho: { value: new THREE.Vector4() },   // centro do olho direito (repouso) e giro da pálpebra
     uBody: { value: new THREE.Vector4() },   // suor, sujeira, lado esquerdo e direito que foram ao chão
     uPanoD: { value: null }, uPanoE: { value: null }, uPanoB: { value: new THREE.Vector3() }, uPanoT: { value: new THREE.Vector2() }, uPregas: { value: pregas() }, // tecido (pano.js, dobras.js)
   };
@@ -173,10 +175,11 @@ export const LOD_DIST = { low: 16, medium: 24, high: 31 };
 // updateBody dá a cada auxiliar. Pode ser chamado com o boneco em cena (mudar a
 // altura não interrompe a pose).
 function bindBones(v, st, skeleton) {
-  const B = st.B, hs = st.look.hs, now = st.rest.map(([o]) => [o.position.clone(), o.quaternion.clone()]);
+  const B = st.B, COSTAS = st.COSTAS, hs = st.look.hs, now = st.rest.map(([o]) => [o.position.clone(), o.quaternion.clone()]);
   for (const [o, p, q] of st.rest) { o.position.copy(p); o.quaternion.copy(q); }
   for (const n of ['cn', 'knh', 'elh']) B[n + 'L'].scale.set(1, 1, 1), B[n + 'R'].scale.set(1, 1, 1); // (esticam com a pose)
-  const tall = [[v.armL.shoulder, 0.46], [v.armR.shoulder, 0.46], [v.head, 0.72], [B.neck, 0.605], [B.head, 0.605], [B.shL, 0.46], [B.shR, 0.46], [B.clavL, 0.46], [B.clavR, 0.46], [B.dltL, 0.46], [B.dltR, 0.46], [B.bck, 0.4]];
+  B.head.scale.setScalar(1);
+  const tall = [[v.torax, COSTAS], [v.spine, -COSTAS], [B.meio, COSTAS], [v.armL.shoulder, OMBRO_Y], [v.armR.shoulder, OMBRO_Y], [v.head, 0.72], [B.neck, 0.605], [B.head, 0.605], [B.shL, OMBRO_Y], [B.shR, OMBRO_Y], [B.clavL, OMBRO_Y], [B.clavR, OMBRO_Y], [B.dltL, OMBRO_Y], [B.dltR, OMBRO_Y], [B.bck, 0.4]];
   const up = () => { for (const [o, y] of tall) o.position.y = y * hs; B.jaw.position.y = 0.055 * hs - 0.025; };
   up();
   for (const [s, sg] of [['L', 1], ['R', -1]]) for (const [n, f] of [['sh', 1], ['dlt', 0.75], ['clav', 0.5]]) B[n + s].rotation.set(sg * BIND_A * f, 0, 0);
@@ -184,15 +187,15 @@ function bindBones(v, st, skeleton) {
   const inv = new THREE.Matrix4().copy(v.root.matrixWorld).invert();
   skeleton.bones.forEach((b, i) => skeleton.boneInverses[i].multiplyMatrices(inv, b.matrixWorld).invert());
   st.rest.forEach(([o], i) => { o.position.copy(now[i][0]); o.quaternion.copy(now[i][1]); });
-  up();
+  up(); B.head.scale.setScalar(CABECA);
 }
 
 // Monta o corpo sobre o esqueleto já criado em v (rig.js: body, spine, head, braços, pernas).
-// dims: { THIGH, SHIN }. player: opcional (atributos, número, nome).
+// dims: { THIGH, SHIN, LOMB, COSTAS }. player: opcional (atributos, número, nome).
 export function buildBody(v, kit, isGK, id, player, dims) {
   const look = makeLook(player || { id, slot: id % 11 }, kit && kit.name, isGK);
   const st = v.bodyState = {
-    look, kit, gol: !!isGK, gk: look.gk, dirty: true, // gol: a posição; gk: está vestido de goleiro
+    look, kit, gol: !!isGK, gk: look.gk, dirty: true, COSTAS: dims.COSTAS, // gol: a posição; gk: está vestido de goleiro
     lod: 1, geo: [null, null], hero: (player && player.hero) || 0, pano: null, helpers: [], copies: [], player: player || null, THIGH: dims.THIGH,
     // rosto: olhar, piscada, expressão (valores suavizados) e sorteio próprio
     gaze: [0, 0], sac: [0, 0], sacT: 1, blinkT: 1 + (look.seed % 300) / 100, blink: 0, face: [0, 0, 0, 0], rnd: rng(look.seed ^ 0x5bd1e995),
@@ -203,8 +206,8 @@ export function buildBody(v, kit, isGK, id, player, dims) {
 
   const bone = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); return b; };
   const B = {};
-  B.body = v.body; B.spine = v.spine;
-  B.waist = bone(v.body, 0, 0.1, 0);
+  B.body = v.body; B.lomb = v.lomb; B.spine = v.spine;
+  B.waist = bone(v.body, 0, dims.LOMB, 0); B.meio = bone(v.lomb, 0, dims.COSTAS * hs, 0);
   B.neck = bone(v.spine, -0.01, 0.605 * hs, 0);
   B.head = bone(v.spine, -0.01, 0.605 * hs, 0);
   // Mandíbula: pivô perto da orelha (a boca abre sem mexer o resto da cabeça).
@@ -212,10 +215,10 @@ export function buildBody(v, kit, isGK, id, player, dims) {
   for (const [s, arm, leg] of [['L', v.armL, v.legL], ['R', v.armR, v.legR]]) {
     const sg = s === 'L' ? -1 : 1;
     // Braço da pele: cópia do ombro e do cotovelo com o pivô no eixo da malha (ARM_Z).
-    const sh = B['sh' + s] = bone(v.spine, 0, 0.46 * hs, sg * ARM_Z);
+    const sh = B['sh' + s] = bone(v.spine, 0, OMBRO_Y * hs, sg * ARM_Z);
     B['el' + s] = bone(sh, 0, -0.28, 0);
-    B['clav' + s] = bone(v.spine, 0, 0.46 * hs, sg * ARM_Z);
-    B['dlt' + s] = bone(v.spine, 0, 0.46 * hs, sg * ARM_Z);
+    B['clav' + s] = bone(v.spine, 0, OMBRO_Y * hs, sg * ARM_Z);
+    B['dlt' + s] = bone(v.spine, 0, OMBRO_Y * hs, sg * ARM_Z);
     B['elh' + s] = bone(sh, 0, -0.28, 0);
     B['hip' + s] = leg.hip; B['kn' + s] = leg.knee; B['an' + s] = leg.ankle;
     B['hiph' + s] = bone(v.body, 0, 0, sg * 0.1);
@@ -237,7 +240,7 @@ export function buildBody(v, kit, isGK, id, player, dims) {
   const bones = BONES.map((n) => B[n]);
 
   // Fração do ângulo: [auxiliar, junta, fração].
-  st.helpers = [[B.waist, v.spine, 0.5], [B.neck, v.head, 0.5],
+  st.helpers = [[B.waist, v.lomb, 0.5], [B.meio, v.torax, 0.5], [B.neck, v.head, 0.5],
     [B.clavL, v.armL.shoulder, 0.5], [B.clavR, v.armR.shoulder, 0.5], [B.dltL, v.armL.shoulder, 0.75], [B.dltR, v.armR.shoulder, 0.75],
     [B.elhL, v.armL.elbow, 0.5], [B.elhR, v.armR.elbow, 0.5], [B.hiphL, v.legL.hip, 0.5], [B.hiphR, v.legR.hip, 0.5],
     [B.knhL, v.legL.knee, 0.5], [B.knhR, v.legR.knee, 0.5]];
@@ -291,7 +294,7 @@ luva.chega((v) => { const st = v.bodyState; if (!st.gk) return; if (!st.hero) { 
 function faceColors(st) {
   const L = st.look, U = st.U, lin = (u, c) => U[u].value.setHex(c);
   lin('uIris', L.eyes); lin('uSkin', L.skin); lin('uHair', L.hair); lin('uBeard', L.beardColor); lin('uBrow', L.brow); U.uBrow.value.multiplyScalar(0.8);
-  U.uTraits.value.set(L.flush, L.freckles, L.beardStyle === 'nada' ? 0.35 : 0.8, 0);
+  U.uTraits.value.set(L.flush, L.freckles, L.beardStyle === 'nada' ? 0.35 : 0.8, 0); centroOlho(L, U.uOlho.value);
   U.uMask.value = st.slot.mask || null;
 }
 // Máscara de pelos do rosto: só quem é visto de perto tem.
@@ -440,8 +443,8 @@ export function updateBody(v, dt, ball) {
   // verdade; sem isso a axila vira um degrau. Braço caído (dn): o deltoide assenta,
   // senão o alto do ombro fica com um calombo.
   for (const [arm, clav, dlt, sg] of st.lift) {
-    const q = arm.quaternion, c = 1 - 2 * (q.x * q.x + q.z * q.z), up = clamp(0.1 - c, 0, 1), dn = clamp((c - CB) / (1 - CB), 0, 1), y = 0.46 * st.look.hs;
-    clav.position.set(0, y + 0.03 * up - 0.010 * dn, sg * (ARM_Z - 0.036 * up)); dlt.position.set(0, y + 0.016 * up - 0.021 * dn, sg * (ARM_Z - 0.02 * up - 0.004 * dn));
+    const q = arm.quaternion, c = 1 - 2 * (q.x * q.x + q.z * q.z), up = clamp(0.1 - c, 0, 1), dn = clamp((c - CB) / (1 - CB), 0, 1), y = OMBRO_Y * st.look.hs;
+    clav.position.set(0.5 * arm.position.x, y + 0.03 * up - 0.010 * dn, sg * (ARM_Z - 0.036 * up)); dlt.position.set(0.8 * arm.position.x, y + 0.016 * up - 0.021 * dn, sg * (ARM_Z - 0.02 * up - 0.004 * dn));
   }
   if (st.dirty) paint(st);
 

@@ -11,40 +11,56 @@
 //   p.gkClaim '' | 'catch' | 'punch' (bola alta que ele decidiu buscar)
 //   p.gkSave, p.gkSaveAt  última defesa ('catch' | 'parry' | 'tip' | 'body' |
 //             'spill' | 'punch' | 'smother' | 'block') e o instante (m.time)
-import { PITCH, PLAYER, BALL, MOVE, KEEPER_AI as K } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, BALL, KEEPER_AI as K } from '../config.js';
+import { HL, GHW, GH, BOXW, QUADRA, CHUTE, ALCANCE, MAO, naArea } from './campo.js';
 import { clamp, distPointSeg, smoothstep } from './util.js';
-import { tempoAte } from './motion.js';
+import { alcance, doGoleiro, tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { postureOf, lineOf } from './tactics.js';
 import { noChao } from './queda.js';
+import { reposicao } from './quadra.js';
 
-const HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth;
 const GK_BACK = 3.3; // goleiro correndo de costas para o próprio gol (m/s)
 
-// O corpo no mergulho: sobe até o ápice (pela altura da bola) e cai com a gravidade. Na bola
-// alta o mergulho acaba com ele no ar, e a queda segue no começo de 'recover'. A mesma conta
-// serve às mãos (gkHandsY, carry.js) e ao desenho (render/anim/gestures/keeper.js).
-// t: tempo desde o impulso · tl: hora em que cai · fall: fração da queda (0..1)
+// O corpo no mergulho: das pernas dobradas ao ponto em que a mão chega na bola (diveTc), na
+// altura que ela pede, e dali cai com a gravidade. Na bola alta o mergulho acaba com ele no ar,
+// e a queda segue no começo de 'recover'. A mesma conta serve às mãos (bolaNasMaos) e ao
+// desenho (render/anim/gestures/keeper.js).
+// t: tempo desde o impulso · ta: hora do ápice · tl: hora em que cai · h: altura do quadril ·
+// lift: do impulso ao ápice (0..1) · fall: fração da queda (0..1)
 // up: deitado (0) até de pé (1), nos últimos diveUpMax s de quem ficou caído.
 // No abafa ele desaba de onde está, já recolhendo as pernas (up começa em FOLD).
-const APEX = 0.22, ABAFA = 0.24; // s
+const ABAFA = 0.24; // s
+export const AGACHADO = 0.72; // quadril na hora do impulso (m)
+// Altura do quadril no ápice, pela altura da bola: [bola, voando, caindo ao lado].
+const APICE = [[0.1, 0.4, 0.3], [0.5, 0.52, 0.42], [1.1, 0.82, 0.66], [1.7, 1.06, 0.82], [2.3, 1.28, 0.95]];
+export function apice(y, curta) {
+  let i = 1;
+  while (i < APICE.length - 1 && y > APICE[i][0]) i++;
+  const A = APICE[i - 1], B = APICE[i], c = curta ? 2 : 1;
+  return A[c] + (B[c] - A[c]) * clamp((y - A[0]) / (B[0] - A[0]), 0, 1);
+}
 export const FOLD = 0.14;
 export const LYING = 0.2; // quadril de quem está deitado de lado (m)
 export function diveBody(p, o = {}) {
   const T = PLAYER.diveTime, d0 = p.downT0 || PLAYER.diveRecover;
   if (p.action !== 'dive' && !p.downDive) {
-    o.t = Math.max(0, d0 - p.downT); o.tl = ABAFA; o.apex = LYING; o.lift = 1;
-    o.fall = clamp(o.t / ABAFA, 0, 1) ** 2;
+    o.t = Math.max(0, d0 - p.downT); o.ta = 0; o.tl = ABAFA; o.apex = LYING; o.lift = 1;
+    o.fall = Math.pow(clamp(o.t / ABAFA, 0, 1), 2); o.h = 0.8 + (LYING - 0.8) * o.fall;
     o.up = FOLD + (1 - FOLD) * clamp((o.t - ABAFA) / Math.max(0.1, d0 - ABAFA), 0, 1);
     return o;
   }
   o.t = p.action === 'dive' ? T - Math.max(0, p.actionT) : T + Math.max(0, d0 - p.downT);
-  o.apex = 0.5 + 0.72 * clamp((p.diveH - 0.25) / 1.75, 0, 1);
-  o.tl = APEX + Math.sqrt(2 * (o.apex - LYING) / BALL.gravity);
-  o.lift = smoothstep(0.1, 0.42, o.t / T);
-  o.fall = clamp((o.t - APEX) / (o.tl - APEX), 0, 1) ** 2;
+  o.apex = apice(p.diveH, p.diveCurta);
+  o.ta = clamp(p.diveTc, p.diveCurta ? 0.16 : 0.2, 0.36);
+  o.tl = o.ta + Math.sqrt(2 * (o.apex - LYING) / BALL.gravity);
+  o.lift = smoothstep(0.03, o.ta, o.t);
+  o.fall = Math.pow(clamp((o.t - o.ta) / (o.tl - o.ta), 0, 1), 2);
+  o.h = AGACHADO + (o.apex - AGACHADO) * o.lift; o.h += (LYING - o.h) * o.fall;
   const u0 = Math.max(o.tl, T + d0 - PLAYER.diveUpMax);
   o.up = clamp((o.t - u0) / Math.max(0.1, T + d0 - u0), 0, 1);
+  if (p.diveCurta) o.up = FOLD + (1 - FOLD) * o.up; // (caiu ao lado já com as pernas dobradas)
   return o;
 }
 
@@ -63,12 +79,30 @@ export function heldAt(eixo, up) {
   return a + (b - a) * smoothstep(u0, u1, up);
 }
 
+// Onde a bola fica nas mãos dele agora: [à frente, à direita, altura], no referencial do corpo.
+// Em pé, junto ao peito; caindo, no peito de quem está deitado de lado; e levantando com ele.
+const NM = [0, 0, 0], DN = {};
+export function bolaNasMaos(p) {
+  if (p.action === 'dive' || p.downT > 0) {
+    const D = diveBody(p, DN), s = p.diveDir * (Math.cos(p.facing) >= 0 ? 1 : -1);
+    NM[0] = heldAt('f', D.up); NM[1] = s * (heldAt('l', D.up) + 0.16 * (1 - D.fall)); NM[2] = D.fall < 1 ? Math.max(D.h + 0.05, 0.18) : heldAt('y', D.up);
+  } else { NM[0] = 0.3; NM[1] = 0; NM[2] = 1.05; }
+  return NM;
+}
+// Quanto tempo ele leva para trazê-la dali, de onde a pegou (s): a rasteira ele colhe do chão.
+export const recolhe = (p) => (p.action === 'dive' || p.downT > 0 ? 0.3 : p.gkCatchY < 0.5 ? 0.62 : p.gkCatchY > 1.7 ? 0.45 : 0.3);
+
 // Tempo de reação do goleiro: base, nível da IA e reflexos.
 // Com um humano em campo soma o ajuste do nível (match.js, keeperBias).
 export const gkReaction = (m, p) => {
   const L = m.levelOf(p.team);
   return PLAYER.gkReaction + L.gkReact + m.keeperBias(p) - (m.attr(p, 'reflexes') - 0.5) * 0.1;
 };
+
+// Quanto do alcance dele vale agora (0 a 1). Na quadra o chute sai de perto: a mão só chega longe
+// se deu tempo de reagir e abrir o braço; antes disso, só o corpo está no caminho.
+// (falta: daqui a quantos segundos.)
+export const abriu = (m, p, falta = 0) => (QUADRA && p.gkMode === 'save' ? MAO + (1 - MAO) * clamp((p.threatT + falta - gkReaction(m, p)) / K.gkAbre, 0, 1) : 1);
 
 export function goalkeeper(m, p, dt) {
   const dir = attackDir(p.team);
@@ -109,7 +143,7 @@ export function goalkeeper(m, p, dt) {
     // cavadinha: antes ele recuava de costas nesses e não mergulhava.
     let over = b.x * dir < p.x * dir;
     for (let i = 0; i < cross && !over; i++) if (P.x[i] * dir <= p.x * dir) { over = P.y[i] > 2.5; break; }
-    if (cross > 0 && over && Math.abs(P.z[cross]) < GHW + 0.3 && P.y[cross] < PITCH.goalHeight + 0.3) {
+    if (cross > 0 && over && Math.abs(P.z[cross]) < GHW + 0.3 && P.y[cross] < GH + 0.3) {
       lobbed = true;
       let k = cross - 1;
       for (let i = 1; i < cross; i++) {
@@ -145,10 +179,10 @@ export function goalkeeper(m, p, dt) {
         const shot = m.lastTouch && m.lastTouch.team !== p.team && Math.abs(zGoal) < GHW + 1;
         // Mergulha quando a bola chega antes de o mergulho acabar: com 0,55 s ele
         // caía antes de o chute de longe (que perde velocidade) chegar.
-        if (shot && Math.abs(tz - p.z) > 1.0 + 0.2 * m.attr(p, 'reach') && t < PLAYER.diveTime * 0.9) {
-          m.startDive(p, tz, t, Math.max(0.2, b.y + b.vy * t - 4.9 * t * t));
+        if (shot && t < PLAYER.diveTime * 0.9 && !p.busy) {
           p.gkMode = 'save';
-          return;
+          const longe = Math.abs(tz - p.z) > 1.0 + 0.2 * m.attr(p, 'reach');
+          if (longe ? voa(m, p, tz, t) : t < K.gkCurtaT && caiAoLado(m, p, tz, t)) return;
         }
       }
     }
@@ -168,7 +202,7 @@ export function goalkeeper(m, p, dt) {
   }
 
   if (tx === undefined) {
-    const ballInBox = (b.x * dir) < -HL + PITCH.boxDepth && Math.abs(b.z) < PITCH.boxHalfWidth;
+    const ballInBox = naArea(b.x, b.z, -dir);
     if (!m.owner && ballInBox && b.speed < 9 && b.y < 1.5) {
       // Bola solta na área: sai nela, no ponto onde a alcança.
       const t = m.intercept(p);
@@ -186,12 +220,13 @@ export function goalkeeper(m, p, dt) {
   // Saída na bola alta: salta para ela, com o pico na hora em que ela chega
   // (gkJumpT; o desenho faz o salto por ele). No ar segue o embalo, e por isso a
   // conta de quando e a que distância ela passa é em relação a ele.
-  if (mode === 'claim' && p.gkJumpT <= 0) {
+  // (Também no chute por cima da cabeça dele: sobe para ela em vez de esticar o braço parado.)
+  if ((mode === 'claim' || (mode === 'save' && tz !== p.z && p.threatT > gkReaction(m, p))) && p.gkJumpT <= 0) {
     const rx = b.x - p.x, rz = b.z - p.z, ux = b.vx - p.vx, uz = b.vz - p.vz, hv2 = ux * ux + uz * uz;
     if (hv2 > 1) {
       const tc = -(rx * ux + rz * uz) / hv2, yc = b.y + b.vy * tc - 0.5 * BALL.gravity * tc * tc;
       const miss = Math.hypot(rx + ux * tc, rz + uz * tc);
-      if (tc > 0 && tc < PLAYER.gkJumpTime * 0.5 && miss < 1.6 && yc > PLAYER.gkJumpFrom) p.gkJumpT = PLAYER.gkJumpTime;
+      if (tc > 0 && tc < PLAYER.gkJumpTime * 0.5 && miss < (mode === 'claim' ? 1.6 : 0.8) && yc > PLAYER.gkJumpFrom) p.gkJumpT = PLAYER.gkJumpTime;
     }
   }
   if (p.gkJumpT > 0) {
@@ -209,6 +244,59 @@ export function goalkeeper(m, p, dt) {
     m.steer(p, 0, 0, 0, dt);
   }
   m.face(p, b.x, b.z, dt);
+}
+
+// ---------- atirar-se na bola ----------
+// Pegar ou não é conta de alcance: até onde ele chega de lado no tempo que tem (centro) mais o
+// braço (R0), que encolhe com a força da bola. O corpo sai dessa conta: ele se atira de modo que a
+// mão esteja na bola no ponto em que ela passa (diveA à frente do corpo), e não o umbigo; se ela
+// está fora do alcance, a mão fica curta.
+
+// Onde e quando a bola cruza a linha das mãos dele: { t, y, z }, ou null.
+const CZ = { t: 0, y: 0, z: 0 };
+function cruza(m, p) {
+  const P = m.ballPath(), b = m.ball, X = p.x + attackDir(p.team) * 0.25, s = Math.sign(X - b.x);
+  let x0 = b.x, y0 = b.y, z0 = b.z;
+  for (let i = 0; i < P.n; i++) {
+    if ((P.x[i] - X) * s >= 0) {
+      const u = clamp((X - x0) / ((P.x[i] - x0) || 1e-6), 0, 1);
+      CZ.t = (i + u) / 30; CZ.y = y0 + (P.y[i] - y0) * u; CZ.z = z0 + (P.z[i] - z0) * u;
+      return CZ;
+    }
+    x0 = P.x[i]; y0 = P.y[i]; z0 = P.z[i];
+  }
+  return null;
+}
+
+// Quanto o alcance do braço vale contra a força da bola.
+const forcaDaBola = (b) => clamp(1.35 - Math.hypot(b.vx, b.vz) / 40, 0.5, 1);
+
+// O mergulho de verdade: empurra com a perna de perto e voa.
+export function voa(m, p, tz, t) {
+  const C = cruza(m, p), dz = tz - p.z, lado = Math.sign(dz) || 1;
+  const y = C ? C.y : 0.6, tc = clamp(C ? C.t : t, 0.03, 0.5);
+  // Até onde vai: de 3 m/s ao teto dele, perdendo força no fim.
+  const v = clamp(Math.abs(dz) / Math.max(t, 0.15), 3, PLAYER.diveSpeed), T = PLAYER.diveTime, e = Math.max(0, tc - 0.7 * T);
+  const centro = p.z + lado * v * (Math.min(tc, 0.7 * T) + e - e * e / (0.6 * T));
+  const R0 = PLAYER.gkDiveReach * abriu(m, p, tc) * forcaDaBola(m.ball) * (y > 1.7 ? 0.75 : 1) * (0.9 + 0.2 * m.attr(p, 'reach'));
+  // E a altura a que o corpo sobe nesse tempo.
+  const hN = clamp((y - 0.25) / 1.75, 0, 1), topo = 0.95 + (0.72 * hN - 0.4) * smoothstep(0.1, 0.42, tc / T);
+  const alto = y - topo > PLAYER.gkArmReach || y > 2.5;
+  m.startDive(p, tz, tc, y, { alvo: C ? C.z : tz, centro, R0, vai: !alto });
+  return true;
+}
+
+// A bola passa ao lado, perto: não dá para voar nem dá tempo de andar até ela. Ele dobra a perna
+// de perto e cai nela (rasteira), ou estica o corpo todo de um passo só. false: dá para ir em pé.
+function caiAoLado(m, p, tz, t) {
+  const C = cruza(m, p);
+  if (!C || C.y > 2.1) return false;
+  const dz = C.z - p.z, lado = Math.sign(dz) || 1, D = Math.abs(dz);
+  const anda = clamp(alcance(p, 0, lado, PLAYER.gkSpeed, C.t, doGoleiro().go), 0, D), res = D - anda;
+  if (res < (C.y < 0.75 ? K.gkCurta[0] : K.gkCurta[1])) return false;
+  const R0 = gkStandReach(m, p, forcaDaBola(m.ball)) * (0.9 + 0.2 * m.attr(p, 'reach'));
+  m.startDive(p, C.z, clamp(C.t, 0.03, 0.4), C.y, { alvo: C.z, centro: p.z + lado * anda, R0, vai: true, curta: true });
+  return true;
 }
 
 // ---------- posição: fechar o ângulo ----------
@@ -230,7 +318,7 @@ function anglePosition(m, p, dir, gx, dt) {
   // Líbero: a distância vem da linha da zaga (nunca colado nela, para não ser encoberto).
   const room = HL + lineOf(m, p.team) - 9;
   const sweep = clamp(Math.min(K.gkSweepMax * (0.75 + 0.5 * pos), room), off, K.gkSweepMax + 2);
-  const w = smoothstep(30, 48, dBall);
+  const w = QUADRA ? 0 : smoothstep(30, 48, dBall);
   off += (sweep - off) * w;
   const x = gx + dir * off;
   let z = Math.abs(ux) > 0.05 ? b.z + uz * ((x - b.x) / ux) : b.z;
@@ -256,8 +344,8 @@ function claimHigh(m, p, dir) {
   // Bola que vai no gol não é cruzamento: aí vale a defesa na linha.
   for (let i = 0; i < P.n; i++) if (P.x[i] * dir < -HL) { if (Math.abs(P.z[i]) < GHW + 0.5) return null; break; }
   const rush = m.attr(p, 'rushing'), reach = m.attr(p, 'reach');
-  const depth = K.gkClaimDepth + (rush - 0.5) * 5 + (reach - 0.5) * 2;
-  const wide = 9.5 + (rush - 0.5) * 4;
+  const depth = (K.gkClaimDepth + (rush - 0.5) * 5 + (reach - 0.5) * 2) * ALCANCE;
+  const wide = (9.5 + (rush - 0.5) * 4) * ALCANCE;
   const top = 2.5 + (reach - 0.5) * 0.3;
   // Já saindo na bola, a reação já passou: não desconta de novo a cada passo
   // (senão os pontos mais cedo, antes dos atacantes, nunca pareciam alcançáveis).
@@ -271,7 +359,7 @@ function claimHigh(m, p, dir) {
     if (rx <= -HL) return null;
     if (!(rx < -HL + depth && Math.abs(P.z[i]) < wide)) continue; // ainda fora da zona
     const t = (i + 1) / 30;
-    const slack = t - react - tempoAte(p, P.x[i], P.z[i], PLAYER.sprintSpeed, MOVE.keeper.go, 0.6);
+    const slack = t - react - tempoAte(p, P.x[i], P.z[i], PLAYER.sprintSpeed, doGoleiro().go, 0.6);
     if (slack < 0) continue; // ali não chega; mais perto do gol, talvez
     // Atacante cabeceia antes de ele chegar: sair deixaria o gol vazio; fica na linha.
     if (headedFirst(m, p, P, i)) return null;
@@ -319,9 +407,9 @@ function oneOnOne(m, p, dir, gx) {
   if (!o || o.team === p.team || o.role === 'GK') return null;
   const dGoal = Math.hypot(o.x - gx, o.z) || 1;
   const rush = m.attr(p, 'rushing');
-  if (dGoal > K.gkRushDist * (0.85 + 0.3 * rush) || Math.abs(o.z) > PITCH.boxHalfWidth + 3) return null;
+  if (dGoal > K.gkRushDist * ALCANCE * (0.85 + 0.3 * rush) || Math.abs(o.z) > BOXW + 3) return null;
   const tow = (o.vx * (gx - o.x) + o.vz * -o.z) / dGoal; // velocidade dele em direção ao gol
-  if (tow < 1 && dGoal > 13) return null;
+  if (tow < 1 && dGoal > 13 * ALCANCE) return null;
   // (Bola ao alcance ou solta à frente do atacante é do goleiro, mesmo com um zagueiro chegando.)
   if (m.inOwnBox(p) && trySmother(m, p, o, dir)) return 'done';
   const helped = defenderComing(m, p, o, dir, gx);
@@ -333,7 +421,7 @@ function oneOnOne(m, p, dir, gx) {
       const tt = Math.min(t, stop), s = bs * tt - 0.5 * BALL.dribbleDecel * tt * tt;
       const x = b.x + ux * s, z = b.z + uz * s;
       if (x * dir < -HL + 0.5) break;
-      const tk = tempoAte(p, x, z, PLAYER.sprintSpeed, MOVE.keeper.go, K.gkSmotherReach * 0.8) + 0.1;
+      const tk = tempoAte(p, x, z, PLAYER.sprintSpeed, doGoleiro().go, K.gkSmotherReach * 0.8) + 0.1;
       const ta = Math.max(0, Math.hypot(x - o.x, z - o.z) - PLAYER.touchReach) / Math.max(4, o.speed);
       if (tk <= t && tk < ta - (helped ? 0.15 : 0.05) + (rush - 0.5) * 0.15) return { x, z, vf: 3, speed: PLAYER.sprintSpeed };
     }
@@ -352,7 +440,7 @@ function defenderComing(m, p, o, dir, gx) {
     if (noChao(q)) continue;
     const d = Math.hypot(q.x - o.x, q.z - o.z);
     if (d < 2.6) return true;
-    if ((q.x - o.x) * dir < 0.5 && d < 9 && distPointSeg(q.x, q.z, o.x, o.z, gx, 0) < 2.5) return true;
+    if ((q.x - o.x) * dir < 0.5 && d < 9 * ALCANCE && distPointSeg(q.x, q.z, o.x, o.z, gx, 0) < (QUADRA ? 1.2 : 2.5)) return true;
   }
   return false;
 }
@@ -410,7 +498,7 @@ function trySmother(m, p, o, dir) {
 // Saiu no atacante há pouco: chute à queima-roupa ele fecha abrindo braços e pernas.
 const spreadOut = (m, p) => m.time - p.gkRushAt < 0.6;
 // Alcance em pé (checkPickup, carry.js). fast: quanto a força da bola o encolhe.
-export const gkStandReach = (m, p, fast) => PLAYER.gkReach * Math.max(0.75, fast) * (spreadOut(m, p) ? K.gkSpread : 1);
+export const gkStandReach = (m, p, fast) => PLAYER.gkReach * abriu(m, p) * Math.max(0.75, fast) * (spreadOut(m, p) ? K.gkSpread : 1);
 
 // ---------- a bola chega no goleiro (checkPickup) ----------
 // d: distância da bola ao goleiro; reach: alcance dele neste lance.
@@ -419,10 +507,13 @@ export const gkStandReach = (m, p, fast) => PLAYER.gkReach * Math.max(0.75, fast
 // por cima, no corpo rebate, fraca escapa da mão, forte é espalmada para o lado.
 export function keeperSave(m, p, rel, d, reach) {
   const b = m.ball, dir = attackDir(p.team);
+  rel /= CHUTE; // (na quadra o chute é mais fraco, e a defesa tão difícil quanto)
   if (p.gkClaim === 'punch' && b.y > 1.3) { punch(m, p, dir); return; }
   const hand = m.attr(p, 'handling'), refl = m.attr(p, 'reflexes');
-  const diving = p.action === 'dive';
-  const stretch = clamp(d / Math.max(0.3, reach), 0, 1);
+  // Atirado nesta bola (startDive): o quanto ele se esticou é o que faltava quando saiu do chão.
+  const planejada = p.diveSeq === m.kickSeq && (p.action === 'dive' || p.downDive && p.downT > 0);
+  const diving = p.action === 'dive' && !(planejada && p.diveCurta);
+  const stretch = planejada ? (p.diveCurta ? 0.87 : clamp(Math.hypot(0.4, p.diveLat), 0, 1)) : clamp(d / Math.max(0.3, reach), 0, 1);
   const fast = clamp((rel - 14) / 18, 0, 1.4);
   let crowd = 0;
   for (const q of m.players) if (q.team !== p.team && !q.sentOff && Math.hypot(q.x - p.x, q.z - p.z) < 1.8) crowd++;
@@ -435,21 +526,22 @@ export function keeperSave(m, p, rel, d, reach) {
   // chute que ele alcançava virava defesa e os gols caíam abaixo de 2 por partida.
   // Só vale para bola que vai no gol (a que ia para fora ele deixa sair).
   const gl = -dir * HL, tg = (gl - b.x) / (b.vx || 1e-6);
-  const onTarget = tg > 0 && tg < 1 && Math.abs(b.z + b.vz * tg) < GHW && b.y + b.vy * tg - 4.9 * tg * tg < PITCH.goalHeight;
+  const onTarget = tg > 0 && tg < 1 && Math.abs(b.z + b.vz * tg) < GHW && b.y + b.vy * tg - 4.9 * tg * tg < GH;
   // Medido de lado (distância da linha da bola até ele): a bola chega de frente,
   // então a distância no toque é sempre perto do alcance, até a que vem no corpo.
   const sp = Math.hypot(b.vx, b.vz) || 1;
-  const lat = clamp(Math.abs(b.vx * (p.z - b.z) - b.vz * (p.x - b.x)) / sp / Math.max(0.3, reach), 0, 1);
+  const lat = planejada ? p.diveLat : clamp(Math.abs(b.vx * (p.z - b.z) - b.vz * (p.x - b.x)) / sp / Math.max(0.3, reach), 0, 1);
   // Reflexo e alcance fora do teto: o bom goleiro ainda pega mais no canto.
   const beat = onTarget ? clamp(K.gkBeat * fast * lat * lat, 0, 0.65) * (1.4 - 0.4 * refl - 0.4 * m.attr(p, 'reach')) : 0;
   const saved = (how) => { save(how); m.touch(p, 0.4); m.events.push({ type: 'save', team: p.team, id: p.id, how }); };
   if (rel > 14 && beat > 0 && m.rng() < beat) {
+    p.diveVai = false;
     if (diving && m.rng() < K.gkTip * (0.5 + refl)) { const how = turnAway(b, gl); if (how) { saved(how); return; } }
     m.noPickupId = p.id; m.noPickupT = 0.3; return;
   }
   const spread = !diving && rel > 10 && b.y < 1.7 && spreadOut(m, p);
   if (!spread && (rel < 10 || m.rng() < clamp(K.gkCatch - diff, 0.04, 0.99))) {
-    if (rel > 12) m.events.push({ type: 'save', team: p.team, id: p.id, how: 'catch' });
+    if (QUADRA ? m.time < m.tiroAte : rel > 12) m.events.push({ type: 'save', team: p.team, id: p.id, how: 'catch' });
     save('catch');
     m.setOwner(p);
     catchFlight(m, p);
@@ -470,7 +562,7 @@ export function keeperSave(m, p, rel, d, reach) {
     // Por cima do travessão: a bola perde a força para o gol e sobe o bastante.
     const vx = b.vx * 0.5, t = Math.abs(-dir * HL - b.x) / Math.max(1, Math.abs(vx)) * 1.15;
     b.vx = vx; b.vz *= 0.6;
-    b.vy = clamp((PITCH.goalHeight + 0.35 - b.y + 0.5 * BALL.gravity * t * t) / Math.max(t, 0.05), 3, 11);
+    b.vy = clamp((GH + 0.35 - b.y + 0.5 * BALL.gravity * t * t) / Math.max(t, 0.05), 3, 11);
   } else if (how === 'body') {
     b.vx = -b.vx * (0.2 + 0.15 * m.rng()); b.vz = b.vz * 0.3 + (m.rng() - 0.5) * 5; b.vy = 0.5 + m.rng() * 2;
   } else if (how === 'spill') {
@@ -485,14 +577,15 @@ export function keeperSave(m, p, rel, d, reach) {
     b.vx = -b.vx * (0.15 + 0.35 * (1 - q) * m.rng());
     b.vy = 1.5 + m.rng() * 3;
   }
-  saved(how);
+  // (Caído ao lado, quem está na bola é a mão, não o pé nem a barriga.)
+  saved(p.action === 'dive' && p.diveCurta && (how === 'foot' || how === 'body') ? 'parry' : how);
 }
 
 // Ponta dos dedos: tira a bola do gol sem segurá-la, ao lado da trave ou por cima do
 // travessão (o que exigir menos). gl: x da linha do gol. null: não há ângulo, ela entra.
 function turnAway(b, gl) {
   const vx = b.vx * 0.6, t = Math.abs(gl - b.x) / Math.max(3, Math.abs(vx)) + 1e-3;
-  const vz = (GHW + 0.5 - Math.abs(b.z)) / t, vy = (PITCH.goalHeight + 0.4 - b.y) / t + 0.5 * BALL.gravity * t;
+  const vz = (GHW + 0.5 - Math.abs(b.z)) / t, vy = (GH + 0.4 - b.y) / t + 0.5 * BALL.gravity * t;
   if (Math.min(vz, vy) > K.gkTipV) return null;
   b.vx = vx;
   if (vz <= vy) { b.vz = (Math.sign(b.z) || 1) * Math.max(vz, 2); b.vy = clamp(b.vy * 0.4 + 0.8, 0, 3); return 'parry'; }
@@ -511,10 +604,11 @@ function catchFlight(m, p) {
   const r = down ? PLAYER.gkCatchArmDive : PLAYER.gkCatchArm;
   // No mergulho ou no chão, as mãos estão na altura do corpo (gkHandsY): a bola
   // vai até elas, não a um ponto fixo.
-  const hy = down ? m.gkHandsY(p) : 0;
-  const y = down ? clamp(b.y, Math.max(0.25, hy - 0.2), hy + 0.2) : clamp(b.y, 0.25, 2.45);
-  if (d <= r && Math.abs(y - b.y) < 0.05) { p.gkCatchFly = 0; return; }
+  const hy = down ? m.gkHandsY(p) : 0, planejada = down && p.diveSeq === m.kickSeq;
+  const y = down ? clamp(b.y, planejada ? 0.13 : Math.max(0.2, hy - 0.2), planejada ? 2.45 : hy + 0.2) : clamp(b.y, 0.13, 2.45);
+  p.gkPega = 0;
   const k = Math.min(1, r / d);
+  if (d <= r && Math.abs(y - b.y) < 0.05) { p.gkCatchX = rx; p.gkCatchZ = rz; p.gkCatchY = y; p.gkCatchFly = 0; return; }
   p.gkCatchX = rx * k; p.gkCatchZ = rz * k; p.gkCatchY = y;
   p.gkCatchV = Math.max(6, b.speed);
   p.gkCatchFly = 0.3; // teto de segurança: depois disso fica nas mãos de qualquer jeito
@@ -544,6 +638,14 @@ function distribute(m, p, dt) {
   m.steer(p, 0, 0, 0, dt);
   m.faceAng(p, dir === 1 ? 0 : Math.PI, dt);
   if (p.kick || p.busy) return;
+  if (p.gkPes) { if (p.holdT > 0.3) release(m, p, buildTarget(m, p, dir), false); return; } // (o jogador saiu com ela no chão e largou a partida)
+  // Na quadra joga logo, com quem estiver livre; em quatro segundos, com quem der.
+  if (QUADRA) {
+    const q = p.holdT < K.gkQuickThink ? null : reposicao(m, p);
+    if (q) m.passTo(p, q);
+    if (p.kick) m.events.push({ type: 'gkRelease', team: p.team, id: p.id, to: q.id, how: 'throw', quick: true });
+    return;
+  }
   const post = postureOf(m, p.team);
   const wait = post < -0.2 ? K.gkWait + (K.gkHoldMax - K.gkWait) * Math.min(1, -post)
     : post > 0.3 ? K.gkQuickThink + 0.15 : K.gkWait;
@@ -558,6 +660,12 @@ function distribute(m, p, dt) {
   }
   if (p.holdT < wait) return;
   release(m, p, buildTarget(m, p, dir), false);
+}
+
+// O jogador não decidiu a tempo (goleiro-controle.js): sai como a IA sairia.
+export function repoeSozinho(m, p) {
+  const q = QUADRA ? reposicao(m, p) : null;
+  if (q) m.passTo(p, q); else if (!QUADRA) release(m, p, buildTarget(m, p, attackDir(p.team)), false);
 }
 
 function release(m, p, mate, quick) {

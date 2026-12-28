@@ -4,22 +4,24 @@
 // O controle nunca troca e os outros dez jogam pela IA completa. Com a bola num
 // companheiro, os botões viram pedidos: passe pede no pé, profundidade pede na
 // frente, lançamento pede pelo alto, chute manda chutar.
+import { Math } from '../core/mat.js';
 import { SOLO as S } from '../config.js';
+import { QUADRA } from './campo.js';
 import { offerSpot } from './ai-attack.js';
+import { lugarNaQuadra } from './quadra.js';
 import { attackDir } from './sides.js';
 import { clamp } from './util.js';
 
+// (u: de qual humano se fala; sem ele, o da vez.)
 export const soloMethods = {
   // O jogador da carreira, enquanto está em campo.
-  soloPlayer() { return this.lock && !this.lockOut ? this.players[this.lock.slot] : null; },
+  soloPlayer(u = this.U) { return u.lock && !u.lockOut ? this.players.find((p) => p.team === u.team && p.slot === u.lock.slot) : null; },
 
-  // O controle passa a p (quem recebe o passe, quem cobra). Com lock, nunca.
-  takeControl(p) { if (!this.demo && !this.lock && p.team === 0 && p.role !== 'GK') this.controlled = p; },
-
-  // Saiu de campo ('sub' | 'red'): a partida segue sem ninguém controlado.
-  leaveLock(how) {
-    this.controlled = null; this.lockOut = how; this.ask = null;
-    this.events.push({ type: 'lockOut', how, id: this.lock.slot });
+  // Saiu de campo ('sub' | 'red'): a partida segue sem ele.
+  leaveLock(how, u) {
+    const id = this.soloPlayer(u).id;
+    u.controlled = null; u.lockOut = how; u.ask = null;
+    this.events.push({ type: 'lockOut', how, id, user: u.n });
   },
 
   // A cada passo, antes de ler os botões: lugar da função (para o marcador no
@@ -29,10 +31,10 @@ export const soloMethods = {
     if (!this.lock || !p) return;
     if (i && (Math.hypot(i.moveX, i.moveZ) > 0.3 || i.passPressed || i.throughPressed || i.lobPressed || i.shootHeld || i.closeHeld || i.finesseHeld || i.sprint)) {
       this.soloIdleT = 0;
-      if (this.spState && this.spState.taker === p) this.spState.t = 0; // está escolhendo a cobrança
+      if (this.spState && this.spState.taker === p && !QUADRA) this.spState.t = 0; // está escolhendo a cobrança
     } else if (this.phase === 'play' && !this.deadBall) this.soloIdleT += dt;
     if (this.owner === p) this.soloTouchAt = this.time;
-    if (this.tick % 6 === 0 || !this.soloSpot) this.soloSpot = offerSpot(this, p);
+    if (this.tick % 6 === 0 || !this.soloSpot) this.soloSpot = (QUADRA ? lugarNaQuadra : offerSpot)(this, p);
     const a = this.ask;
     if (!a) return;
     p.call = true; // braço erguido e preferência no passe (bestPass)
@@ -42,18 +44,20 @@ export const soloMethods = {
     const came = this.owner === p || this.passTarget === p;
     if (!came && a.t > 0 && a.age < S.askMax && this.possessionTeam() === p.team) return;
     this.ask = null;
-    if (came) this.events.push({ type: 'ask', ok: true, kind: a.kind, id: p.id, by: this.lastTouch ? this.lastTouch.id : -1 });
-    else if (a.t <= 0) this.events.push({ type: 'ask', ok: false, kind: a.kind, id: p.id, why: a.why, bad: a.bad });
+    if (came) this.events.push({ type: 'ask', ok: true, kind: a.kind, id: p.id, by: this.lastTouch ? this.lastTouch.id : -1, user: this.U.n });
+    else if (a.t <= 0) this.events.push({ type: 'ask', ok: false, kind: a.kind, id: p.id, why: a.why, bad: a.bad, user: this.U.n });
   },
 
   // Pedido que o goleiro com a bola pode atender (keeper.js, distribute): livre e
   // em condição de jogo.
   askedMate(gk) {
-    const p = this.controlled, a = this.ask;
-    if (!this.lock || !p || gk.team !== p.team || p.x * attackDir(p.team) > this.offLine[p.team]) return null;
-    if (!(a && a.kind !== 'shoot') && (this.soloIdle() < S.idleFull || this.soloAway() > 0)) return null; // pediu, ou está esquecido
-    for (const q of this.players) if (q.team !== p.team && !q.sentOff && Math.hypot(q.x - p.x, q.z - p.z) < 3) return null;
-    return p;
+    for (const u of this.hum[gk.team]) {
+      const p = u.controlled, a = u.ask;
+      if (!u.lock || !p || p.x * attackDir(p.team) > this.offLine[p.team]) continue;
+      if (!(a && a.kind !== 'shoot') && (this.soloIdle(u) < S.idleFull || this.soloAway(u) > 0)) continue; // pediu, ou está esquecido
+      if (!this.players.some((q) => q.team !== p.team && !q.sentOff && Math.hypot(q.x - p.x, q.z - p.z) < 3)) return p;
+    }
+    return null;
   },
 
   // Bola no pé de um companheiro, ou a caminho de um (não dele).
@@ -73,17 +77,17 @@ export const soloMethods = {
 
   // Confiança do time no jogador (0 a 1), pela nota do jogo: com a nota alta os
   // companheiros arriscam o passe mais difícil para ele.
-  soloTrust() { return clamp(0.5 + (this.ledger.rating(this.controlled) - 6) * 0.22, 0.1, 1); },
+  soloTrust(u = this.U) { return clamp(0.5 + (this.ledger.rating(u.controlled) - 6) * 0.22, 0.1, 1); },
 
   // Segundos sem tocar na bola: os companheiros procuram quem está esquecido.
-  soloIdle() { return this.time - Math.max(this.soloTouchAt, this.lockFrom); },
+  soloIdle(u = this.U) { return this.time - Math.max(u.soloTouchAt, u.lockFrom); },
 
   // Sem comando nenhum com a bola em jogo (largou o controle), de 0 (presente) a 1:
   // os companheiros deixam de contar com ele e jogam entre si. Pedir vale sempre.
-  soloAway() { return this.lock && !this.ask ? clamp((this.soloIdleT - S.awayFrom) / (S.awayFull - S.awayFrom), 0, 1) : 0; },
+  soloAway(u = this.U) { return u.lock && !u.ask ? clamp((u.soloIdleT - S.awayFrom) / (S.awayFull - S.awayFrom), 0, 1) : 0; },
 
   // Não conta para cobrar nem para receber: expulso, ou o jogador que largou o controle.
-  absent(p) { return p.sentOff || (p === this.controlled && this.soloAway() >= 1); },
+  absent(p) { return p.sentOff || (!!p.hum && this.soloAway(p.hum) >= 1); },
 
   // Marcação que se distrai: de tempos em tempos o marcador dá um passo a mais
   // de distância (0 a 1). Sem sorteio: o mesmo jogo repete igual.

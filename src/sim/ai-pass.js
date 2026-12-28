@@ -2,14 +2,15 @@
 // enfiada na hora da corrida, cruzamento (alto, no primeiro pau, rasteiro) e passe
 // para trás na linha de fundo. Quem escolhe entre elas, e com o chute, o drible e a
 // condução, é ai-ball.js.
-import { PITCH, AI_PLAY as AP, SOLO } from '../config.js';
+import { Math } from '../core/mat.js';
+import { AI_PLAY as AP, SOLO } from '../config.js';
+import { HL, HW } from './campo.js';
 import { angleDiff, clamp, distPointSeg, smoothstep } from './util.js';
 import { attackDir } from './sides.js';
 import { postureOf, senseOf } from './tactics.js';
 import { shapeOf } from './tactics-attack.js';
 import { runReady } from './ai-runs.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 const PASS_U = [0.3, 0.6, 1];
 // Velocidade média da bola (m/s): passe normal e forte rasteiro. FOLGA: quanto a
 // folga pedida cresce por metro ao longo da linha (na bola mais rápida, menos).
@@ -25,7 +26,7 @@ export function laneTo(m, p, mate, v = NORMAL) {
     if (q.team === p.team || q.sentOff) continue;
     // O jogador humano domina de mais longe e corta sem tempo de reação: a
     // linha perto dele precisa de mais folga (o nível decide quanto a IA sabe disso).
-    const hq = q === m.controlled && !m.demo ? AP.aiHumanReach * senseOf(m, p.team) : 0;
+    const hq = q.hum ? AP.aiHumanReach * senseOf(m, p.team) : 0;
     // Folga pedida ao longo da linha: perto de quem passa a bola passa antes de
     // o marcador reagir, então só bloqueia quem está na frente, quase na linha.
     const along = ((q.x - p.x) * (mx - p.x) + (q.z - p.z) * (mz - p.z)) / d;
@@ -57,12 +58,13 @@ export const nearOpp = (m, T, x, z, max = 9) => {
 };
 
 // Quanto o jogador da carreira está esquecido (1 em idleFull s sem tocar, até 2).
-const forgotten = (m) => (m.controlled ? clamp((m.soloIdle() - SOLO.idleFrom) / (SOLO.idleFull - SOLO.idleFrom), 0, 2) * (1 - m.soloAway()) : 0);
+const forgotten = (m, u) => clamp((m.soloIdle(u) - SOLO.idleFrom) / (SOLO.idleFull - SOLO.idleFrom), 0, 2) * (1 - m.soloAway(u));
 
 // Os companheiros procuram o jogador da carreira esquecido: passe para qualquer
 // lado se a linha está livre; esquecido de vez, também a bola pelo alto. true: foi.
-export function seekSolo(m, p, dir) {
-  const h = m.controlled, fg = forgotten(m);
+export const seekSolo = (m, p, dir) => m.hum[p.team].some((u) => u.lock && u.controlled && procura(m, p, dir, u.controlled, forgotten(m, u)));
+
+function procura(m, p, dir, h, fg) {
   if (!fg || m.rng() >= SOLO.idleRate * fg || h.x * dir > m.offLine[p.team]) return false;
   const d = Math.hypot(h.x - p.x, h.z - p.z), L = laneTo(m, p, h);
   if (d > 4 && d < 36 && L.open > 2.5 - 0.6 * fg && L.race > -0.1 - 0.25 * fg) { m.passTo(p, h); return true; }
@@ -79,16 +81,17 @@ export function bestPass(m, p, post = 0, S = null) {
   const contra = S && m.time < S.contra, calmo = S && S.frente >= 8, fecho = S ? crowdAt(m, p) : 0;
   // Sem pressa enquanto os da frente não chegaram: o passe para a frente vale menos.
   const frente = AP.passForward * (contra ? 1.25 : (calmo ? 0.7 : 1) * (S ? 0.5 + 0.5 * S.pronto : 1)), atras = -15 + Math.min(0, post) * 12 - (calmo ? 5 : 0);
-  const dono = nearOpp(m, T, p.x, p.z);
+  // Quem tem visão acha o passe longo e escolhe o melhor; quem não tem, o primeiro que vê.
+  const dono = nearOpp(m, T, p.x, p.z), longe = 30 + 24 * m.attr(p, 'vision'), acaso = 1.4 * m.nota(p, 'enxerga');
   let best = null;
   for (const mate of m.players) {
     if (mate.team !== T || mate === p || mate.role === 'GK' || mate.sentOff) continue;
     const d = Math.hypot(mate.x - p.x, mate.z - p.z);
-    if (d < 5.5 || d > 42) continue;
+    if (d < 5.5 || d > longe) continue;
     const mx = mate.x * dir, forward = mx - px;
     if (forward < atras || mx > m.offLine[T] + 0.3) continue; // (impedido)
     // Carreira de jogador: quem está há muito sem tocar na bola é procurado.
-    const solo = m.lock && mate === m.controlled, fg = solo ? forgotten(m) : 0, gone = solo ? m.soloAway() : 0;
+    const solo = mate.hum && mate.hum.lock ? mate.hum : null, fg = solo ? forgotten(m, solo) : 0, gone = solo ? m.soloAway(solo) : 0;
     if (gone >= 1) continue;
     // Recebedor que o adversário alcança antes da bola: a bola chega com o
     // marcador em cima (quem lê o jogo evita; o nível pesa a leitura).
@@ -99,7 +102,7 @@ export function bestPass(m, p, post = 0, S = null) {
       if (F && F.open >= folga && F.race >= lim && (!L || F.race > L.race)) { L = F; forte = true; }
     }
     if (!L || L.open < folga || L.race < lim) continue;
-    let s = Math.min(L.open, 8) + forward * frente + m.rng() * 1.4 + Math.min(0, L.race) * 4 * sense + fg * SOLO.idleBonus - gone * 5;
+    let s = Math.min(L.open, 8) + forward * frente + m.rng() * acaso + Math.min(0, L.race) * 4 * sense + fg * SOLO.idleBonus - gone * 5;
     // Às costas dele: ou se vira antes, ou sai de calcanhar. Apertado, aceita mais.
     s -= (dono < 2.5 ? 0.5 : 1) * AP.passTurn * smoothstep(1.2, 2.5, Math.abs(angleDiff(p.facing, Math.atan2(mate.z - p.z, mate.x - p.x))));
     // Quem pede a bola (tabela, desmarque) tem preferência.

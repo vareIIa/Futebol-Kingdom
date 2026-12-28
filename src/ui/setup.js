@@ -22,8 +22,8 @@ export const OPTIONS = [
     ['perto', 'Perto', 'Os dribles aparecem melhor.'], ['padrao', 'Média', 'Um equilíbrio entre campo e detalhe.'], ['longe', 'Longe', 'Mostra mais campo: bom para jogar pelos lados.']] },
   { key: 'autoSwitch', tab: 'jogo', label: 'Troca automática de jogador', values: [
     [true, 'Ligada', 'Ao perder a bola, você passa sozinho ao marcador mais bem colocado.'], [false, 'Desligada', 'Você só troca de jogador quando apertar o botão.']] },
-  { key: 'tips', tab: 'jogo', label: 'Ajuda de comandos na partida', values: [
-    [true, 'Ligada', 'Mostra os botões por alguns segundos quando a situação muda.'], [false, 'Desligada', 'A lista completa continua na aba Controles.']] },
+  { key: 'comemora', tab: 'jogo', label: 'Comemoração do gol', values: [
+    [true, 'Ligada', 'Quem marcou é seu, e cada botão é um gesto (veja em Controles). Só jogando sozinho.'], [false, 'Desligada', 'Gol feito, o jogo segue direto.']] },
   { key: 'radar', tab: 'jogo', label: 'Radar do campo', values: [
     [true, 'Ligado', 'Mostra os 22 jogadores e a bola embaixo da tela.'], [false, 'Desligado', 'Deixa a parte de baixo da tela livre.']] },
   { key: 'rumble', tab: 'jogo', label: 'Vibração do controle', values: [
@@ -40,12 +40,15 @@ export const DEFAULT_SETUP = {
   home: TEAM_DB[0].id, away: TEAM_DB[4].id, side: 0,
   homeKit: 'auto', awayKit: 'auto', homeForm: '', awayForm: '', // 'auto' e '' = o do time
   duration: 360, difficulty: 'normal', time: 'dusk', quality: 'high',
-  view: 'auto', camera: 'padrao', autoSwitch: true, tips: true, radar: true, rumble: true,
+  view: 'auto', camera: 'padrao', autoSwitch: true, comemora: true, radar: true, rumble: true,
   craque: 'nao', // o personagem criado: não joga, joga no time ou é o único controlado
 };
 export const CRAQUE_MODES = ['nao', 'time', 'solo'];
 
 const STORE = 'futebol.setup.v1';
+// Versão das escolhas guardadas. O valor de fábrica é gravado junto com o que a pessoa escolheu: quando
+// ele muda, o que foi salvo antes não conta. 2: a comemoração do gol passou a vir ligada.
+const VERSAO = 2, MUDOU = { comemora: 2 };
 
 // Valor estranho (versão antiga, time removido) volta ao padrão.
 export function loadSetup() {
@@ -57,10 +60,10 @@ export function loadSetup() {
   }
   if (s.side === 0 || s.side === 1) out.side = s.side;
   if (CRAQUE_MODES.includes(s.craque)) out.craque = s.craque;
-  for (const o of OPTIONS) if (o.values.some(([v]) => v === s[o.key])) out[o.key] = s[o.key];
+  for (const o of OPTIONS) if ((s.v || 1) >= (MUDOU[o.key] || 0) && o.values.some(([v]) => v === s[o.key])) out[o.key] = s[o.key];
   return out;
 }
-export const storeSetup = (setup) => store.set(STORE, setup);
+export const storeSetup = (setup) => store.set(STORE, { ...setup, v: VERSAO });
 
 export const step = (list, cur, dir) => { const i = Math.max(0, list.indexOf(cur)); return list[(i + dir + list.length) % list.length]; };
 
@@ -85,6 +88,6 @@ export function quickSpec(S) {
   const { home, away } = quickTeams(S), visitor = S.side === 1;
   return {
     teams: visitor ? [away, home] : [home, away], order: visitor ? [1, 0] : [0, 1],
-    difficulty: S.difficulty, duration: S.duration, time: S.time,
+    difficulty: S.difficulty, duration: S.duration, time: S.time, comemora: S.comemora,
   };
 }

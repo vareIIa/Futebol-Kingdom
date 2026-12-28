@@ -1,6 +1,11 @@
 # Configuração local do Claude Code (o launch.json do servidor fica versionado)
 .claude/settings.local.json
 .claude/*.local.*
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+
+# Quadro das sessões: só neste computador
+/.sessoes/
 
 # Segredos e arquivos de sistema
 .env
@@ -8,6 +13,12 @@
 Thumbs.db
 .DS_Store
 *.tmp
+__pycache__/
 
-# Modelos originais da IA (pesados); no jogo entram os de assets/modelos, feitos em tools/modelos
+# Cópia que vai para o ar (npm run publica) e o que a hospedagem instala
+/publicar/
+/node_modules/
+
+# Modelos originais da IA (pesados); no jogo entram os de assets/modelos, feitos em tools/modelos.
+# modelos/corpo-base é a malha do MakeHuman (CC0) que tools/anatomia lê
 /modelos/

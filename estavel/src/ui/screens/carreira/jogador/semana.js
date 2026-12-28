@@ -34,7 +34,7 @@ export const weekTab = ({ flow, run, K }) => {
       ${hurt ? `<p class="alerta"><b>${esc(hurt.name)}</b> ${hurt.weeks === 1 ? 'Volta na semana que vem.' : `Fora por ${hurt.weeks} semanas.`}</p>` : ''}
       <div class="estados">${gauge({ label: 'Fôlego', value: p.energy, note: `${p.energy}%`, low: p.energy < 60 })}${gauge({ label: 'Confiança', value: m.trust, note: m.trustLabel, low: m.trust < 35 })}
         ${gauge({ label: 'Moral', value: p.morale, note: p.moraleLabel, low: p.morale < 40 })}${gauge({ label: 'Forma', value: p.form - 4, max: 5, note: comma(p.form) })}</div>
-      <button type="button" class="bloco"${nav({ id: 'tabela', act: 'toTable', ok: 'Ver o campeonato' })}>${tableCut(h.table, 5)}</button>
+      <button type="button" class="bloco"${nav({ id: 'tabela', act: 'toTable', ok: 'Ver o campeonato' })}>${tableCut(h.table, hint || hurt ? 3 : 5)}</button>
       <button type="button" class="bloco bloco-linha"${nav({ id: 'treino', act: 'toTraining', ok: 'Mudar o treino' })}><small>Treino da semana</small><b>${esc(doing)}</b>${m.report ? `<span>${esc(m.report.note)}</span>` : ''}</button>
       ${free()}
       ${n && !hint ? `<button type="button" class="bloco"${nav({ id: 'noticia', act: 'toNews', ok: 'Ler as notícias' })}>${newsItem(n)}</button>` : ''}

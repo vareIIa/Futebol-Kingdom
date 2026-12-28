@@ -28,30 +28,31 @@
 // e, na malha de perto, headP: o que face.js desenha nele (w = 0: nada, é da
 // textura; x é então a distância até a costura da manga).
 import { R } from './atlas.js';
-import { ARM_Z, BIND_A, BONES, FTIP_D, Geo, KNUCKLE_D, WRIST_D, joinParts, smooth } from './geo.js';
-import { LONG, LONG_GOL, SLEEVE, TORSO, manga, shoulder, torso } from './camisa.js';
+import { ARM_Z, BIND_A, BONES, FTIP_D, Geo, CABECA, JUNTA_Z, KNUCKLE_D, OMBRO_Y, WRIST_D, altura, baixa, joinParts, smooth } from './geo.js';
+import { LONG, LONG_GOL, SLEEVE, TORSO, corteTorso, estreita, manga, shoulder, torso } from './camisa.js';
 import { braco, lado } from './braco.js';
 import { BARRA_CALCAO, calca, calcao } from './calcao.js';
 import { pernas } from './perna.js';
 import { buildHeadPart, headTemplate, shapeHead, shapeSteps, templateSteps } from './cabeca.js';
+import { HEAD_Y } from './head.js';
 import { BAIXO, CIMA, RUA, mangaPuxada, puxa } from './roupa/moldes.js';
 import { detalhes } from './roupa/cima.js';
 import { calcaRua } from './roupa/baixo.js';
 import { miudezas } from './roupa/miudezas.js';
 
-export { ARM_Z, BIND_A, BONES, FTIP_D, KNUCKLE_D, TORSO, WRIST_D, buildHeadPart, headTemplate, joinParts, shapeHead, shapeSteps, templateSteps };
+export { ARM_Z, BIND_A, BONES, FTIP_D, CABECA, JUNTA_Z, KNUCKLE_D, OMBRO_Y, TORSO, baixa, WRIST_D, buildHeadPart, headTemplate, joinParts, shapeHead, shapeSteps, templateSteps };
 
 // Medidas de um porte, comuns às peças: quantos lados (K), altura do tronco (Y) e
 // larguras de tronco, braço, perna e pescoço. Com roupa de rua (L.rua, roupa/moldes.js), cima e
 // baixo são o corte dela e at, o lugar de cada peça na textura.
 export function medidas(L) {
-  const lod = L.lod | 0, hs = L.hs || 1, W = L.W || 1, b = L.b || 0, wT = 1 + (W - 1), wX = 1 + (W - 1) * 0.6, wA = 1 + 0.17 * b, wL = 1 + 0.12 * b, wN = 1 + 0.10 * b;
-  const cima = L.rua ? CIMA[L.rua.cima] : null, baixo = L.rua ? BAIXO[L.rua.baixo] : null, longS = cima ? !!cima.longa : L.gk || L.long || L.suit, enc = cima ? puxa(L.rua) : 1;
+  const lod = L.lod | 0, hs = L.hs || 1, W = L.W || 1, b = L.b || 0, wT = 1 + (W - 1), wX = 1 + (W - 1) * 0.6, wA = 1 + 0.08 * b, wL = 1 + 0.045 * b, wN = 1 + 0.10 * b;
+  const cima = L.rua ? CIMA[L.rua.cima] : null, baixo = L.rua ? BAIXO[L.rua.baixo] : null, longS = cima ? !!cima.longa : L.gk || L.long || L.suit, enc = cima ? puxa(L.rua) : 1, T = cima ? estreita(cima.T) : corteTorso(b);
   return {
-    L, lod, hs, W, b, wT, wX, wA, wL, wN, longS, cima, baixo, at: L.rua ? RUA : R, comprida: baixo ? !!baixo.longa : !!L.suit, puxa: enc,
+    L, lod, hs, W, b, T, wT, wX, wA, wL, wN, longS, cima, baixo, at: L.rua ? RUA : R, comprida: baixo ? !!baixo.longa : !!L.suit, puxa: enc,
     K: (far, fine) => (lod ? far : L.fine ? fine : Math.round(fine * 0.74)),
-    Y: (y) => (y > 1.03 ? 1.03 + (y - 1.03) * hs : y),
-    SH: shoulder(hs, wX, wT, wA, cima ? cima.manga : L.gk ? LONG_GOL : longS ? LONG : SLEEVE, !lod, b, cima ? cima.T : TORSO, cima ? mangaPuxada(cima.manga, enc) : undefined),
+    Y: altura(hs).Y, YC: 1.03 + (HEAD_Y - 1.03) * hs, // (YC: o centro da cabeça)
+    SH: shoulder(hs, wX, wT, wA, cima ? cima.manga : L.gk ? LONG_GOL : longS ? LONG : SLEEVE, !lod, b, T, cima ? mangaPuxada(cima.manga, enc) : undefined),
   };
 }
 

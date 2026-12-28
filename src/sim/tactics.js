@@ -7,14 +7,15 @@
 // ala, volante, meia, meia ofensivo, meia aberto, ponta e centroavante agem
 // cada um do seu jeito, com e sem a posse, pela zona da bola e pela tática.
 // Coordenadas do time: x cresce para o gol adversário, z espelhado pelo lado.
-import { PITCH, TACTICS as TC } from '../config.js';
+import { Math } from '../core/mat.js';
+import { TACTICS as TC } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp } from './util.js';
 import { attackDir } from './sides.js';
 import { formationOf, functionsOf } from './squad.js';
 import { attackSpot, freeSpace } from './tactics-attack.js';
 import { defendSpot, lineTarget, updatePress } from './tactics-defense.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 const fresh = () => ({
@@ -24,7 +25,7 @@ const fresh = () => ({
   buildUp: false, dropId: -1, // saída de bola: goleiro ou zagueiro com a bola, meia que se aproxima
   ballSide: 1,             // lado da bola (+1/-1, coordenadas do time), com folga no meio
   stT: 3, stFlip: 0,       // centroavante: troca entre pivô e profundidade
-  coverId: -1, supId: -1,  // quem fazia a cobertura e o apoio (ai.js: só troca com folga)
+  coverId: -1, coverAte: 0, supId: -1, // quem fazia a cobertura (e até quando a segura) e o apoio (ai.js: só troca com folga)
   chaserId: -1, chaserOn: -1, // quem ia na bola, e em quem (ai-defense.js: idem)
   hadAt: -9, contraAt: 0,  // última vez com a posse; quando pode pressionar a perda de novo
   loose: 0,                // quanto quem tem a bola está solto e de frente (tactics-defense.js)

@@ -89,7 +89,7 @@ export async function humano(raiz = '/src', { n = 40, seed0 = 300, volta = 'prim
       if (o && o.team === 0 && o.role !== 'GK' && m.phase === 'play' && !m.deadBall && !o.kick && !o.busy && m.time > ate && m.time - m.ownSince > 0.35 && (!frente || o.x > -12)) W = o;
     }
     if (!W) continue;
-    m.demo = false; m.controlled = W;
+    if (m.chegam) m.chegam([{ team: W.team }]); else m.demo = false; m.controlled = W;
     const Q = m.players.filter((q) => q.team === 0 && q !== W && q.role !== 'GK' && !q.sentOff && Math.hypot(q.x - W.x, q.z - W.z) > 4 && Math.hypot(q.x - W.x, q.z - W.z) < 20);
     if (!Q.length) continue;
     const M = Q[Math.floor(rng() * Q.length)], espera = 0.35 + 0.7 * rng();

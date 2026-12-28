@@ -6,6 +6,7 @@
 // quem está no meio da linha, se ela acabou de chegar) e de um acaso do próprio lance: aqui
 // não se sorteia, então o gerador da partida não muda. A mira conta com o efeito (kicks.js,
 // rollFor); o desenho lê o nome em p.kickFam (render/anim/gestures/kick.js).
+import { Math } from '../core/mat.js';
 import { acaso } from './after.js';
 import { angleDiff, clamp } from './util.js';
 
@@ -102,7 +103,7 @@ export function escolhePasse(m, p, kind, opt, T = null, vem = null) {
   const o = {
     alto: kind === 'lob' || !!opt.alto, cava: !!opt.alto, forte: !!opt.driven, d, ang: angleDiff(p.facing, Math.atan2(dz, dx)), f, v: p.speed,
     morta: !!m.deadBall, desde: vem ? 0 : m.time - (m.ownSince || 0), lado: d > 10 && !vem ? contorna(m, p, b.x, b.z, dx, dz, d) : 0,
-    humano: !m.demo && p === m.controlled, tec: m.attr(p, 'passing'), tab: kind === 'pass' && !!opt.loft,
+    humano: !!p.hum, tec: m.attr(p, 'passing'), tab: kind === 'pass' && !!opt.loft,
     cruza: kind === 'lob' && opt.tag === 'cross' ? opt.variant || 'high' : '',
   };
   const cE = custoDoPe(p, 0, o.ang, lado, o.cruza), cD = custoDoPe(p, 1, o.ang, lado, o.cruza), simples = (f) => f === 'chapa' || f === 'tapa';

@@ -17,7 +17,9 @@
 //   acroV0X, acroV0Z, acroV1X, acroV1Z  velocidade agora e a de quando sair do chão
 // O cabeceio usa os mesmos campos e o mesmo passo a passo, com p.action 'header' (heading.js).
 // O voleio em pé usa o gesto do chute (volleyQ, aerial.js), com o balanço inteiro.
-import { AI_PLAY, BALL, MOVE, PITCH, PLAYER, SIM_DT as DT } from '../config.js';
+import { Math } from '../core/mat.js';
+import { AI_PLAY, BALL, MOVE, PLAYER, SIM_DT as DT } from '../config.js';
+import { HL, GHW, GH, CHUTE, ALCANCE } from './campo.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 import { attackDir } from './sides.js';
 import { tempoAte } from './motion.js';
@@ -26,7 +28,7 @@ import { pressureOn } from './execution.js';
 import { BATE, noChao } from './queda.js';
 import { pisaAgora } from './touch.js';
 
-const HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth, G = BALL.gravity, V = PLAYER.sprintSpeed;
+const G = BALL.gravity, V = PLAYER.sprintSpeed;
 const LE = 100;        // quantos passos à frente ele lê a bola
 const PERTO = 25;      // daqui para a frente do gol (m) o pedido vale
 const APERTA = 0.76;   // pediu tarde: o gesto inteiro cabe em até isto do tempo dele
@@ -85,7 +87,7 @@ export function decola(p, action, A, T, O, U, { hs, h, teto, chao, fica = 0.1 })
   p.acroV0X = p.vx; p.acroV0Z = p.vz; p.acroV1X = U.x; p.acroV1Z = U.z;
   p.acroF0 = p.facing; p.acroW0 = clamp(p.w, -6, 6); p.acroF = p.facing + angleDiff(p.facing, A.F);
   p.acroH = hs; p.acroV = ar > 0 ? clamp((h - hs) / ar + 0.5 * G * ar, -0.6, teto) : 0;
-  p.acroG = ar > 0 ? Math.max(T + fica, O + (p.acroV + Math.sqrt(p.acroV ** 2 + 2 * G * (hs - chao))) / G) : T + fica;
+  p.acroG = ar > 0 ? Math.max(T + fica, O + (p.acroV + Math.sqrt(p.acroV * p.acroV + 2 * G * (hs - chao))) / G) : T + fica;
   p.actionT = p.acroG; p.kick = null; p.kickT = 0; p.kickPrim = false; p.depT = -1; p.headCd = p.acroG;
 }
 
@@ -135,7 +137,7 @@ export const acroMethods = {
         const x = P.x[i], y = P.y[i], z = P.z[i], t = (i + 1) * DT;
         if (y < J.y[0] || y > J.y[1] || Math.abs(x) > HL - 0.6) continue;
         const dG = Math.hypot(gx - x, z);
-        if (dG > PERTO) continue;
+        if (dG > PERTO * ALCANCE) continue;
         const a0 = Math.atan2(-z, gx - x), vx = x - P.x[i - 1], vz = z - P.z[i - 1], vl = Math.hypot(vx, vz) || 1;
         const reto = Math.abs(vx * Math.cos(a0) + vz * Math.sin(a0)) / vl; // 1: vem na linha do gol; 0: atravessada
         for (let L = -1; L <= 1; L += 2) {
@@ -155,7 +157,7 @@ export const acroMethods = {
               : 0;
           // Tem de chegar correndo: é bola de peixinho, não de se armar para bater.
           const ax = rx - p.x, az = rz - p.z, corre = smoothstep(2.5, 5, Math.hypot(ax, az) / t) * (K === 'peixinho' ? 0.55 * Math.max(0, (ax * c + az * s) / (Math.hypot(ax, az) || 1)) : -0.15);
-          const n = gosto + pe + lado + corre - 0.55 * t - 0.045 * dG - J.vira * giro - 0.25 * ((y - meio) / larg) ** 2 - 0.35 * Math.abs(Math.sin(a0)) - clamp((t - td) / 0.35, 0, 1);
+          const n = gosto + pe + lado + corre - 0.55 * t - 0.045 * dG - J.vira * giro - 0.25 * Math.pow((y - meio) / larg, 2) - 0.35 * Math.abs(Math.sin(a0)) - clamp((t - td) / 0.35, 0, 1);
           if (n > bs) { bs = n; A = { k: K, L, F, x: rx, z: rz, lado: K === 'voleiolado', em: this.tick + i, bx: x, by: y, bz: z, seq: this.kickSeq || 0 }; }
         }
       }
@@ -169,7 +171,7 @@ export const acroMethods = {
     const p = this.controlled, pediu = this.buf && this.buf.acro;
     if (!input.closeHeld || this.owner || this.phase !== 'play' || this.ball.y < 0.5) return input;
     if (input.passPressed || input.shootPressed || (input.lobPressed && !input.switchPressed)) {
-      if (!pediu && Math.hypot(attackDir(p.team) * HL - p.x, p.z) > PERTO + 5) return input;
+      if (!pediu && Math.hypot(attackDir(p.team) * HL - p.x, p.z) > (PERTO + 5) * ALCANCE) return input;
       this.buf = { kind: 'shoot', t: 0.5, acro: true }; this.bufPower = 0.85; this.bufKind = 'shot'; this.charge = 0;
     } else if (pediu) this.buf.t = 0.5;
     else return input;
@@ -227,7 +229,7 @@ export const acroMethods = {
     const U = corridaAte(p, A.x, A.z, T, O2, J.voa);
     if (U.falta > 0.16) return false;
     decola(p, 'acro', { ...A, ang, x: U.px, z: U.pz }, T, O2, U, { hs: J.hs, h: clamp(A.by - J.hq, J.h[0], J.h[1]), teto: 2.8, chao: 0.2 });
-    if (p === this.controlled) this.buf = null;
+    if (p.hum) p.hum.buf = null;
     this.events.push({ type: 'acro', team: p.team, id: p.id, style: A.k });
     return true;
   },
@@ -247,7 +249,7 @@ export const acroMethods = {
       onde(K, phi);
       const c = Math.cos(F), s = Math.sin(F), rx = x - O.f * c + O.l * L * s, rz = z - O.f * s - O.l * L * c, d = Math.hypot(rx - px, rz - pz);
       if (d > chega) continue;
-      const nota = 0.6 * t + 0.5 * d + 0.25 * giro + 0.3 * ((y - (y0 + y1) / 2) / 0.3) ** 2 + 0.3 * (lado ? reto : 1 - reto) + ((p.foot === 'L') === (L < 0) ? 0 : 0.1);
+      const nota = 0.6 * t + 0.5 * d + 0.25 * giro + 0.3 * Math.pow((y - (y0 + y1) / 2) / 0.3, 2) + 0.3 * (lado ? reto : 1 - reto) + ((p.foot === 'L') === (L < 0) ? 0 : 0.1);
       if (!A || nota < A.nota) A = { L, F, x: rx, z: rz, lado, nota };
     }
     return A;
@@ -258,7 +260,7 @@ export const acroMethods = {
     p.volleyLado = A.lado; p.volleyX = A.x; p.volleyZ = A.z; p.volleyF = A.F;
     p.kickKind = 'shot'; p.kickStyle = 'volley'; p.kickErra = false; p.kickFam = ''; p.kickPower = forca; p.kickFoot = A.L > 0 ? 1 : 0; p.kickAng = angleDiff(A.F, ang);
     p.kickWind = T; p.kickDur = p.kickT = T + PLAYER.kicks.shot.follow; p.depT = -1; p.acro = null;
-    if (p === this.controlled) this.buf = null;
+    if (p.hum) p.hum.buf = null;
   },
   // Com a perna armada, os últimos passos e o giro do corpo terminam na hora do contato.
   firmaVoleio(p, dt) {
@@ -293,13 +295,13 @@ export const acroMethods = {
   // Bola batida no ar para o gol: no canto que o direcional pede (sem ele, e na IA, no longe do
   // goleiro). Bonito e difícil: o erro cresce com a distância e é maior para cima.
   tiroNoAr(p, K) {
-    const b = this.ball, T = BATIDA[K], gx = attackDir(p.team) * HL, human = p === this.controlled && !this.demo;
+    const b = this.ball, T = BATIDA[K], gx = attackDir(p.team) * HL, human = !!p.hum;
     const mz = human ? this.input.moveZ : 0, sorte = () => this.rng() + this.rng() - 1;
-    let tz = (Math.abs(mz) > 0.35 ? Math.sign(mz) : this.farSide(this.keeper(1 - p.team))) * (GHW - 0.55) * (0.5 + 0.5 * this.rng());
+    let tz = (Math.abs(mz) > 0.35 ? Math.sign(mz) : this.farSide(this.keeper(1 - p.team))) * (GHW - Math.min(0.55, 0.35 * GHW)) * (0.5 + 0.5 * this.rng());
     const err = (T.err + Math.hypot(gx - b.x, tz - b.z) * T.porM) * (1.45 - 0.8 * this.attr(p, 'shooting')) * (human ? 0.8 : 1) * (1 + 0.4 * pressureOn(this.players, p));
     tz += err * sorte();
-    const d = Math.hypot(gx - b.x, tz - b.z) || 1, h = T.v[0] + (T.v[1] - T.v[0]) * this.rng(), t = d / h * (1 + 0.0065 * d);
-    const ty = clamp(0.1 + 1.5 * this.rng() + T.sobe * err * Math.max(-0.35, sorte()), -0.5, 6);
+    const d = Math.hypot(gx - b.x, tz - b.z) || 1, h = (T.v[0] + (T.v[1] - T.v[0]) * this.rng()) * CHUTE * this.calor(), t = d / h * (1 + 0.0065 * d);
+    const ty = clamp((0.1 + 1.5 * this.rng()) * (GH / 2.44) + T.sobe * err * Math.max(-0.35, sorte()), -0.5, 6);
     return [(gx - b.x) / d * h, (ty - b.y) / t + 0.5 * G * t, (tz - b.z) / d * h];
   },
 };

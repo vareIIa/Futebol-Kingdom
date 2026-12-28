@@ -6,14 +6,15 @@
 //
 // runKind: 'costas' (e 'terceiro', a mesma corrida armada enquanto o passe viaja),
 // 'fora' (ultrapassagem) e 'tabela' (tabela.js, que nasce em kicks.js, afterPass).
-import { PITCH, PLAYER, AI_PLAY as AP } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp } from './util.js';
 import { attackDir } from './sides.js';
 import { fnOf, postureOf, senseOf } from './tactics.js';
 import { placeOf } from './tactics-attack.js';
 import { correTabela } from './tabela.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 
 // Quanto cada função e cada lugar puxam para a corrida nas costas.
 const RUN_FN = { ST: 1, W: 1, AM: 0.6, WM: 0.7, WB: 0.5, CM: 0.3, FB: 0.2, DM: -1, CB: -3 };
@@ -97,8 +98,8 @@ export function runReady(m, q) {
   if (!(q.runT > 0) || q.runCega) return false;
   const dir = attackDir(q.team), x = q.x * dir, line = m.offLine[q.team];
   if (x > line - 0.15) return false;
-  return q.runKind === 'fora' ? x > m.ball.x * dir + 0.5 && q.vx * dir > 4
-    : q.runDur - q.runT >= (q.runPrep || 0) + 0.25 && (q.vx * dir > 3.8 || (q.speed > 5 && line - x < 3));
+  return q.runKind === 'fora' ? x > m.ball.x * dir + 0.5 && q.vx * dir > 3.4
+    : q.runDur - q.runT >= (q.runPrep || 0) + 0.25 && (q.vx * dir > 3.3 || (q.speed > 4.4 && line - x < 3));
 }
 
 // Corrida que ainda vai ficar pronta: quem tem a bola pode segurar o passe por ela.
@@ -106,10 +107,10 @@ export const runComing = (m, q) => q.runT > 0.35 && !!q.runKind && !(q.runKind =
 
 // Quem pode correr nas costas agora, de quem tem (ou vai ter) a bola em (ox, oz, mundo).
 function candidate(m, T, S, ox, oz, skip, w0) {
-  const dir = attackDir(T), line = m.offLine[T], human = m.demo ? null : m.controlled;
+  const dir = attackDir(T), line = m.offLine[T];
   let best = null, bs = w0;
   for (const p of m.players) {
-    if (p.team !== T || p.role === 'GK' || p === human || skip.includes(p) || p.runT > 0 || p.callT > 0 || p.runCd > 0 || p.busy || p.sentOff || p.kickT > 0) continue;
+    if (p.team !== T || p.role === 'GK' || p.hum || skip.includes(p) || p.runT > 0 || p.callT > 0 || p.runCd > 0 || p.busy || p.sentOff || p.kickT > 0) continue;
     const rx = p.x * dir, d = Math.hypot(p.x - ox, p.z - oz), k = placeOf(S, p);
     if (rx > line - 0.2 || rx < line - 20 || rx < ox * dir - 8 || d > 42 || d < 7) continue;
     if (k === 'lat' && Math.sign(p.z) !== Math.sign(oz)) continue; // lateral só sobe pelo lado da bola
@@ -124,14 +125,14 @@ function candidate(m, T, S, ox, oz, skip, w0) {
 }
 
 export function planRuns(m, T, st, S, o) {
-  const dir = attackDir(T), human = m.demo ? null : m.controlled;
+  const dir = attackDir(T);
   let n = 0;
   for (const p of m.players) {
     if (p.team !== T) continue;
     if (p.runT > 0) { n++; p.call = p.x * dir <= m.offLine[T]; } else p.runKind = '';
   }
   if (m.deadBall || S.bx < -22) return;
-  const mates = human && human.team === T && !m.lock ? AP.runMateRate : 1, contra = m.time < S.contra;
+  const mates = m.mando[T] ? AP.runMateRate : 1, contra = m.time < S.contra;
   const teto = contra ? 3 : 2, sense = senseOf(m, T);
 
   // Terceiro homem: o passe saiu e outro já arranca para o passe seguinte, a tempo
@@ -154,7 +155,7 @@ export function planRuns(m, T, st, S, o) {
   if (wide && orx > -8 && orx < HL - 13 && m.time > S.over && m.rng() < AP.overRate * mates) {
     let lat = null, preso = false;
     for (const q of m.players) {
-      if (q.sentOff || q.busy || q === o || q === human) continue;
+      if (q.sentOff || q.busy || q === o || q.hum) continue;
       const d = Math.hypot(q.x - o.x, q.z - o.z);
       if (q.team !== T) { if (d < 6 && (q.x - o.x) * dir > -0.5) preso = true; } else if (placeOf(S, q) === 'lat' && q.runT <= 0 && d < 20 && d > 4 && q.z * o.z > 0 && q.x * dir < orx + 1) lat = q;
     }

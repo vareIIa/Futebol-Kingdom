@@ -11,7 +11,7 @@ import { button, optionGrid, swatches, slider, selector, describe, kitArt, glyph
 import { nameLines } from '../../palco.js';
 import { readLook, writeLook, lookFromSeed } from '../../../data/looks.js';
 import { TEAM_DB, teamById } from '../../../data/teams.js';
-import { CELEBRATIONS } from '../../../sim/celebration.js';
+import { CELEBRATIONS } from '../../../sim/festa.js';
 import { NUMBERS, NICK_MAX, POSITIONS, positionOf, shirtName, nameProblem, randomName, saveCraque } from '../../../data/craques.js';
 import { carta, portrait, doll, meters } from './carta.js';
 import { Minis, mini } from './minis.js';
@@ -34,6 +34,15 @@ const TEXT = {
   nick: { label: 'Apelido', title: 'Como a torcida chama?', max: NICK_MAX, note: 'Vai nas costas da camisa. Vazio, vai o sobrenome.' },
 };
 const RANDOM = { doc: 'Sortear nome', rosto: 'Sortear rosto', cabelo: 'Sortear cabelo', corpo: 'Sortear físico', uniforme: 'Sortear uniforme', campo: 'Sortear função' };
+
+// Como o boneco reage ao que muda (gestures/reacoes.js). Olhando uma opção, ele a mostra; escolhida, ele
+// a estreia. Uma lista reveza.
+const ESPIA = { boots: 'chuteira', bootColor: 'chuteira', socks: 'chuteira', sleeves: 'manga', wrist: 'pulso', tape: 'pulso', gloves: 'pulso', club: 'camisa', band: 'perfil', hair: 'perfil', beard: 'perfil', mold: 'perfil', brows: 'perfil' };
+const ESTREIA = { ...ESPIA, club: ['escudo', 'camisa'], hair: ['cabelo', 'perfil'], hairColor: ['cabelo', 'perfil'], beard: ['barba', 'perfil'], beardColor: ['barba', 'perfil'], skin: 'sorriso', eyes: 'sorriso', noseW: 'perfil', mouthW: 'sorriso', browW: 'perfil',
+  height: 'estica', build: 'porte', first: 'oi', last: 'oi', nick: 'nome', number: 'nome', foot: 'bico', pos: 'oi', style: 'oi', sorteio: 'sorriso' };
+const SOLTA = new Set(['height', 'build', 'noseW', 'mouthW', 'browW', 'number', 'hairColor', 'beardColor', 'sleeves', 'wrist', 'tape', 'gloves', 'band']); // mexidos aos poucos
+const REPARA = 0.5;   // s de foco parado (ou de controle solto) até ele reagir
+const DESCANSA = 2.6; // s sem repetir a mesma reação só por passar pelas opções
 
 // O que as fotos das grades mostram: o resto do visual fica fixo, para a mesma cara
 // com outra chuteira não ser fotografada de novo.
@@ -62,8 +71,13 @@ export function registerEditor(flow, app) {
     if (!last || last.key !== key || now - last.at > SAME) p.history.push({ draft: p.draft, tab: p.tab, part: { ...p.part }, key, at: now }); else last.at = now;
     if (p.history.length > 120) p.history.shift();
     p.draft = { ...p.draft, ...change };
-    p.preview = p.want = null; p.settle = SETTLE;
+    p.preview = p.want = null; p.settle = SETTLE; reage(p, ESTREIA, key.split(':')[0], true);
     if (redraw) flow.refresh();
+  }
+  // Marca a reação; tick a manda quando a pessoa para de mexer.
+  function reage(p, de, key, sim) {
+    const l = de[key], n = Array.isArray(l) ? l[p.vez = ((p.vez ?? -1) + 1) % l.length] : l;
+    p.reacao = n && (sim || n !== p.feita || performance.now() / 1000 - p.feitaEm > DESCANSA) ? { n, t: sim && !SOLTA.has(key) ? 0.12 : REPARA } : null;
   }
   function undo(p) {
     const h = p.history.pop();
@@ -204,8 +218,8 @@ export function registerEditor(flow, app) {
     return near ? OTHER[v] : v;
   }
   // De perto, parado de frente: a espera olha em volta e tira o rosto do lugar.
-  const POSE = { doc: 'maos_cintura', corpo: 'bracos_cruzados', campo: 'bola_no_braco', rosto: 'perfilado', cabelo: 'perfilado' };
-  const poseOf = (p, view) => (partOf(p).id === 'gol' ? 'comemora' : view === 'busto' ? 'perfilado' : view === 'corpo' || view === 'rosto' ? POSE[p.tab] || 'espera' : 'espera');
+  const POSE = { doc: 'maos_cintura', corpo: 'bracos_cruzados', campo: 'bola_no_braco', rosto: 'retrato', cabelo: 'retrato' };
+  const poseOf = (p, view) => (partOf(p).id === 'gol' ? 'comemora' : view === 'busto' ? 'retrato' : view === 'corpo' || view === 'rosto' ? POSE[p.tab] || 'espera' : 'espera');
   function scene(p) {
     const c = seen(p), view = viewOf(p), W = window.innerWidth;
     // O boneco fica no meio do vão entre a ficha e a carteirinha, em qualquer tela.
@@ -236,6 +250,7 @@ export function registerEditor(flow, app) {
     enter: (p) => {
       Object.assign(p, { base: p.base || p.draft, history: p.history || [], tab: p.tab || 'doc', part: p.part || {}, preview: null, want: null, still: 0, settle: 0, mag: 1, near: false, photo: p.photo || null });
       if (!p.photo) p.settle = 0.4;
+      p.feitaEm = 0; p.reacao = { n: 'oi', t: 0.9 };
       setPart(p, p.part[p.tab] || tabOf(p).parts[0].id);
     },
     leave: () => minis.clear(),
@@ -269,10 +284,11 @@ export function registerEditor(flow, app) {
     tick: (dt, p) => {
       p.still += dt;
       if (p.want !== p.preview && p.still > STILL && (!flow.wipe || flow.wipe.done)) {
-        p.preview = p.want; flow.dress();
+        p.preview = p.want; flow.dress(); if (p.preview) reage(p, ESPIA, (p.at || '').split(':')[0]);
         const box = partOf(p).id === 'funcao' && flow.box.querySelector('.cracha-painel');
         if (box) box.innerHTML = attrPanel(seen(p), p.draft);
       }
+      if (p.reacao && (p.reacao.t -= dt) <= 0) { p.feita = p.reacao.n; p.feitaEm = performance.now() / 1000; p.reacao = null; app.showcase.gesto(p.feita, viewOf(p) === 'pes' ? 1 : undefined); } // (o pé direito é o do lado da câmera)
       minis.tick(dt, p.at);
       // Assentou: refaz a foto do documento e só troca quando a nova está pronta.
       if (p.settle > 0 && (p.settle -= dt) <= 0) {
@@ -287,6 +303,7 @@ export function registerEditor(flow, app) {
       // No mouse a parte só abre com o clique: passar por cima, a caminho da grade, não.
       if (key === 'parte') { p.want = null; if (by === 'move' && text !== partOf(p).id) { setPart(p, text); flow.refresh(); } return; }
       if (same) return;
+      if (p.reacao && p.reacao.n !== 'oi') p.reacao = null;
       warm(p);
       p.want = text !== undefined && text !== fixedValue(p.draft, key) ? change(p.draft, key, text) : null;
     },

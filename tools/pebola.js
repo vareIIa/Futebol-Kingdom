@@ -11,6 +11,7 @@
 // rastro das pernas entre esses dois passos (contados do contato), em rastro; mais(v, p) devolve
 // um texto a acrescentar em cada linha.
 import * as THREE from 'three';
+import { costas } from './coluna.js';
 
 const inv = new THREE.Matrix4(), l = new THREE.Vector3(), SUB = 3;
 // Da superfície da bola até a caixa da chuteira (m; negativo: entrou).
@@ -21,7 +22,7 @@ function chuteira(lg, b) {
   return (d > 0 ? d : -Math.min(0.2 - l.x, l.x + 0.06, 0.045 - Math.abs(l.y), 0.055 - Math.abs(l.z))) - 0.11;
 }
 const NOMES = ['body', 'spine', 'head', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ombroL', 'ombroR'];
-const juntas = (v) => [v.body, v.spine, v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder];
+const juntas = (v) => [v.body, costas(v), v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder];
 
 export async function mede(raiz, roda, so = null) {
   const C = await import('/tools/cruzamento.js?v=' + Math.random()), { PlayerView } = await import(`${raiz}/render/actors.js`);

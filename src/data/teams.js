@@ -6,7 +6,7 @@
 // Campos opcionais do uniforme (desenho dos jogadores, src/render/anim/body/):
 //   pattern: 'liso' | 'listras' | 'aros' | 'faixa' | 'mangas' | 'ombros' | 'metade'
 //   p2: segunda cor do padrão · trim: gola, punhos e frisos · num: cor do número
-//   crest: { shape: 'escudo' | 'circulo' | 'losango', icon } — escudo inventado.
+//   crest: { shape: 'escudo' | 'circulo' | 'losango', icon } — escudo inventado (crests.js).
 // Sem eles o uniforme sai liso, com acabamento derivado das cores.
 // captain (opcional): posição (slot) do capitão de linha; ganha a braçadeira.
 // names (opcional): sobrenomes inventados por posição (slot 0 = goleiro), nas costas.
@@ -22,6 +22,13 @@
 //   style: 'posse' | 'contra' | 'pressao' | 'retranca' | 'pontas' | 'bolaaerea'
 //     | 'equilibrado' (vira a tática da máquina em career/lineup.js)
 // Os oito primeiros não mudam de índice nem de dados: os testes dependem deles.
+//
+// Quem joga pode criar o seu clube no lugar de um da primeira divisão: clubes.js troca nome,
+// cores e casa dentro do próprio objeto daqui, antes de qualquer uso (docs/clube.md).
+import { ligaClubes } from './clubes.js';
+import { colorDistance } from './crests.js';
+
+export { colorDistance };
 
 export const TEAM_DB = [
   {
@@ -206,15 +213,9 @@ export const TEAM_DB = [
   },
 ];
 
-export const teamById = (id) => TEAM_DB.find((t) => t.id === id) || null;
+ligaClubes(TEAM_DB);
 
-// Distância de cor "redmean": barata e mais próxima do olho que a distância RGB pura.
-export function colorDistance(a, b) {
-  const r1 = (a >> 16) & 255, g1 = (a >> 8) & 255, b1 = a & 255;
-  const r2 = (b >> 16) & 255, g2 = (b >> 8) & 255, b2 = b & 255;
-  const rm = (r1 + r2) / 2, dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
-  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
-}
+export const teamById = (id) => TEAM_DB.find((t) => t.id === id) || null;
 
 const CLASH = 200; // abaixo disso as camisas se confundem de longe
 

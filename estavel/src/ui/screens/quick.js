@@ -157,7 +157,7 @@ export function registerQuick(flow, app) {
         <header class="abertura-topo papel"><b>${esc(P.title || f.derby || 'Amistoso')}</b>${esc(P.info || f.place)}</header>
         <span class="abertura-escudo abertura-escudo-a">${crest(l, 200)}</span><span class="abertura-escudo abertura-escudo-b">${crest(r, 200)}</span>
         <i class="carregando-barra"></i>
-        <footer class="abertura-pe"><span>${esc(optionLabel({ time: spec.time }, 'time'))}</span><span>${Math.round(spec.duration / 60)} minutos de jogo</span></footer></section>`;
+        <footer class="abertura-pe"><span>${esc(HORAS[spec.hora] || optionLabel({ time: spec.time }, 'time'))}</span><span>${Math.round(spec.duration / 60)} minutos de jogo</span></footer></section>`;
     },
     any: () => app.skipPoster(),
     theme: ({ spec }) => spec.teams[(spec.order || [0, 1])[0]],
@@ -171,6 +171,8 @@ function poser(T, craque, at) {
   return craque ? { ...doll(craque), kit: T.kit, ...o } : captain(T, o);
 }
 
+// Fora do estádio a hora é a do lugar (data/campos.js).
+const HORAS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
 // Só o que o cartaz usa: a cena é comparada em texto para saber se mudou.
 const slim = (t) => ({ id: t.id, name: t.name, kit: t.kit });
 

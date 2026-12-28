@@ -7,6 +7,7 @@
 // rosto. Onde nasce fio é face.js quem diz: a cor do couro e a malha combinam.
 import { BEARD, NAGO, GRID, beardMask, hairDensity, hairEdge } from './face.js';
 import { baseGrid, deformPt, fieldAt, skullDist } from './head.js';
+import { naPele } from './anatomia/cabeca.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -316,13 +317,13 @@ export function* hairSteps(style, seed, q) { // o mesmo, aos pedaços
 export const RISE = 0.72; // quanto do comprimento a pele sobe
 export function* beardSteps(style, seed, q) { // aos pedaços
   const M = new Mesh(), long = BEARD[style] ? BEARD[style][1] : 0; if (q < 0.4 || long < (q > 0.9 ? 0.002 : 0.005)) return M;
-  const r = rng(seed ^ 0x51ab), hero = q > 0.9, G = baseGrid(96, 96), list = [], keep = hero ? 0.62 : 0.10, thick = smooth(0.002, 0.007, long);
+  const r = rng(seed ^ 0x51ab), hero = q > 0.9, G = baseGrid(96, 96), Q = naPele(G), list = [], keep = hero ? 0.62 : 0.10, thick = smooth(0.002, 0.007, long);
   for (let j = 30; j < G.R; j++) for (let k = 8; k < G.N - 8; k++) {
     if (r() > keep) continue;
-    const i = (j * G.W + k) * 3, p = [G.P[i], G.P[i + 1], G.P[i + 2]], m0 = beardMask(style, p[0], p[1], p[2]);
+    const i = (j * G.W + k) * 3, p = [Q[i], Q[i + 1], Q[i + 2]], m0 = beardMask(style, G.P[i], G.P[i + 1], G.P[i + 2]);
     if (m0 < (p[0] < 0.03 ? 0.7 : 0.45)) continue; // (na borda de trás, fio solto vira garra)
     // Normal da face de verdade: vizinhos na grade.
-    const a = i - 3, b = i + 3, c = i - G.W * 3, d = i + G.W * 3, u = [G.P[a] - G.P[b], G.P[a + 1] - G.P[b + 1], G.P[a + 2] - G.P[b + 2]], v = [G.P[c] - G.P[d], G.P[c + 1] - G.P[d + 1], G.P[c + 2] - G.P[d + 2]], m = norm(cross(u, v));
+    const a = i - 3, b = i + 3, c = i - G.W * 3, d = i + G.W * 3, u = [Q[a] - Q[b], Q[a + 1] - Q[b + 1], Q[a + 2] - Q[b + 2]], v = [Q[c] - Q[d], Q[c + 1] - Q[d + 1], Q[c + 2] - Q[d + 2]], m = norm(cross(u, v));
     if (m[0] * p[0] + m[2] * p[2] < 0) { m[0] *= -1; m[1] *= -1; m[2] *= -1; }
     const h = long * RISE * m0 - 0.0006, w = 0.0012 * (r() - 0.5);
     list.push({ p: [p[0] + m[0] * h, p[1] + m[1] * h + w, p[2] + m[2] * h + w], n: m, m0 });

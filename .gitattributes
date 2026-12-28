@@ -1,0 +1,4 @@
+# Texto sempre com fim de linha LF, em qualquer computador
+* text=auto eol=lf
+*.bin binary
+*.glb binary

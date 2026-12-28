@@ -20,7 +20,8 @@ const PERNA_E = ['thL', 'knL'], PERNA_D = ['thR', 'knR'], PERNAS = ['thL', 'knL'
 // (Cabeceio sem salto: o corpo é do gesto, e as pernas, da passada.)
 const CABECA = ['lean', 'nod', 'head', 'twist', 'yawP', 'roll', 'sway', 'pitch', 'fwdS', 'shift', 'drop', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA'];
 
-const CIMA = new Set(['lean', 'twist', 'yawP', 'sway', 'roll', 'head', 'nod', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA']);
+const EXATO = new Set([...PERNAS, 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR', 'lean', 'roll', 'twist', 'yawP', 'drop', 'shift', 'fwdS']);
+const CIMA = new Set(['lean', 'arco', 'twist', 'yawP', 'sway', 'roll', 'head', 'nod', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA']);
 
 export function blendPose(v, dt, hasBall) {
   const p = v.p, t = v.target, L = v.loco;
@@ -36,7 +37,7 @@ export function blendPose(v, dt, hasBall) {
   const sk = v.sk && v.sk.on ? v.sk : null, sai = !!sk && sk.cheio && sk.hand;
   const livre = (p.action === 'none' && !(p.kickT > 0) && !v.gestureOn) || (sai && !(p.kickT > 0));
   v.solto = livre ? Math.min(1, (v.solto ?? 1) + dt / 0.4) : 0;
-  const wS = 12 + 12 * v.solto, eS = Math.exp(-wS * dt), e0 = Math.exp(-w * dt);
+  const wS = v.festeja ? 36 : 12 + 12 * v.solto, eS = Math.exp(-wS * dt), e0 = Math.exp(-w * dt);
   const c = v.cur, d = v.d, dv = v.dv;
   // Saída do drible: a partir do quadro seguinte a passada já conta com os pés onde ele
   // os deixou (handFeetToLoco); a diferença das pernas, somada de novo, os tirava do lugar.
@@ -48,6 +49,8 @@ export function blendPose(v, dt, hasBall) {
   // desenhada e mandam no corpo todo.)
   const direto = p.action === 'queda' || voando(p) ? POSE_KEYS : p.action === 'header' ? CABECA : p.kickT > 0 && v.kickOn ? (v.kk && v.kk.on ? KICK_KEYS : p.kickFoot === 1 ? PERNA_D : PERNA_E)
     : sk && !sai ? (sk.cheio ? SKILL_KEYS : SKILL_UPPER) : null;
+  // Gesto da comemoração que tem as pernas (celebrate.js): o que mexe nos pés sai sem atraso, entrando em 0,12 s.
+  const ex = v.exatoK = v.exato ? Math.min(1, (v.exatoK || 0) + dt / 0.12) : 0;
   for (const key of POSE_KEYS) {
     const calmo = livre && CIMA.has(key), wk = calmo ? wS : w, e = calmo ? eS : e0;
     const D = t[key] - L[key], x = d[key] - D, q = dv[key] + wk * x;
@@ -55,6 +58,7 @@ export function blendPose(v, dt, hasBall) {
     // Um NaN vindo de um gesto ficaria preso aqui para sempre (o corpo some):
     // recomeça da pose atual.
     if (!Number.isFinite(n) || !Number.isFinite(u)) { n = Number.isFinite(D) ? D : 0; u = 0; }
+    if (ex > 0 && EXATO.has(key)) { const m = D + (n - D) * (1 - ex); u = dt > 0 ? clamp((m - d[key]) / dt, -20, 20) : 0; n = m; }
     if (direto && direto.includes(key)) {
       // (Guarda a velocidade: quando o gesto acabar, a mola sai dela.)
       n = D; u = dt > 0 ? clamp((D - d[key]) / dt, -20, 20) : 0;
@@ -80,26 +84,27 @@ const SPRINGS = {
   roll: { w: 13, z: 0.55, max: 0.26 },  // idem, de lado
   twist: { w: 11, z: 0.5, max: 0.35 },  // ombros atrasando o giro do quadril
   nod: { w: 8, z: 0.45, max: 0.3 },     // cabeça (atrasa mais)
-  armF: { w: 6.6, z: 0.36, max: 0.75 }, // braços para a frente/trás
-  armS: { w: 7, z: 0.36, max: 0.55 },   // braços para os lados
+  armF: { w: 7.5, z: 0.5, max: 0.34 },  // braços para a frente/trás
+  armS: { w: 8, z: 0.5, max: 0.26 },    // braços para os lados
   comp: { w: 12, z: 0.45, max: 0.14 },  // compressão: o corpo cede ao pisar e ao aterrissar
 };
 // Quanto cada coisa empurra cada mola: aceleração (por m/s²) na cabeça e nos braços,
 // giro (por rad/s) nos ombros, batida do quadril (por m/s) na compressão.
-const GAIN = { twist: 0.08, nod: 0.45, armF: 0.38, armS: 0.5, comp: 0.22 };
+const GAIN = { twist: 0.08, nod: 0.45, armF: 0.26, armS: 0.28, comp: 0.22 };
 const COLUNA = 0.45; // quanto da curva da coluna aparece (0: tábua)
 const SUB = 1 / 120; // passo máximo da integração (estável com qualquer dt)
 
 export class Inertia {
   constructor(style) {
     this.s = {};
-    for (const k in SPRINGS) {
-      const S = SPRINGS[k];
-      this.s[k] = { x: 0, v: 0, w: S.w * style.stiff, z: S.z * style.damp, max: S.max, a: 0 };
-    }
+    for (const k in SPRINGS) this.s[k] = { x: 0, v: 0, w: 0, z: 0, max: SPRINGS[k].max, a: 0 };
+    this.ajusta(style);
     this.o = { lean: 0, roll: 0, twist: 0, nod: 0, headRoll: 0, armF: 0, armS: 0, comp: 0 };
     this.init = false;
   }
+
+  // As molas do corpo de quem joga (o estilo muda quando outro entra no lugar dele).
+  ajusta(style) { for (const k in SPRINGS) { this.s[k].w = SPRINGS[k].w * style.stiff; this.s[k].z = SPRINGS[k].z * style.damp; } }
 
   reset() { for (const k in this.s) { this.s[k].x = 0; this.s[k].v = 0; } this.init = false; }
 

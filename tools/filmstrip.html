@@ -49,6 +49,7 @@
   -->
   <script type="module">
     import * as THREE from 'three';
+    import { costas } from './coluna.js';
     import { Match, IDLE_INPUT } from '../src/sim/match.js';
     import { PlayerView, BallView } from '../src/render/actors.js';
     import { skillPorId, bolaNoInstante, caminhoDoDrible, corpoDoDrible, toquesDe, duracao, SKILLS, BASE } from '../src/sim/skills.js';
@@ -85,7 +86,7 @@
     const D = +(q.get('dist') || (big ? 4.4 : 4.6)); // distância da câmera (dist=m)
     const LY = +(q.get('look') || 0.9); // altura para onde a câmera olha (look=m: 1.3 mostra a bola do lateral)
 
-    const m = new Match({ seed: 7 });
+    const m = new Match({ seed: 7, comemora: move === 'celebrate' });
     let opp = null; // adversário que fica em campo (bote, carrinho)
     const keep = new Set(); // os outros que ficam em campo
     let parkMates = false; // sem a bola: os companheiros também saem, senão pegam a bola e o controle muda
@@ -132,8 +133,9 @@
       if (force) force(actor, curI);
     };
     for (let i = 0; i < 70; i++) tick({});
-    // Saída de bola como bola parada (quem cobra fica preso na marca): encerra antes do lance.
-    if (typeof m.endSetPiece === 'function') { m.deadBall = null; m.deadBallT = 0; m.endSetPiece(); }
+    // A saída de bola (a espera do apito, e quem cobra preso na marca) acaba antes do lance.
+    m.phase = 'play'; m.phaseT = 0; m.deadBall = null; m.deadBallT = 0; m.endSetPiece();
+    for (const p of m.players) p.mood = '';
 
     let actor = m.controlled;
     watch = actor;
@@ -421,7 +423,7 @@
           }
           if (i >= -30 && i <= n + 30) sklExtra(M, i, s === SUB, el, bx, by, bz);
           if (s === SUB && i >= -6) {
-            const J = [pv.body, pv.spine, pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.legL.ankle, pv.legR.ankle, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow]
+            const J = [pv.body, costas(pv), pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.legL.ankle, pv.legR.ankle, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow]
               .map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]);
             const JN = ['corpo', 'coluna', 'cabeça', 'quadrilE', 'quadrilD', 'joelhoE', 'joelhoD', 'tornE', 'tornD', 'ombroE', 'ombroD', 'cotovE', 'cotovD'];
             if (M.prevJ) for (let a2 = 0; a2 < J.length; a2++) for (let c2 = 0; c2 < 3; c2++) {
@@ -478,7 +480,7 @@
         if (d < M.cross) { M.cross = d; M.crossW = 't' + i; }
       }
       if (endTick) {
-        const J = [pv.body, pv.spine, pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.legL.ankle, pv.legR.ankle, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow]
+        const J = [pv.body, costas(pv), pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.legL.ankle, pv.legR.ankle, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow]
           .map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]);
         const JN = ['corpo', 'coluna', 'cabeça', 'quadrilE', 'quadrilD', 'joelhoE', 'joelhoD', 'tornE', 'tornD', 'ombroE', 'ombroD', 'cotovE', 'cotovD'];
         const D = J.map((r, a2) => r.map((x, c2) => (M.xJ ? Math.atan2(Math.sin(x - M.xJ[a2][c2]), Math.cos(x - M.xJ[a2][c2])) : 0)));
@@ -612,7 +614,7 @@
     }
     const joints = (v) => {
       const r = [v.root.rotation.y, v.body.position.x, v.body.position.y, v.body.position.z];
-      for (const o of [v.body, v.spine, v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.legL.ankle, v.legR.ankle,
+      for (const o of [v.body, costas(v), v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.legL.ankle, v.legR.ankle,
         v.armL.shoulder, v.armR.shoulder, v.armL.elbow, v.armR.elbow]) r.push(o.rotation.x, o.rotation.y, o.rotation.z);
       return r;
     };
@@ -683,7 +685,7 @@
     window.kickMeasure = KM;
     const picos = window.picos = []; // depois do chute, cada vez que uma junta passa de 30 rad/s (tick.subquadro)
     let prevDirs = null, wasOwner = m.owner === actor, armado = false, kickWas = false, prevJ = null;
-    const jointList = (v) => [v.body, v.spine, v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder];
+    const jointList = (v) => [v.body, costas(v), v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder];
     const measureStep = (i, s, dtS) => {
       pv.root.updateMatrixWorld(true);
       const kicking = actor.kickT > 0;

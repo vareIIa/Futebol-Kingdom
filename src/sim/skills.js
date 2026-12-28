@@ -22,27 +22,19 @@
 // - A simulação nunca põe a bola nesses pontos: em cada toque ela a manda, só por
 //   velocidade, para onde o próximo toque vai ser (carry.js, skillBate).
 
+import { Math } from '../core/mat.js';
 import { PLAYER, SIM_DT } from '../config.js';
 import { avanca, gira } from './motion.js';
+import { NOVOS } from './skills-novos.js';
 
 export const G = 9.81;
 export const BOLA_CHAO = 0.11;
 export const PONTO_CONDUCAO = [0.35, 0, BOLA_CHAO];
+export const PONTO_AR = [0.36, 0.08, 0.35]; // na embaixadinha: onde o pé a encontra (o lado é o do pé)
 export const ALCANCE_PERNA = 0.9; // bola mais longe que isso do corpo: o pé não chega
 
 // Partes do pé (e do corpo) que tocam a bola.
-export const PARTES = ['dentro', 'fora', 'sola', 'peito', 'bico', 'calcanhar'];
-
-// Vocabulário dos comandos (detalhe em docs/dribles.md, "Comandos").
-//  gesto: toque (um empurrão do analógico direito) · duplo (dois empurrões na
-//         mesma direção) · segurar (empurra e mantém) · meiaLua (começa numa
-//         direção e varre 180° pelo lado) · botao (comando que já existe)
-//  dir:   em relação ao corpo: frente, diagFrente, lado, diagTras, tras;
-//         ladoForte/ladoFraco = lado do pé bom / do pé ruim do jogador
-//  mod:   null, LT (condução curta), RB, LB, chute (chute carregando)
-export const GESTOS = ['toque', 'duplo', 'segurar', 'meiaLua', 'botao'];
-export const DIRECOES = ['frente', 'diagFrente', 'lado', 'diagTras', 'tras', 'ladoForte', 'ladoFraco'];
-export const MODS = [null, 'LT', 'RB', 'LB', 'chute'];
+export const PARTES = ['dentro', 'fora', 'sola', 'peito', 'bico', 'calcanhar', 'tronco'];
 
 // Ponto de saída: r metros no rumo pedido (helper só para ler os dados).
 const PI = Math.PI;
@@ -52,8 +44,8 @@ const PI = Math.PI;
 // ---------------------------------------------------------------------------
 // Campos de cada drible:
 //  id, nome, estrelas (1..5), serve (situação que resolve), contra (marcação)
-//  comando {gesto, dir, mod}; compostos têm prefixo (drible cujo começo é igual)
-//    e decisao (até quando o gesto pode virar o composto, em s)
+//  (o comando de cada um mora em comandos.js)
+//  prefixo, decisao: o drible que começa igual a este, e até quando (s) ele ainda pode virar este
 //  vRef (velocidade de entrada para a qual os números foram escritos),
 //  entrada [mín, máx] m/s, saida {rumo, vel}
 //  fases: [{ nome, dur, bola: [[u,f,s,h]...], toques: [{u, pe, parte, dur?}],
@@ -67,9 +59,10 @@ const PI = Math.PI;
 //  pePrincipal: pé do toque que decide a saída, na versão canônica (padrão 'R');
 //    é ele que a resolução tenta pôr no pé bom
 //  alt: toques usados quando a versão espelhada cairia no pé ruim
-//  emendas: [{ para, janela }] dribles que podem sair em seguida
+//  emendas: [{ para, janela }] dribles que podem sair em seguida ('*': qualquer outro)
 //  reserva: o que sai se o jogador tem 2+ estrelas a menos que o drible
-//  ia: { quando, dist, vel, peso, gol? } quando a IA escolhe este drible
+//  ia: { quando, dist, vel, peso, gol?, estrelas? } quando a IA escolhe este drible (estrelas: de que nível
+//    ele é para ela, se não o da ficha; sem ia: ela não o usa)
 //  erro: { bola: [f, s], txt } onde a bola para quando o drible sai errado
 
 export const SKILLS = {
@@ -78,7 +71,6 @@ export const SKILLS = {
     id: 'corte', nome: 'Corte', estrelas: 1,
     serve: 'Mudar de direção seco quando o marcador vem de frente ou já se jogou no bote.',
     contra: 'Marcador de frente que avança ou dá o bote; ruim contra quem espera cercando de longe.',
-    comando: { gesto: 'toque', dir: 'lado', mod: null },
     vRef: 5.5, entrada: [2, 8.3], saida: { rumo: -1.3, vel: 6.4 },
     fases: [
       { nome: 'freio', dur: 0.14,
@@ -106,10 +98,9 @@ export const SKILLS = {
   },
 
   finta_corpo: {
-    id: 'finta_corpo', nome: 'Finta de corpo', estrelas: 1,
+    id: 'finta_corpo', nome: 'Finta de corpo', estrelas: 2,
     serve: 'Ganhar meio metro em velocidade sem tocar na bola: o corpo vende um lado e a bola sai pelo outro.',
     contra: 'Marcador de frente a 1,5–4 m, recuando ou parado; inútil contra quem já está colado.',
-    comando: { gesto: 'toque', dir: 'diagFrente', mod: null },
     vRef: 5.5, entrada: [3, 8.3], saida: { rumo: 0.75, vel: 7 },
     fases: [
       { nome: 'ginga', dur: 0.20,
@@ -129,16 +120,15 @@ export const SKILLS = {
     protegido: [[0.14, 0.30]], vulneravel: [[0, 0.10], [0.38, 0.46]],
     fintas: [{ tipo: 'lado', lado: -1, t: 0.15, janela: [0.05, 0.25], forca: 0.6 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.34, 0.60] }, { para: 'pedalada', janela: [0.34, 0.60] }, { para: 'garrincha', janela: [0.34, 0.60] }],
-    reserva: null,
-    ia: { quando: ['frente', 'vindo'], dist: [1.2, 4], vel: [2, 9], peso: 1.2 },
+    reserva: 'corte',
+    ia: { estrelas: 1, quando: ['frente', 'vindo'], dist: [1.2, 4], vel: [2, 9], peso: 1.2 },
     erro: { bola: [0.9, 0.3], txt: 'A finta não convence e o toque sai longo: bola a ~1 m, à frente do marcador.' },
   },
 
   puxada: {
-    id: 'puxada', nome: 'Puxada para trás', estrelas: 1,
+    id: 'puxada', nome: 'Puxada para trás', estrelas: 2,
     serve: 'Fugir do bote e voltar: pisa na bola, puxa com a sola e sai para trás.',
     contra: 'Marcador colado ou chegando rápido de frente; perto da linha lateral.',
-    comando: { gesto: 'toque', dir: 'tras', mod: null },
     vRef: 4, entrada: [0, 6], saida: { rumo: PI, vel: 4.6 },
     fases: [
       { nome: 'pisa', dur: 0.18,
@@ -164,8 +154,8 @@ export const SKILLS = {
     protegido: [[0.16, 0.46]], vulneravel: [[0, 0.14], [0.60, 0.76]],
     fintas: [{ tipo: 'freio', lado: 0, t: 0.18, janela: [0.08, 0.30], forca: 0.35 }], contraBote: true,
     emendas: [{ para: 'corte', janela: [0.58, 0.90] }, { para: 'pedalada', janela: [0.58, 0.90] }, { para: 'cruyff', janela: [0.58, 0.90] }],
-    reserva: null,
-    ia: { quando: ['colado', 'vindo'], dist: [0.6, 2], vel: [0, 5], peso: 0.6 },
+    reserva: 'meia_volta',
+    ia: { estrelas: 1, quando: ['colado', 'vindo'], dist: [0.6, 2], vel: [0, 5], peso: 0.6 },
     erro: { bola: [-1.0, 0.3], txt: 'A sola escorrega na bola: ela passa por baixo do corpo e para 1 m atrás.' },
   },
 
@@ -173,7 +163,7 @@ export const SKILLS = {
     id: 'para_arranca', nome: 'Para e arranca', estrelas: 1,
     serve: 'Frear com o pé sobre a bola, fazer o marcador frear junto e arrancar antes dele.',
     contra: 'Marcador correndo ao lado ou recuando de frente.',
-    comando: { gesto: 'segurar', dir: 'tras', mod: null }, prefixo: 'puxada', decisao: 0.18,
+    prefixo: 'puxada', decisao: 0.18,
     vRef: 5, entrada: [2, 8], saida: { rumo: 0, vel: 7.4 },
     fases: [
       { nome: 'pisa', dur: 0.18,
@@ -210,7 +200,6 @@ export const SKILLS = {
     id: 'meia_volta', nome: 'Meia-volta', estrelas: 1,
     serve: 'Voltar com a bola colada, girando o corpo entre o marcador e a bola.',
     contra: 'Marcador colado de frente ou chegando pelo lado.',
-    comando: { gesto: 'toque', dir: 'tras', mod: 'LT' },
     vRef: 3.5, entrada: [0, 5.5], saida: { rumo: -2.9, vel: 4.4 },
     fases: [
       { nome: 'freio', dur: 0.12,
@@ -240,7 +229,6 @@ export const SKILLS = {
     id: 'pedalada', nome: 'Pedalada', estrelas: 2,
     serve: 'Fazer o marcador dar um passo para o lado errado e sair pelo outro, sem perder o embalo.',
     contra: 'Marcador de frente a 1,5–3,5 m, parado ou recuando.',
-    comando: { gesto: 'toque', dir: 'frente', mod: null },
     // Pé principal = o do toque que decide a saída (a perna direita só finge).
     pePrincipal: 'L',
     vRef: 5, entrada: [0, 7.5], saida: { rumo: -0.55, vel: 7 },
@@ -263,7 +251,7 @@ export const SKILLS = {
     fintas: [{ tipo: 'lado', lado: 1, t: 0.27, janela: [0.12, 0.38], forca: 0.7 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.42, 0.69] }, { para: 'elastico', janela: [0.42, 0.69] },
       { para: 'finta_corpo', janela: [0.42, 0.69] }, { para: 'pedalada', janela: [0.42, 0.69] }],
-    reserva: 'finta_corpo',
+    reserva: 'corte',
     ia: { quando: ['frente', 'vindo'], dist: [1.2, 3.5], vel: [2, 8], peso: 1.0 },
     erro: { bola: [1.0, -0.2], txt: 'A perna bate na bola ao passar: ela rola 1 m à frente, para o marcador.' },
   },
@@ -272,7 +260,6 @@ export const SKILLS = {
     id: 'cruyff', nome: 'Virada de Cruyff', estrelas: 2,
     serve: 'Fingir o passe ou o cruzamento e virar por trás da perna de apoio.',
     contra: 'Marcador que vem fechar o passe ou o cruzamento, pelo lado ou de frente.',
-    comando: { gesto: 'toque', dir: 'diagTras', mod: null },
     vRef: 4.5, entrada: [1, 7], saida: { rumo: -2.4, vel: 4.8 },
     fases: [
       { nome: 'finta', dur: 0.22,
@@ -292,7 +279,7 @@ export const SKILLS = {
     protegido: [[0.18, 0.40]], vulneravel: [[0, 0.12], [0.46, 0.58]],
     fintas: [{ tipo: 'chute', lado: 0, t: 0.18, janela: [0.08, 0.28], forca: 0.55 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.46, 0.72] }, { para: 'pedalada', janela: [0.46, 0.72] }],
-    reserva: 'puxada',
+    reserva: 'meia_volta',
     ia: { quando: ['lado', 'vindo'], dist: [0.8, 2.5], vel: [2, 7], peso: 0.5 },
     erro: { bola: [-0.9, -0.6], txt: 'O toque por trás sai forte: a bola passa do corpo e para longe.' },
   },
@@ -301,7 +288,6 @@ export const SKILLS = {
     id: 'troca_pe', nome: 'Troca de pé', estrelas: 2,
     serve: 'Tirar a bola do pé do marcador no instante do bote, passando-a de um pé para o outro.',
     contra: 'Marcador que se joga no bote de frente, em espaço curto (meio-campo congestionado).',
-    comando: { gesto: 'toque', dir: 'lado', mod: 'LT' },
     vRef: 3.5, entrada: [0, 5.5], saida: { rumo: -0.6, vel: 5.2 },
     fases: [
       { nome: 'prepara', dur: 0.12,
@@ -328,10 +314,9 @@ export const SKILLS = {
   },
 
   garrincha: {
-    id: 'garrincha', nome: 'Drible do Garrincha', estrelas: 2,
+    id: 'garrincha', nome: 'Drible do Garrincha', estrelas: 3,
     serve: 'Na ponta, ginga para dentro e explode por fora com a parte de fora do pé.',
     contra: 'Lateral parado de frente, esperando; melhor com o jogador quase parado.',
-    comando: { gesto: 'toque', dir: 'diagFrente', mod: 'RB' },
     vRef: 4, entrada: [0, 7], saida: { rumo: 0.58, vel: 7.6 },
     fases: [
       { nome: 'ginga', dur: 0.22,
@@ -352,15 +337,14 @@ export const SKILLS = {
     fintas: [{ tipo: 'lado', lado: -1, t: 0.16, janela: [0.05, 0.27], forca: 0.75 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.38, 0.64] }],
     reserva: 'finta_corpo',
-    ia: { quando: ['frente', 'vindo'], dist: [1.1, 3], vel: [0, 6], peso: 0.8 },
+    ia: { estrelas: 2, quando: ['frente', 'vindo'], dist: [1.1, 3], vel: [0, 6], peso: 0.8 },
     erro: { bola: [1.1, 0.5], txt: 'O empurrão sai longo: bola a 1,2 m, na corrida do marcador.' },
   },
 
   finta_chute: {
-    id: 'finta_chute', nome: 'Finta de chute', estrelas: 2,
+    id: 'finta_chute', nome: 'Finta de chute', estrelas: 1,
     serve: 'Armar o chute ou o cruzamento, fazer o marcador se jogar para bloquear e cortar para dentro.',
     contra: 'Marcador que vem bloquear o chute de frente ou de lado, perto da área.',
-    comando: { gesto: 'toque', dir: 'lado', mod: 'chute' },
     vRef: 5, entrada: [2, 8], saida: { rumo: -1.4, vel: 5.2 },
     fases: [
       { nome: 'armada', dur: 0.24,
@@ -380,8 +364,8 @@ export const SKILLS = {
     protegido: [[0.20, 0.42]], vulneravel: [[0, 0.14], [0.46, 0.58]],
     fintas: [{ tipo: 'chute', lado: 0, t: 0.21, janela: [0.10, 0.32], forca: 0.8 }], contraBote: false,
     emendas: [{ para: 'finta_chute', janela: [0.46, 0.72] }, { para: 'corte', janela: [0.46, 0.72] }, { para: 'pedalada', janela: [0.46, 0.72] }],
-    reserva: 'corte',
-    ia: { quando: ['vindo', 'frente'], dist: [1, 3], vel: [2, 8], peso: 0.8, gol: true },
+    reserva: null,
+    ia: { estrelas: 2, quando: ['vindo', 'frente'], dist: [1, 3], vel: [2, 8], peso: 0.8, gol: true },
     erro: { bola: [0.1, -1.2], txt: 'O corte sai forte: bola 1,2 m para dentro, longe do pé.' },
   },
 
@@ -390,7 +374,7 @@ export const SKILLS = {
     id: 'pedalada_dupla', nome: 'Pedalada dupla', estrelas: 3,
     serve: 'Duas pedaladas seguidas: quando o marcador não caiu na primeira, a segunda o tira do pé.',
     contra: 'Marcador de frente que espera a 2–4 m.',
-    comando: { gesto: 'duplo', dir: 'frente', mod: null }, prefixo: 'pedalada', decisao: 0.34,
+    prefixo: 'pedalada', decisao: 0.34,
     // (O lado do espelho é o da pedalada simples, de quem ela herda o começo.)
     pePrincipal: 'L',
     vRef: 5, entrada: [0, 6.5], saida: { rumo: 0.52, vel: 7 },
@@ -426,7 +410,7 @@ export const SKILLS = {
     id: 'roleta', nome: 'Roleta', estrelas: 3,
     serve: 'Passar pelo marcador que chega de frente girando o corpo inteiro entre ele e a bola.',
     contra: 'Marcador que vem rápido no bote de frente ou na diagonal.',
-    comando: { gesto: 'meiaLua', dir: 'tras', mod: null }, prefixo: 'puxada', decisao: 0.18,
+    prefixo: 'puxada', decisao: 0.18,
     vRef: 4, entrada: [1, 6], saida: { rumo: 0.5, vel: 5.4 },
     fases: [
       { nome: 'pisa', dur: 0.18,
@@ -460,10 +444,9 @@ export const SKILLS = {
   },
 
   caneta: {
-    id: 'caneta', nome: 'Caneta', estrelas: 3,
+    id: 'caneta', nome: 'Caneta', estrelas: 1,
     serve: 'Passar a bola entre as pernas do marcador que abriu o passo e buscá-la do outro lado.',
     contra: 'Marcador colado de frente que abre as pernas (bote, passo lateral largo).',
-    comando: { gesto: 'toque', dir: 'frente', mod: 'LT' },
     vRef: 3.5, entrada: [0, 6], saida: { rumo: 0, vel: 5.6 },
     fases: [
       { nome: 'prepara', dur: 0.14,
@@ -483,16 +466,15 @@ export const SKILLS = {
     protegido: [[0.12, 0.26]], vulneravel: [[0, 0.11]],
     fintas: [], contraBote: true, soltaBola: true,
     emendas: [{ para: 'corte', janela: [0.66, 0.88] }],
-    reserva: 'finta_corpo',
-    ia: { quando: ['colado', 'vindo'], dist: [0.6, 1.6], vel: [0, 5], peso: 0.4 },
+    reserva: null,
+    ia: { estrelas: 3, quando: ['colado', 'vindo'], dist: [0.6, 1.6], vel: [0, 5], peso: 0.4 },
     erro: { bola: [0.9, 0], txt: 'A bola bate na perna do marcador (a simulação resolve pelo choque com o corpo).' },
   },
 
   rolinho: {
-    id: 'rolinho', nome: 'Rolinho', estrelas: 3,
+    id: 'rolinho', nome: 'Rolinho', estrelas: 2,
     serve: 'Rolar a bola com a sola cruzando à frente do corpo e sair pelo lado com a parte de fora do outro pé.',
     contra: 'Marcador de frente, perto, em espaço curto.',
-    comando: { gesto: 'toque', dir: 'diagFrente', mod: 'LT' },
     vRef: 3, entrada: [0, 5], saida: { rumo: -0.65, vel: 5.6 },
     fases: [
       { nome: 'rola', dur: 0.22,
@@ -514,16 +496,15 @@ export const SKILLS = {
     protegido: [[0.08, 0.28]], vulneravel: [[0.34, 0.51]],
     fintas: [], contraBote: true,
     emendas: [{ para: 'corte', janela: [0.36, 0.64] }, { para: 'pedalada', janela: [0.36, 0.64] }],
-    reserva: 'troca_pe',
-    ia: { quando: ['frente', 'colado'], dist: [1, 2.5], vel: [0, 5], peso: 0.6 },
+    reserva: 'corte',
+    ia: { estrelas: 3, quando: ['frente', 'colado'], dist: [1, 2.5], vel: [0, 5], peso: 0.6 },
     erro: { bola: [0.3, -1.0], txt: 'A sola rola demais: a bola passa do pé esquerdo e para 1 m ao lado.' },
   },
 
   tesoura: {
-    id: 'tesoura', nome: 'Tesoura', estrelas: 3,
+    id: 'tesoura', nome: 'Tesoura', estrelas: 2,
     serve: 'Como a pedalada, mas a perna passa por fora e pela frente da bola: vende a saída com a parte de fora.',
     contra: 'Marcador de frente que já conhece a pedalada; a 1,5–3,5 m.',
-    comando: { gesto: 'toque', dir: 'frente', mod: 'RB' },
     pePrincipal: 'L',
     vRef: 5, entrada: [1, 7.5], saida: { rumo: -0.62, vel: 7 },
     fases: [
@@ -544,8 +525,8 @@ export const SKILLS = {
     protegido: [[0.20, 0.45]], vulneravel: [[0, 0.15], [0.51, 0.62]],
     fintas: [{ tipo: 'lado', lado: 1, t: 0.30, janela: [0.16, 0.42], forca: 0.65 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.49, 0.76] }, { para: 'elastico', janela: [0.49, 0.76] }],
-    reserva: 'pedalada',
-    ia: { quando: ['frente', 'vindo'], dist: [1.2, 3.5], vel: [2, 8], peso: 0.7 },
+    reserva: 'corte',
+    ia: { estrelas: 3, quando: ['frente', 'vindo'], dist: [1.2, 3.5], vel: [2, 8], peso: 0.7 },
     erro: { bola: [1.0, 0.1], txt: 'A perna esbarra na bola: rola 1 m à frente.' },
   },
 
@@ -553,7 +534,6 @@ export const SKILLS = {
     id: 'corte_atras', nome: 'Corte por trás da perna', estrelas: 3,
     serve: 'Em velocidade, passar o pé de apoio da bola e cortá-la por trás dele, deixando o marcador embalado.',
     contra: 'Marcador correndo junto, ao lado ou recuando rápido.',
-    comando: { gesto: 'toque', dir: 'diagTras', mod: 'RB' },
     vRef: 6.5, entrada: [4, 8.3], saida: { rumo: -1.9, vel: 6.4 },
     fases: [
       { nome: 'passada', dur: 0.16,
@@ -582,7 +562,6 @@ export const SKILLS = {
     id: 'puxada_v', nome: 'Puxada em V', estrelas: 3,
     serve: 'Fingir o passe à frente, puxar com a sola e levar a bola para o outro lado com a parte de dentro.',
     contra: 'Marcador que vem fechar o passe; espaço curto.',
-    comando: { gesto: 'toque', dir: 'diagTras', mod: 'LT' },
     vRef: 3, entrada: [0, 5], saida: { rumo: -1.8, vel: 4.6 },
     fases: [
       { nome: 'finta', dur: 0.18,
@@ -614,10 +593,9 @@ export const SKILLS = {
 
   // ======================= 4 ESTRELAS =======================
   elastico: {
-    id: 'elastico', nome: 'Elástico', estrelas: 4,
+    id: 'elastico', nome: 'Elástico', estrelas: 5,
     serve: 'Dois toques do mesmo pé num instante: a parte de fora mostra um lado, a de dentro leva para o outro.',
     contra: 'Marcador de frente a 1–2,5 m, parado; melhor saindo de pouca velocidade.',
-    comando: { gesto: 'toque', dir: 'lado', mod: 'RB' },
     vRef: 3, entrada: [0, 6], saida: { rumo: -0.95, vel: 6.2 },
     fases: [
       { nome: 'prepara', dur: 0.12,
@@ -642,16 +620,15 @@ export const SKILLS = {
     protegido: [[0.16, 0.36]], vulneravel: [[0, 0.11], [0.42, 0.54]],
     fintas: [{ tipo: 'lado', lado: 1, t: 0.22, janela: [0.12, 0.32], forca: 0.85 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.42, 0.68] }, { para: 'pedalada', janela: [0.42, 0.68] }, { para: 'finta_corpo', janela: [0.42, 0.68] }],
-    reserva: 'corte',
-    ia: { quando: ['frente', 'vindo'], dist: [1, 2.5], vel: [0, 6], peso: 0.8 },
+    reserva: 'garrincha',
+    ia: { estrelas: 4, quando: ['frente', 'vindo'], dist: [1, 2.5], vel: [0, 6], peso: 0.8 },
     erro: { bola: [0.3, 0.8], txt: 'O segundo toque não pega: a bola fica do lado do primeiro, 0,8 m fora.' },
   },
 
   chapeu: {
-    id: 'chapeu', nome: 'Chapéu', estrelas: 4,
+    id: 'chapeu', nome: 'Chapéu', estrelas: 5,
     serve: 'Levantar a bola por cima do marcador que vem para cima e buscá-la atrás dele.',
     contra: 'Marcador chegando rápido de frente, a 1–2 m. Ruim com ele longe: a bola cai no pé dele.',
-    comando: { gesto: 'toque', dir: 'frente', mod: 'LB' },
     vRef: 3, entrada: [0, 5.5], saida: { rumo: 0, vel: 5 },
     fases: [
       { nome: 'puxa', dur: 0.24,
@@ -677,16 +654,15 @@ export const SKILLS = {
     protegido: [[0.32, 1.06]], vulneravel: [[0, 0.22], [1.35, 1.61]],
     fintas: [{ tipo: 'altura', lado: 0, t: 0.34, janela: [0.24, 0.48], forca: 0.7 }], contraBote: true, soltaBola: true,
     emendas: [{ para: 'corte', janela: [1.50, 1.72] }],
-    reserva: 'caneta',
-    ia: { quando: ['vindo', 'colado'], dist: [0.8, 2], vel: [0, 5], peso: 0.35 },
+    reserva: 'lambreta',
+    ia: { estrelas: 4, quando: ['vindo', 'colado'], dist: [0.8, 2], vel: [0, 5], peso: 0.35 },
     erro: { bola: [1.2, 0], txt: 'A bola sobe pouco e bate no marcador (resolvido pelo choque com o corpo).' },
   },
 
   drible_vaca: {
-    id: 'drible_vaca', nome: 'Drible da vaca', estrelas: 4,
+    id: 'drible_vaca', nome: 'Drible da vaca', estrelas: 1,
     serve: 'Em velocidade, tocar a bola por um lado do marcador e passar correndo pelo outro.',
     contra: 'Marcador de frente a 2–4,5 m, com espaço atrás dele; atacante embalado.',
-    comando: { gesto: 'toque', dir: 'diagFrente', mod: 'LB' },
     vRef: 6.5, entrada: [5, 8.3], saida: { rumo: 0.7, vel: 7.8 },
     fases: [
       { nome: 'toque', dur: 0.16,
@@ -702,8 +678,8 @@ export const SKILLS = {
     protegido: [], vulneravel: [[0, 0.14]],
     fintas: [{ tipo: 'velocidade', lado: 0, t: 0.16, janela: [0.08, 0.28], forca: 0.6 }], contraBote: false, soltaBola: true,
     emendas: [{ para: 'corte', janela: [0.86, 1.08] }],
-    reserva: 'finta_corpo',
-    ia: { quando: ['frente'], dist: [2, 4.5], vel: [5, 9], peso: 0.4 },
+    reserva: null,
+    contorna: 1, ia: { estrelas: 4, quando: ['frente'], dist: [2, 4.5], vel: [5, 9], peso: 0.4 },
     erro: { bola: [2.0, 0.4], txt: 'O toque sai na direção do marcador ou forte demais: bola a 2 m, de ninguém.' },
   },
 
@@ -711,7 +687,7 @@ export const SKILLS = {
     id: 'rolinho_pedalada', nome: 'Rolinho com pedalada', estrelas: 4,
     serve: 'Rola a bola para um lado, pedala para o mesmo lado e sai para o outro: duas mentiras seguidas.',
     contra: 'Marcador de frente que acompanha bem o primeiro movimento.',
-    comando: { gesto: 'duplo', dir: 'diagFrente', mod: 'LT' }, prefixo: 'rolinho', decisao: 0.20,
+    prefixo: 'rolinho', decisao: 0.20,
     vRef: 3, entrada: [0, 5], saida: { rumo: 0.52, vel: 6 },
     fases: [
       { nome: 'rola', dur: 0.22,
@@ -743,7 +719,6 @@ export const SKILLS = {
     id: 'letra', nome: 'Corte de letra', estrelas: 5,
     serve: 'Com a bola do lado do pé ruim, cortar com o pé bom passando a perna por trás da perna de apoio.',
     contra: 'Marcador que fecha o lado do pé bom ou espera o cruzamento.',
-    comando: { gesto: 'toque', dir: 'ladoFraco', mod: 'LB' },
     vRef: 4, entrada: [1, 7], saida: { rumo: -1.2, vel: 5.2 },
     fases: [
       { nome: 'ajeita', dur: 0.20,
@@ -772,7 +747,6 @@ export const SKILLS = {
     id: 'elastico_invertido', nome: 'Elástico invertido', estrelas: 5,
     serve: 'O elástico ao contrário: a parte de dentro mostra o lado do pé ruim, a de fora leva para o lado do pé bom.',
     contra: 'Marcador que já espera o elástico normal.',
-    comando: { gesto: 'toque', dir: 'ladoForte', mod: 'LB' },
     vRef: 3, entrada: [0, 6], saida: { rumo: 0.95, vel: 6.2 },
     fases: [
       { nome: 'prepara', dur: 0.12,
@@ -797,7 +771,7 @@ export const SKILLS = {
     protegido: [[0.16, 0.36]], vulneravel: [[0, 0.11], [0.42, 0.54]],
     fintas: [{ tipo: 'lado', lado: -1, t: 0.22, janela: [0.12, 0.32], forca: 0.85 }], contraBote: false,
     emendas: [{ para: 'corte', janela: [0.42, 0.68] }, { para: 'pedalada', janela: [0.42, 0.68] }],
-    reserva: 'elastico',
+    reserva: 'garrincha',
     ia: { quando: ['frente', 'vindo'], dist: [1, 2.5], vel: [0, 6], peso: 0.6 },
     erro: { bola: [0.3, -0.8], txt: 'O toque de fora não pega: a bola fica do lado do primeiro toque.' },
   },
@@ -806,7 +780,6 @@ export const SKILLS = {
     id: 'chapeu_costas', nome: 'Chapéu de costas', estrelas: 5,
     serve: 'De costas para o marcador colado, levantar a bola e jogá-la por cima da própria cabeça e da dele, e girar.',
     contra: 'Marcador colado nas costas (pivô recebendo de costas).',
-    comando: { gesto: 'toque', dir: 'tras', mod: 'LB' },
     vRef: 1.5, entrada: [0, 3.5], saida: { rumo: PI, vel: 4.5 },
     fases: [
       { nome: 'levanta', dur: 0.18,
@@ -838,10 +811,10 @@ export const SKILLS = {
   },
 
   lambreta: {
-    id: 'lambreta', nome: 'Lambreta', estrelas: 5,
+    id: 'lambreta', nome: 'Lambreta', estrelas: 4,
     serve: 'Prender a bola entre os pés, rolá-la pela panturrilha e jogá-la com o calcanhar por cima da própria cabeça e do marcador.',
     contra: 'Marcador de frente a 1,5–3,5 m, vindo ou esperando; atacante em corrida moderada.',
-    comando: { gesto: 'duplo', dir: 'frente', mod: 'LB' }, prefixo: 'chapeu', decisao: 0.22,
+    prefixo: 'chapeu', decisao: 0.22,
     vRef: 5, entrada: [3, 8], saida: { rumo: 0, vel: 4 },
     fases: [
       { nome: 'puxa', dur: 0.24,
@@ -879,10 +852,13 @@ export const SKILLS = {
     protegido: [[0.62, 1.50]], vulneravel: [[0, 0.42], [1.76, 2.02]],
     fintas: [{ tipo: 'altura', lado: 0, t: 0.63, janela: [0.50, 0.76], forca: 0.8 }], contraBote: true, soltaBola: true,
     emendas: [{ para: 'corte', janela: [1.90, 2.14] }],
-    reserva: 'chapeu',
-    ia: { quando: ['frente', 'vindo'], dist: [1.5, 3.5], vel: [3, 8], peso: 0.25 },
+    reserva: 'calcanhar_frente',
+    ia: { estrelas: 5, quando: ['frente', 'vindo'], dist: [1.5, 3.5], vel: [3, 8], peso: 0.25 },
     erro: { bola: [-0.5, 0], txt: 'O calcanhar pega mal: a bola cai nas costas do próprio jogador.' },
   },
+
+  // Os outros da lista de comandos: skills-novos.js.
+  ...NOVOS,
 };
 
 // ---------------------------------------------------------------------------
@@ -1011,6 +987,8 @@ const smooth = (t) => t * t * (3 - 2 * t);
 
 export const todos = () => ({ ...SKILLS, ...BASE });
 export const skillPorId = (id) => SKILLS[id] || BASE[id] || null;
+// De que nível o drible é: o da ficha, ou o que ela diz para a IA.
+export const nivelDe = (sk, ia = false) => (ia && sk.ia && sk.ia.estrelas) || sk.estrelas;
 
 // Estrelas a partir do atributo dribbling (0..1). Com a distribuição de
 // attributes.js num time médio: zagueiro ~1–2, meia ~2–3, atacante ~3–4, e o
@@ -1211,30 +1189,18 @@ export function chanceFinta(finta, { ang = 0, dist = 2, leitura = 0.5, cercando 
 // Como o drible sai, dado o jogador.
 //  estrelas: do jogador · dribbling: atributo com cansaço · fraco: usando o pé ruim
 //  weakFoot: qualidade do pé ruim (attributes.js) · pressao: 0..1 (execution.js)
-//  cercado: marcador cercando de frente
+//  cercado: marcador cercando de frente · nivel: o do drible (nivelDe)
 // Devolve: tempo (multiplica durações), chanceErro, engana (multiplica a força
 // das fintas) e protecao (multiplica as janelas protegidas).
-export function execucao(sk, { estrelas = 3, dribbling = 0.5, fraco = false, weakFoot = 0.6, pressao = 0, cercado = false } = {}) {
+export function execucao(sk, { estrelas = 3, dribbling = 0.5, fraco = false, weakFoot = 0.6, pressao = 0, cercado = false, nivel = sk.estrelas } = {}) {
   const q = clamp((dribbling - 0.3) / 0.5, 0, 1);
-  const acima = Math.max(0, sk.estrelas - estrelas);
+  const acima = Math.max(0, nivel - estrelas);
   const ruim = fraco ? 1 - weakFoot : 0;
   const tempo = (1.08 - 0.14 * q) * (1 + 0.25 * acima) * (1 + 0.2 * ruim);
-  const chanceErro = clamp(0.03 + 0.06 * (sk.estrelas / 5) * (1 - q) + 0.3 * acima + 0.35 * ruim + 0.12 * pressao * (sk.estrelas / 5), 0, 0.9);
+  const chanceErro = clamp(0.03 + 0.06 * (nivel / 5) * (1 - q) + 0.3 * acima + 0.35 * ruim + 0.12 * pressao * (nivel / 5), 0, 0.9);
   const engana = (0.7 + 0.5 * q) * (acima ? 0.5 : 1) * (fraco ? 0.85 : 1) * (cercado ? 0.6 : 1);
   const protecao = (cercado ? 0.5 : 1) * (acima ? 0.6 : 1);
   return { tempo, chanceErro, engana, protecao, acima };
-}
-
-// Direção do empurrão em relação ao corpo. ang em radianos (0 = frente,
-// positivo = direita). Cinco setores de 45°, espelhados.
-export function setorDe(ang) {
-  const a = Math.abs(ang), lado = ang >= 0 ? 1 : -1;
-  const d = 22.5 * PI / 180;
-  if (a < d) return { dir: 'frente', lado };
-  if (a < 3 * d) return { dir: 'diagFrente', lado };
-  if (a < 5 * d) return { dir: 'lado', lado };
-  if (a < 7 * d) return { dir: 'diagTras', lado };
-  return { dir: 'tras', lado };
 }
 
 // Ângulo do empurrão em relação ao corpo, a partir do vetor no mundo (x, z) e
@@ -1244,92 +1210,39 @@ export function anguloRelativo(x, z, facing) {
   return Math.atan2(fx * z - fz * x, fx * x + fz * z);
 }
 
-const chaveComando = (c) => [c.gesto, c.dir || '', c.mod || '', c.botao || ''].join('|');
-export { chaveComando };
-
-// Resolve um comando para um drible.
-//  gesto: 'toque' | 'duplo' | 'segurar' | 'meiaLua'
-//  ang: direção do (primeiro) empurrão em relação ao corpo; ou x, z, facing
-//  ladoGiro: na meia-lua, o lado por onde o analógico passou (+1 direita)
-//  mods: { LT, RB, LB, chute } · estrelas · peBom: 'R' | 'L'
-// Devolve { id, pedido, espelho, pe, fraco, alt, acimaDoNivel, lado } ou null.
-export function resolverComando({ gesto = 'toque', ang, x, z, facing, ladoGiro, mods = {}, estrelas = 3, peBom = 'R' } = {}) {
-  const a = ang != null ? ang : anguloRelativo(x, z, facing);
-  const { dir, lado: ladoSetor } = setorDe(a);
-  // Precedência dos modificadores: chute carregando > LB > RB > LT.
-  const mod = mods.chute ? 'chute' : mods.LB ? 'LB' : mods.RB ? 'RB' : mods.LT ? 'LT' : null;
-  let lado = gesto === 'meiaLua' && ladoGiro ? Math.sign(ladoGiro) : ladoSetor;
-  // Lado do pé forte/fraco: só faz sentido nas direções laterais.
-  const forte = peBom === 'R' ? 1 : -1;
-  const procura = (m) => {
-    for (const sk of Object.values(SKILLS)) {
-      const c = sk.comando;
-      if (c.gesto !== gesto || (c.mod || null) !== m) continue;
-      if (c.dir === dir) return sk;
-      if (dir === 'lado' && c.dir === (lado === forte ? 'ladoForte' : 'ladoFraco')) return sk;
-    }
-    return null;
-  };
-  // Combinação sem drible (casa vazia): vale o mesmo gesto sem modificador.
-  let sk = procura(mod) || (mod ? procura(null) : null);
-  if (!sk) return null;
-  const pedido = sk.id;
-  // Duas estrelas ou mais acima do nível: sai a reserva (o que ele sabe fazer
-  // para o mesmo lado). Uma acima: tenta, pior (ver execucao).
-  while (sk.estrelas > estrelas + 1 && sk.reserva) sk = SKILLS[sk.reserva];
-  while (sk.estrelas > estrelas && sk.id !== pedido && sk.reserva) sk = SKILLS[sk.reserva];
-  // Lado da saída. Nas direções laterais, o do empurrão. Para a frente ou para
-  // trás sem puxar de lado (e nos dribles de saída reta), o que põe o toque
-  // decisivo no pé bom. ladoForte/ladoFraco: definido pelo pé bom.
-  const canon = Math.sign(sk.saida.rumo) || 0;
-  const peCanon = sk.pePrincipal || 'R';
-  const reto = (dir === 'frente' || dir === 'tras') && gesto !== 'meiaLua' && Math.abs(Math.sin(a)) < 0.12;
-  let espelho;
-  if (sk.comando.dir === 'ladoForte' || sk.comando.dir === 'ladoFraco') espelho = peBom === 'L';
-  else if (canon === 0 || reto) espelho = peCanon !== peBom;
-  else espelho = lado !== canon;
-  let pe = espelho ? (peCanon === 'R' ? 'L' : 'R') : peCanon;
-  let fraco = pe !== peBom, alt = false;
-  if (fraco && sk.alt) { alt = true; pe = peBom; fraco = false; }
-  return { id: sk.id, pedido, espelho, pe, fraco, alt, acimaDoNivel: sk.estrelas > estrelas, lado: espelho ? -1 : 1 };
-}
-
-// Compostos: um drible em andamento vira outro quando chega o resto do gesto
-// antes do ponto de decisão (o começo dos dois é igual, então não há salto).
-//  evento: 'duplo' (segundo empurrão na mesma direção) | 'segurar' | 'meiaLua'
-export function promover(idAtual, t, evento, estrelas = 5) {
-  for (const sk of Object.values(SKILLS)) {
-    if (sk.prefixo !== idAtual || sk.comando.gesto !== evento) continue;
-    if (t > sk.decisao + 1e-9) return null;
-    if (sk.estrelas > estrelas + 1) return null; // não sabe: segue o drible simples
-    return sk.id;
-  }
-  return null;
+// Compostos: um drible em andamento vira outro quando chega o resto do gesto antes do ponto de decisão (o
+// começo dos dois é igual, então não há salto). t: instante do que está em curso.
+export function podeVirar(idAtual, para, t, estrelas = 5) {
+  const sk = SKILLS[para];
+  return !!sk && sk.prefixo === idAtual && t <= sk.decisao + 1e-9 && sk.estrelas <= estrelas + 1;
 }
 
 // Emenda: pode sair "para" agora (t s desde o começo do drible atual)?
 export function podeEmendar(idAtual, para, t) {
   const sk = SKILLS[idAtual];
   if (!sk) return false;
-  return sk.emendas.some((e) => e.para === para && t >= e.janela[0] && t <= e.janela[1]);
+  // (Para quem não está na lista dele: a mesma janela, um instante depois.)
+  const E = sk.emendas, j = E.find((e) => e.para === para) || E.find((e) => e.para === '*');
+  if (j) return t >= j.janela[0] && t <= j.janela[1];
+  return E.length > 0 && t >= E[0].janela[0] + 0.03 && t <= E[0].janela[1];
 }
 
 // Escolha da IA. sit: { marcador: 'frente'|'colado'|'costas'|'lado'|'vindo'|null,
 // dist, vel, ladoLivre (-1, 0, 1), perto do gol: gol }. Teto de estrelas por
 // nível: o fácil só usa o simples; o difícil usa tudo o que o jogador sabe.
 export const TETO_IA = { easy: 2, normal: 4, hard: 5 };
-export function escolherDribleIA(sit, estrelas, dificuldade = 'normal', rng = Math.random, ultimo = null) {
+export function escolherDribleIA(sit, estrelas, dificuldade = 'normal', rng, ultimo = null) {
   if (!sit || !sit.marcador) return null;
   const teto = Math.min(estrelas, TETO_IA[dificuldade] || 4);
   const cands = [];
   for (const sk of Object.values(SKILLS)) {
-    const ia = sk.ia;
-    if (!ia || sk.estrelas > teto || !ia.quando.includes(sit.marcador)) continue;
+    const ia = sk.ia, nivel = nivelDe(sk, true);
+    if (!ia || nivel > teto || !ia.quando.includes(sit.marcador)) continue;
     if (sit.dist < ia.dist[0] || sit.dist > ia.dist[1] || sit.vel < ia.vel[0] || sit.vel > ia.vel[1]) continue;
     if (ia.gol && !sit.gol) continue;
     let w = ia.peso;
     // Fácil prefere o simples; difícil gosta do drible mais caro que domina.
-    w *= dificuldade === 'easy' ? 1.4 - 0.2 * sk.estrelas : dificuldade === 'hard' ? 1 + 0.12 * sk.estrelas : 1;
+    w *= dificuldade === 'easy' ? 1.4 - 0.2 * nivel : dificuldade === 'hard' ? 1 + 0.12 * nivel : 1;
     if (sk.id === ultimo) w *= 0.3; // variedade: não repete o mesmo seguido
     if (w > 0) cands.push([sk, w]);
   }
@@ -1346,28 +1259,4 @@ export function escolherDribleIA(sit, estrelas, dificuldade = 'normal', rng = Ma
 export function vontadeDeDriblar(estrelas, dificuldade = 'normal') {
   const base = { easy: 0.15, normal: 0.3, hard: 0.38 }[dificuldade] || 0.3;
   return clamp(base * (0.55 + 0.15 * estrelas), 0, 0.6);
-}
-
-// Texto do comando para a legenda.
-const NOME_DIR = { frente: 'para a frente', diagFrente: 'na diagonal à frente', lado: 'para o lado', diagTras: 'na diagonal para trás',
-  tras: 'para trás', ladoForte: 'para o lado do pé bom', ladoFraco: 'para o lado do pé ruim' };
-const MOD_PAD = { LT: 'LT + ', RB: 'RB + ', LB: 'LB + ', chute: 'chute segurado + ' };
-const MOD_TEC = { LT: 'H + ', RB: 'O + ', LB: 'P + ', chute: 'K segurado + ' };
-export function textoComando(c, aparelho = 'pad') {
-  if (c.gesto === 'botao') return c.botao;
-  const m = (aparelho === 'pad' ? MOD_PAD : MOD_TEC)[c.mod] || '';
-  const d = NOME_DIR[c.dir] || '';
-  if (aparelho === 'pad') {
-    if (c.gesto === 'toque') return `${m}analógico direito ${d}`;
-    if (c.gesto === 'duplo') return `${m}dois empurrões ${d}`;
-    if (c.gesto === 'segurar') return `${m}segure o analógico direito ${d}`;
-    if (c.gesto === 'meiaLua') return `${m}meia-lua de trás para a frente, pelo lado da saída`;
-  } else {
-    const dirTec = { frente: 'frente', diagFrente: 'diagonal à frente', lado: 'lado', diagTras: 'diagonal para trás', tras: 'trás', ladoForte: 'lado do pé bom', ladoFraco: 'lado do pé ruim' }[c.dir];
-    if (c.gesto === 'toque') return `${m}U + ${dirTec}`;
-    if (c.gesto === 'duplo') return `${m}U + ${dirTec}, duas vezes`;
-    if (c.gesto === 'segurar') return `${m}U + ${dirTec}, segurando`;
-    if (c.gesto === 'meiaLua') return `${m}U segurado, rolar trás → lado → frente`;
-  }
-  return '';
 }

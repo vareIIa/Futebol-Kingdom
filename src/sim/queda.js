@@ -6,6 +6,7 @@
 //           'costas', 'peito' (vindo do ar, acrobatics.js: o relógio já começa no gramado)
 //   quedaL  para que lado do corpo (+1 direita, -1 esquerda)
 //   quedaT  s desde que o apoio falhou · quedaS quando começa a levantar · quedaF quando está em pé
+import { Math } from '../core/mat.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 
 export const BATE = 0.42;   // do apoio falhar até o corpo no gramado (s)

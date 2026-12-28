@@ -9,13 +9,15 @@
 //
 // Tipos: 'high' (por cima, com curva) · 'near' (tenso, no primeiro pau) · 'low' (rasteiro: é um
 // passe forte).
-import { CROSS, KEEPER_AI, MOVE, PITCH, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { CROSS, KEEPER_AI, MOVE, PLAYER } from '../config.js';
+import { HL, BOXW, QUADRA } from './campo.js';
 import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { atacaArea } from './tactics-attack.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 
-const HL = PITCH.halfLength, V = PLAYER.sprintSpeed, DT = 1 / 30;
+const V = PLAYER.sprintSpeed, DT = 1 / 30;
 const CABECA = 0.35; // chega quem põe a cabeça a essa distância da bola (m)
 const EMBALO = 6.6;  // o ritmo de quem ataca a bola: mais rápido, o corpo não acerta o salto (m/s)
 const GESTO = 0.6;   // e quanto antes da bola ele já tem de estar indo: o salto (heading.js) (s)
@@ -23,7 +25,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export const crossMethods = {
   // Da ponta, perto da área: dali um lançamento é cruzamento.
-  posicaoDeCruzar(p) { return Math.abs(p.z) > PITCH.boxHalfWidth - 6 && p.x * attackDir(p.team) > HL - 32; },
+  posicaoDeCruzar(p) { return !QUADRA && Math.abs(p.z) > BOXW - 6 && p.x * attackDir(p.team) > HL - 32; },
 
   // Marcador em cima de quem cruza: a bola bate nele em quais rumos? ([rumo, meia-largura])
   naFrente(D, ox, oz) {
@@ -93,8 +95,9 @@ export const crossMethods = {
         if (corte < 0.2) break;
       }
     }
-    // Tenso, com o primeiro homem no caminho: levanta a bola.
-    if (tipo === 'near' && cortam > 0.9) return this.cruza(p, ox, oz, { ...o, tipo: 'high', power: 0 }, err) || { A, tipo, v: this.crossPlan(p, ox, oz, A.x, A.z, tipo, forca, A.mate.id, err) };
+    // Tenso, com o primeiro homem no caminho: levanta a bola. Se é o goleiro que a alcança, vai para
+    // quem estiver melhor, em qualquer lugar da área.
+    if (tipo === 'near' && cortam > 0.9) return this.cruza(p, ox, oz, { ...o, tipo: 'high', power: cortam > 2 ? null : 0 }, err) || { A, tipo, v: this.crossPlan(p, ox, oz, A.x, A.z, tipo, forca, A.mate.id, err) };
     return { A, tipo, v: this.crossPlan(p, ox, oz, A.x, A.z, tipo, forca, A.mate.id, err) };
   },
 
@@ -179,7 +182,7 @@ export const crossMethods = {
   // Erro do cruzamento pela nota de passe (o que a situação acrescenta vem em
   // kickUnderPressure). O humano erra menos: a mira é dele.
   crossError(p, human = false) {
-    const k = (1.4 - this.attr(p, 'passing')) * (human ? 0.6 : 1);
+    const k = 0.9 * this.nota(p, 'cruza') * (human ? 0.6 : 1);
     return { a: (this.rng() - 0.5) * 2 * k * CROSS.erroRumo, r: (this.rng() - 0.5) * 2 * k * CROSS.erroAlcance };
   },
 
@@ -244,7 +247,7 @@ export const crossMethods = {
     let td = Infinity;
     c.id = best.id; c.em = this.time; c.def = -1;
     for (const q of this.players) {
-      if (q.team === p.team || q.role === 'GK' || q.busy || q.sentOff || (q === this.controlled && !this.demo)) continue;
+      if (q.team === p.team || q.role === 'GK' || q.busy || q.sentOff || q.hum) continue;
       const t = tempoAte(q, A ? A.bx : c.x, A ? A.bz : c.z, V, 1, 0.5);
       if (t < td) { td = t; c.def = q.id; }
     }
@@ -269,8 +272,8 @@ export const crossMethods = {
     const A = this.contatoAereo(p, ox, oz);
     if (!A) return false;
     const dx = A.x - p.x, dz = A.z - p.z, d = Math.hypot(dx, dz), vai = Math.atan2(dz, dx), bola = Math.atan2(this.ball.z - p.z, this.ball.x - p.x);
-    const cedo = d > 0.5 && A.t - Math.max(A.ta, GESTO) > (p.speed > 4 ? 0.3 : 0.12 + 0.1 * (1 - Math.cos(angleDiff(p.facing, vai)))); // (de costas, demora mais a sair)
-    if (cedo) this.steer(p, dx, dz, clamp(0.6 * d / A.t, 1, 3.4) * clamp((d - 2.4) / 2, 0.1, 1), dt);
+    const cedo = d > 0.5 && A.t - Math.max(A.ta, GESTO) > (p.speed > 3.5 ? 0.3 : 0.12 + 0.1 * (1 - Math.cos(angleDiff(p.facing, vai)))); // (de costas, demora mais a sair)
+    if (cedo) this.steer(p, dx, dz, clamp(0.6 * d / A.t, 1, 3) * clamp((d - 2.4) / 2, 0.1, 1), dt);
     else this.anda(p, dx, dz, Math.min(this.ritmo(p, V), 1.04 * d / A.t), dt);
     if (cedo || d < 0.6) this.faceAng(p, bola + (cedo ? clamp(angleDiff(bola, vai), -1.2, 1.2) : 0), dt);
     return true;

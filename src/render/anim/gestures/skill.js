@@ -192,6 +192,7 @@ function compile(v, sk) {
   const over = PL.toques || {};
   let prev = null;
   tq.forEach((c, k) => {
+    if (c.parte === 'tronco') return; // (a bola no peito é do tronco, nos acentos do plano)
     const i = c.pe === 'R' ? 1 : 0, o = over[k] || {};
     const end = o.ate ?? c.t + (c.dur || 0);
     if (prev && prev.i === i && prev.parte === c.parte && c.parte === 'sola' && c.t - prev.b < 0.07) { prev.b = Math.max(prev.b, end); return; }
@@ -1020,9 +1021,9 @@ function upperBody(v, sk, t, el, w) {
   G.shL = bias + swing + AC.shL; G.shR = bias - swing + AC.shR;
   G.elL = 0.9 + 0.35 * arranca + 0.35 * Math.max(0, G.shL) + AC.elL; G.elR = 0.9 + 0.35 * arranca + 0.35 * Math.max(0, G.shR) + AC.elR;
   // Na curva o braço de fora abre e sobe; o de dentro recolhe.
-  G.abd = 0.22 + 0.24 * forca * (1 - 0.6 * arranca) + 0.2 * freia + AC.abd * armK;
-  G.abA = 0.24 * cur + AC.abA * armK;
-  if (!sk.cheio) for (const k of SKILL_UPPER) if (k !== 'head' && k !== 'nod') G[k] = (SOMA[k] ? 0 : L[k]) + AC[k] * (k === 'abd' || k === 'abA' ? armK : 1);
+  G.abd = 0.13 + 0.16 * forca * (1 - 0.6 * arranca) + 0.12 * freia + 0.65 * AC.abd * armK;
+  G.abA = 0.16 * cur + 0.65 * AC.abA * armK;
+  if (!sk.cheio) for (const k of SKILL_UPPER) if (k !== 'head' && k !== 'nod') G[k] = (SOMA[k] ? 0 : L[k]) + AC[k] * (k === 'abd' || k === 'abA' ? 0.65 * armK : 1);
 
   // Mistura com a pose de base (locomoção + o desvio que já havia ao começar).
   // O que vai para o corpo passa por uma mola criticamente amortecida (~45 ms):
@@ -1210,7 +1211,8 @@ export function skillFeet(v, K, c, dt, ball) {
       // calcanhar levantado (corpo já longe do apoio), o pé assenta mais.
       if (fo.y < FOOT + TOE * 0.9 && !(fo.touch && fo.wT > 0)) {
         const ay = hipY + K.ankleAt(i, ANK).y;
-        if (an < 0) an = -Math.asin(clamp((ay - FOOT) / TOE, 0, 0.9));
+        // (Só não deixa a ponta entrar no chão: no ar ela fica como o plano quer. Puxada para a grama, o tornozelo virava 60 graus num quadro.)
+        if (an < 0) an = Math.max(an, -Math.asin(clamp((ay - FOOT) / TOE, 0, 0.9)));
         // Chuteira (cantos de baixo) acima do gramado: sobe o tornozelo o que faltar.
         LB.th = K.th[i]; LB.kn = K.kn[i]; LB.hx = K.hx[i]; LB.hy = LC.hy;
         LB.aj = clamp(an - (c.lean * 0.4 + LB.th + LB.kn), -1.2, 0.5);

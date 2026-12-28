@@ -7,9 +7,10 @@
 //           { kind: 'duelo', a: time, b: time, box: [y0, y1], w }  (duas metades rasgadas;
 //           w: largura de cada nome, para sobrar meio de tela para os jogadores)
 //           { kind: 'lugar', id, hora, ...o que o lugar pedir }   (arte/lugares.js)
+//           { kind: 'quadra', id, hora, duelo }    (screens/online/arte/lugares.js)
 //           { kind: 'cidade', paisagem, hora, cor }                (arte/cidade.js)
 //           { kind: 'vitrine', tipo, id, cor, hora, paisagem }     (arte/objetos.js)
-//           box em fração da tela; color, worn e align são os de type.js. Nos três
+//           box em fração da tela; color, worn e align são os de type.js. Nos quatro
 //           últimos o tema da tela é temaDaHora(hora): o céu do desenho é o degradê
 //   quadro  { zoom, x, y }: a câmera enquadra um pedaço do desenho, que se mexe com ela
 //   models  bonecos de showcase.show() (docs/contrato.md) · view, side,
@@ -24,6 +25,7 @@ import { HORAS } from './arte/traco.js';
 import { pintaLugar } from './arte/lugares.js';
 import { pintaCidade } from './arte/cidade.js';
 import { pintaVitrine } from './arte/objetos.js';
+import { pintaQuadra } from './screens/online/arte/lugares.js';
 
 const LITTLE = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o']);
 
@@ -93,6 +95,7 @@ const PRINTS = {
     g.drawImage(c, 0, 0);
   },
   lugar(g, W, H, theme, p) { pintaLugar(g, W, H, p); },
+  quadra(g, W, H, theme, p) { pintaQuadra(g, W, H, p); },
   cidade(g, W, H, theme, p) { pintaCidade(g, W, H, p); },
   vitrine(g, W, H, theme, p) { pintaVitrine(g, W, H, p); },
 };

@@ -92,7 +92,7 @@ export async function botao(raiz = '/src', { n = 40, seed0 = 300, rb = false, lb
       if (o && o.team === 0 && o.role !== 'GK' && m.phase === 'play' && !m.deadBall && !o.kick && !o.busy && m.time > ate && m.time - m.ownSince > 0.35) W = o;
     }
     if (!W) continue;
-    m.demo = false; m.controlled = W;
+    if (m.chegam) m.chegam([{ team: W.team }]); else m.demo = false; m.controlled = W;
     // Um companheiro qualquer a até 26 m, em qualquer direção.
     const Q = m.players.filter((q) => q.team === 0 && q !== W && q.role !== 'GK' && !q.sentOff && Math.hypot(q.x - W.x, q.z - W.z) > 5 && Math.hypot(q.x - W.x, q.z - W.z) < 26);
     if (!Q.length) continue;

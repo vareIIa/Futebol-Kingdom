@@ -1,17 +1,18 @@
 // IA de quem está sem a bola, com o time dele nela: apoio, vem buscar e ida ao
 // lugar dele no desenho (tactics-attack.js); as corridas moram em ai-runs.js. Quem
 // tem a bola decide em ai-ball.js.
-import { PITCH, PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp, distPointSeg } from './util.js';
 import { attackDir } from './sides.js';
 import { anchorOf, tacState, fnOf } from './tactics.js';
 import { placeOf, shapeOf } from './tactics-attack.js';
 import { endRun, planRuns, runMove, startRun } from './ai-runs.js';
 import { laneTo } from './ai-pass.js';
-import { easyPace, goTo, settle } from './offball.js';
+import { easyPace, goTo, passeio, settle } from './offball.js';
 
 export { endRun };
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 
 // O que faz quem está sem a bola, com ela no time dele.
 export function attackMove(m, p, dt) {
@@ -22,7 +23,7 @@ export function attackMove(m, p, dt) {
     const d = Math.hypot(p.callX - p.x, p.callZ - p.z);
     if (p.aiMove ? d > 0.4 : d > 1.2) {
       p.aiMove = true;
-      m.steerTo(p, p.callX, p.callZ, d > 6 ? PLAYER.sprintSpeed : d > 2.5 ? PLAYER.jogSpeed : PLAYER.walkSpeed * 1.4, dt);
+      m.steerTo(p, p.callX, p.callZ, d > 6 ? PLAYER.runSpeed : Math.max(PLAYER.walkSpeed * 1.3, passeio(1.6 * d)), dt);
     } else { p.aiMove = false; m.steer(p, 0, 0, 0, dt); }
     if (d < 3) m.face(p, m.ball.x, m.ball.z, dt);
     return;
@@ -37,15 +38,18 @@ export function attackMove(m, p, dt) {
 }
 
 // Ritmo até o lugar: arranca no desmarque, no contra-ataque e para atacar a área;
-// de resto vai trotando e guarda o pique para quando ele vale (quem corre o tempo
-// todo não tem perna para a corrida nas costas). Só quem prende a linha ou ficou
-// muito atrás do lugar dele, e com fôlego, dá um pique para chegar.
+// de resto anda ou trota, conforme falta, e guarda o pique para quando ele vale (quem
+// corre o tempo todo não tem perna para a corrida nas costas). Só quem prende a linha
+// ou ficou muito atrás do lugar dele, e com fôlego, corre para chegar.
 function passo(m, p, S, k, a, d) {
-  const cb = k === 'cb', contra = m.time < S.contra && !cb && k !== 'pivo';
-  if ((p.burstT > 0 && d > 1.5) || (contra && d > 5) || (m.time < S.cruza && S.area && d > 2)) return PLAYER.sprintSpeed;
+  const cb = k === 'cb', contra = m.time < S.contra && !cb && k !== 'pivo', frente = k === 'nove' || k === 'ponta' || k === 'elo';
+  if ((p.burstT > 0 && d > 1.5) || (contra && frente && d > 5) || (m.time < S.cruza && S.area && d > 2)) return PLAYER.sprintSpeed;
+  if (contra && d > 5) return PLAYER.runSpeed;
+  // Bola na ponta, perto da área: quem finaliza entra correndo, antes de o cruzamento sair.
+  if (S.area && (frente || k === 'apoio') && d > 2.5) return d > 5 ? PLAYER.sprintSpeed : PLAYER.runSpeed;
   p.aiPoupa = p.stamina < (p.aiPoupa ? AP.legsFull : AP.legsLow);
-  if ((!p.aiPoupa || (k === 'nove' && p.stamina > 0.05)) && d > (k === 'nove' ? 6 : k === 'apoio' ? 5 : k === 'ponta' || k === 'pivo' ? 9 : k === 'elo' || k === 'lat' ? 13 : 18)) return PLAYER.sprintSpeed;
-  const dir = attackDir(p.team), sp = d > (k === 'nove' ? 1 : 3) ? PLAYER.jogSpeed : PLAYER.walkSpeed;
+  if ((!p.aiPoupa || (k === 'nove' && p.stamina > 0.05)) && d > (k === 'nove' || k === 'apoio' ? 8 : k === 'ponta' || k === 'pivo' ? 13 : k === 'elo' || k === 'lat' ? 16 : 20)) return PLAYER.runSpeed;
+  const dir = attackDir(p.team), sp = passeio(k === 'nove' || k === 'apoio' ? 1.5 * d : d);
   // Longe do lance, sem pressa; mas quem tem de chegar à frente da bola vai, e quem
   // ficou para trás do bloco (os zagueiros também) sobe com ele.
   return k === 'nove' || d > 6 || (a.x - m.ball.x) * dir > -4 ? sp : easyPace(m, p, d, sp);
@@ -75,7 +79,7 @@ export function endShort(p) {
 // faz a corrida em profundidade ou vem buscar. Com o chute carregando, nada.
 export function humanCues(m) {
   const c = m.controlled, inp = m.input;
-  if (m.demo || !c || !inp || (!inp.cueRun && !inp.cueShort)) return;
+  if (!c || (!inp.cueRun && !inp.cueShort)) return;
   if (m.owner !== c || c.kick || m.charge > 0 || inp.shootHeld || c.sentOff) return;
   const ax = inp.moveX || 0, az = inp.moveZ || 0, al = Math.hypot(ax, az);
   const aim = al > 0.3 ? [ax / al, az / al] : null;
@@ -94,9 +98,9 @@ function pickCue(m, c, aim, kind, S = null) {
   const dir = attackDir(c.team), W = CUE_FN[kind];
   let best = null, bs = -Infinity;
   for (const q of m.players) {
-    if (q.team !== c.team || q === c || q.role === 'GK' || q.sentOff || q.busy || q.wall) continue;
+    if (q.team !== c.team || q === c || q.role === 'GK' || q.sentOff || q.busy || q.wall || q.hum) continue;
     // Pela IA: quem já dá o apoio, quem prende a linha e quem está numa corrida ficam.
-    if (S && (q.runT > 0 || q === m.controlled || placeOf(S, q) === 'apoio' || placeOf(S, q) === 'nove')) continue;
+    if (S && (q.runT > 0 || placeOf(S, q) === 'apoio' || placeOf(S, q) === 'nove')) continue;
     const vx = q.x - c.x, vz = q.z - c.z, d = Math.hypot(vx, vz) || 0.01;
     if (d > (kind === 'run' ? 45 : 35)) continue;
     let s = W[fnOf(m, q)] ?? 0;
@@ -191,7 +195,6 @@ function pressedBy(m, o, r) {
 // Plano do time com a posse, uma vez por passo: o desenho, as corridas e quem vem buscar.
 export function planAttack(m, T) {
   const st = tacState(m, T), S = shapeOf(m, T), o = m.owner && m.owner.team === T ? m.owner : null;
-  const human = m.demo ? null : m.controlled;
   let calling = null, perto = 0;
   for (const p of m.players) {
     if (p.team !== T) continue;
@@ -212,7 +215,7 @@ export function planAttack(m, T) {
   // Vem buscar: quem tem a bola está pressionado e com pouca gente perto (ou vai
   // cobrar o lateral). Companheiros do humano fazem isso sozinhos, mas menos.
   if (st.shortCd <= 0 && perto < 3 && (o.setPiece === 'throwin' || pressedBy(m, o, AP.aiShortPress))) {
-    const own = o === human;
+    const own = !!o.hum;
     st.shortCd = own ? AP.mateShortCd : AP.aiShortCd;
     if (!own || m.rng() < AP.mateShortChance) {
       const q = pickCue(m, o, null, 'short', S);
@@ -224,12 +227,12 @@ export function planAttack(m, T) {
 // O passe desviou ou passou de quem ia recebê-lo: quem chega bem antes vai na bola.
 function sobra(m, T) {
   const pt = m.passTarget;
-  if (m.owner || !pt || pt.team !== T || pt === m.controlled || m.tick % 12 || m.ball.y > 1.2) return;
+  if (m.owner || !pt || pt.team !== T || pt.hum || m.tick % 12 || m.ball.y > 1.2) return;
   const t = m.intercept(pt).t;
   if (t < 1.2) return;
   let best = null, bt = t - 0.6;
   for (const q of m.players) {
-    if (q.team !== T || q === pt || q === m.controlled || q.role === 'GK' || q.busy || q.sentOff || q === m.lastTouch || Math.hypot(q.x - m.ball.x, q.z - m.ball.z) > 16) continue;
+    if (q.team !== T || q === pt || q.hum || q.role === 'GK' || q.busy || q.sentOff || q === m.lastTouch || Math.hypot(q.x - m.ball.x, q.z - m.ball.z) > 16) continue;
     const u = m.intercept(q).t;
     if (u < bt) { bt = u; best = q; }
   }

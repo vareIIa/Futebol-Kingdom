@@ -72,6 +72,8 @@ E o fio do **Binho** (*Sócio*) atravessa os quatro: o que ele vira depende de o
 
 Capítulo não tem data: tem gatilho. Cada um abre com um cartaz e uma cena, e fecha quando acontece o que ele pergunta.
 
+**Prólogo · Terra batida.** *Antes do contrato, para quem começa pela rua.* Faltava um para o futsal, e o mural da padaria estava cheio. Dezesseis semanas de ginásio, terrão e rua até um homem de boné parar na beira do campo. O dia do teste, no fim dela, é o prólogo de baixo. A fase inteira está em [terra-batida.md](terra-batida.md).
+
 **Prólogo · A peneira.** *Antes da primeira partida.* 5h40 da manhã no quartinho dos fundos. A mãe finge que não sabe. Seu Nonato abre o portão e empresta a chuteira, dois números acima, com jornal na ponta. Dois ônibus, um pastel, um pacto com o Binho. A peneira se joga de verdade. Depois dela, chamam um número. O do Binho, não.
 
 **1 · Vaga na pensão.** *Do primeiro contrato ao primeiro gol.* Cidade nova, pensão do clube, colchão que range em dó menor. O capitão recebe na porta. O primeiro salário vira um celular (a tela do antigo já não acende). Na estreia, Marlene erra o nome dele no rádio. No primeiro gol, acerta, gritando.
@@ -102,6 +104,17 @@ Capítulo não tem data: tem gatilho. Cada um abre com um cartaz e uma cena, e f
 ## 6. Fios e cenas
 
 ✔ = já está no jogo. Os passos de um fio acontecem em ordem; cada um espera a condição e algumas semanas do anterior.
+
+### Na rua, antes do contrato
+Só para quem começa pelo mural, na ordem em que a hora de cada uma chega.
+
+- ✔ **Falta um**: o Binho chega correndo, o Nonato conta nove, e com você dá dez.
+- ✔ **A camisa que sobrou**: titular no Unidos do Bairro Novo.
+- ✔ **O Menino de Ouro na quadra**: a joia aparece no ginásio, de tênis novo e com um carro esperando lá fora.
+- ✔ **O homem do boné**: três linhas no caderno dele, e toca um telefone.
+- ✔ **Final no terrão**: véspera da final da Copa do Bairro, com a rua pintada.
+- ✔ **O cartão riscado**: um clube pequeno quer você para já.
+- ✔ **O telefone da padaria**: teste no clube do coração, segunda, às nove.
 
 ### Linha principal
 1. ✔ **5h40**: a mãe, o café e a camisa com o número costurado por dentro.

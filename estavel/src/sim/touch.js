@@ -6,6 +6,7 @@
 // Tudo são funções puras sobre a previsão (prever, rolar), que fica nos vetores
 // abaixo: k = passos a partir de agora (0 = agora, com o jogador já movido e a
 // bola ainda onde estava no fim do passo anterior).
+import { Math } from '../core/mat.js';
 import { BALL, PLAYER, SIM_DT } from '../config.js';
 import { avanca, gira, rumoDe } from './motion.js';
 import { angleDiff, clamp, smoothstep, stepLength } from './util.js';

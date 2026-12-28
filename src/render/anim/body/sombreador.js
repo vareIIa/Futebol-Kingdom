@@ -7,7 +7,7 @@
 //    mais escuras (oclusão na malha) e luz de recorte que cresce com a distância.
 import * as THREE from 'three';
 import { MARGIN, R, SIZE } from './atlas.js';
-import { HEAD_FRAG_PARS, HEAD_VERT, HEAD_VERT_PARS } from './face.js';
+import { HEAD_FRAG_PARS, HEAD_VERT, HEAD_VERT_N, HEAD_VERT_PARS } from './face.js';
 import { PREGAS_ESC } from './dobras.js';
 import { PANO_LE, PANO_VERT, PANO_VERT_PARS } from './panoglsl.js';
 
@@ -126,7 +126,7 @@ vec3 sujo(vec3 cor, vec2 b) {
 ${HEAD_FRAG_PARS}
 // Contorno (ActorFX): no fio a normal é toda mexida, e ele acenderia o cabelo inteiro
 // (preto virava grisalho). Ali vale só um resto, maior no cabelo claro.
-#define RIM_K (vHP.w > 1.5 && (vHP.w < 2.5 || vHP.w > 3.5) ? mix(0.08, 0.5, clamp(dot(diffuseColor.rgb, vec3(0.9, 1.8, 0.3)), 0.0, 1.0)) : 1.0)
+#define RIM_K (vHP.w > 5.5 ? 0.0 : vHP.w > 1.5 && (vHP.w < 2.5 || vHP.w > 3.5) ? mix(0.08, 0.5, clamp(dot(diffuseColor.rgb, vec3(0.9, 1.8, 0.3)), 0.0, 1.0)) : 1.0)
 vec3 bodyBump(vec3 N, float dx, float dy) {
   vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), r1 = cross(sy, N), r2 = cross(N, sx);
   float d = dot(sx, r1) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -145,7 +145,7 @@ const FRAG_MAP = /* glsl */`
       vec2 tw = fwidth(buv);
       if (vHP.w > 0.5) {
         vec3 V = normalize((normalize(vViewPosition) * mat3(viewMatrix)) * uHeadR);
-        diffuseColor.rgb = vHP.w < 1.5 ? headSkin(V) : vHP.w < 2.5 ? hairStrand(uHair) : vHP.w < 3.5 ? earSkin() : vHP.w < 4.5 ? hairCurl() : hairStrand(uBeard);
+        diffuseColor.rgb = vHP.w < 1.5 ? headSkin(V) : vHP.w < 2.5 ? hairStrand(uHair) : vHP.w < 3.5 ? earSkin() : vHP.w < 4.5 ? hairCurl() : vHP.w < 5.5 ? hairStrand(uBeard) : vHP.w < 6.7 ? globo(V) : bocaDentro();
         if (gStrand > 0.5) {
           vec3 p = -vViewPosition; gT = normalize(dFdx(p) * dFdy(vHP.x) - dFdy(p) * dFdx(vHP.x) + 1e-7); gHairTint = diffuseColor.rgb; if (vHP.w > 4.5) { gHairTint *= 0.4; gHairK = 0.15; }
         }
@@ -156,7 +156,7 @@ const FRAG_MAP = /* glsl */`
           else { gRua = texture2D(normalMap, vNormalMapUv); diffuseColor.rgb *= mix(vec3(1.0), uSkin, smoothstep(0.65, 0.9, gRua.a)); }
         #endif
         // Costura da manga: o tronco passa um dedo por baixo dela; a linha do ponto é da manga.
-        if (vHP.y > 0.5 && vHP.x < -0.012) discard;
+        if (vHP.y > 0.5 && vHP.x < -0.035) discard;
         float seam = (1.0 - smoothstep(0.0008, 0.0030, vHP.x)) * vHP.z * step(vHP.y, 0.5);
         diffuseColor.rgb *= 1.0 - 0.38 * seam;
         float cloth = clamp(1.0 - abs(vBodyFx.y), 0.0, 1.0);
@@ -197,6 +197,7 @@ export function onCompile(sh) {
   const near = !('BODY_LEVE' in (this.defines || {}));
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\n' + VERT_HEAD + PANO_VERT_PARS + (near ? HEAD_VERT_PARS + VERT_TUCK : ''))
+    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + (near ? HEAD_VERT_N : ''))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (near ? HEAD_VERT : ''))
     .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + VERT_BODY)
     .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_FUNDO);
@@ -250,7 +251,7 @@ export function onCompile(sh) {
         }
         #endif
         #ifndef BODY_LEVE
-          outgoingLight += gGlow;
+          outgoingLight = outgoingLight * gFora + gGlow;
           // Penugem: a pele clareia de leve no contorno.
           outgoingLight += dif * gSkin * 0.28 * pow(fr, 3.0);
         #endif
@@ -262,7 +263,7 @@ export function onCompile(sh) {
       outgoingLight = max(outgoingLight, vec3(0.0)); // (um ponto inválido vira um borrão preto no brilho da tela)
       #include <opaque_fragment>`);
 }
-export function cacheKey() { return 'corpo-jogador-14'; }
+export function cacheKey() { return 'corpo-jogador-15'; }
 
 // Sombra do boneco: a mesma pele e o mesmo pano, só com a profundidade.
 export function sombra(U) {

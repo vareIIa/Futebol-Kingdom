@@ -10,13 +10,14 @@
 // Só lê o estado da simulação — nunca altera.
 import * as THREE from 'three';
 import { BALL, SIM_DT, TEAMS } from '../../config.js';
-import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
+import { angleDiff, clamp, lerpAngle, naMao } from '../../sim/util.js';
 import { FOOT, HIP, POSE_KEYS, buildRig, groundBoots, poseRig, setKit, smooth, updateBody } from './rig.js';
 import { locomotion, stanceFix } from './locomotion.js';
 import { lookPose } from './upper.js';
 import { Inertia, blendPose } from './layers.js';
-import { makeStyle } from './style.js';
+import { estiloDe } from './style.js';
 import { ballGuard, feetAndHeight, limitaPes } from './contact.js';
+import { separaPernas } from './pernas.js';
 import { pousaSalto } from './passos.js';
 import { chooseFoot } from '../../sim/attributes.js';
 import { kickPose } from './gestures/kick.js';
@@ -26,14 +27,18 @@ import { handFeetToLoco, skillPose } from './gestures/skill.js';
 import { defensePose, guardPose } from './gestures/defense.js';
 import { offBallPose } from './gestures/offball.js';
 import { fallPose } from './gestures/react.js';
+import { aquecePose } from './gestures/aquece.js';
 import { afterPose } from './gestures/after.js';
 import { acroPose } from './gestures/acro.js';
 import { quedaPose } from './gestures/queda.js';
 import { gkThrow, keeperAir, keeperBall, keeperStance } from './gestures/keeper.js';
-import { cabecaEmPe, controlPose } from './gestures/aerial.js';
+import { cabecaEmPe } from './gestures/aerial.js';
+import { controlPose } from './gestures/dominio.js';
 import { applyHands, gripBall, makeHands } from './gestures/reach.js';
+import { foraDoCorpo } from './bracos.js';
 import { menuUpdate, mixSnap, takeSnap } from './gestures/menu.js';
-import { REG, VIEWS, celebrate } from './gestures/celebrate.js';
+import { celebrate } from './gestures/celebrate.js';
+import { REG, VIEWS } from './gestures/outros.js';
 
 const v0 = (x) => (Number.isFinite(x) ? x : 0);
 const HAND_A = new THREE.Vector3(), HAND_B = new THREE.Vector3();
@@ -61,12 +66,12 @@ export class PlayerView {
     this.p = player;
     REG.set(player.id, player); VIEWS.set(player.id, this);
     buildRig(this, TEAMS[player.team] || TEAMS[0], player.role === 'GK', player.id, player);
-    this.style = makeStyle(player.id);
+    this.style = estiloDe(player); this.notas = player.attrs;
     this.inr = new Inertia(this.style);
     // Mãos presas à bola (goleiro com ela, lateral): escrito pelos gestos a cada
     // quadro, aplicado na pose final (gestures/reach.js gripBall).
     // (l: quanto a mão esquerda ainda está nela; na reposição a direita leva sozinha.)
-    this.hl = { w: 0, x: 0, y: 0, z: 0, l: 1 };
+    this.hl = { w: 0, x: 0, y: 0, z: 0, l: 1, r: 1 };
     // Pés que um gesto quer num ponto do gramado (locomotion.js, stanceFix).
     this.footAt = [{ x: 0, y: 0, z: 0, w: 0 }, { x: 0, y: 0, z: 0, w: 0 }];
     // Mãos com destino (cintura, cabeça, outro braço...) e dobra dos dedos: aim() e applyHands().
@@ -134,7 +139,7 @@ export class PlayerView {
     const ph = p.pStride + (p.stride - p.pStride) * alpha;
     this.ballRef = ball; // a passada desvia os pés da bola (locomotion.js)
     const m = locomotion(this, dt, alpha, ph, hasBall), gk0 = p.role === 'GK';
-    this.hands.fist[0] = this.hands.fist[1] = gk0 ? 0.05 : 0.12 + 0.3 * m.run;
+    this.hands.fist[0] = this.hands.fist[1] = gk0 ? 0.05 : 0.2 + 0.34 * m.run;
     this.lookYaw = null; this.lookAt = null; this.exprS.on = 0;
     this.footAt[0].w = this.footAt[1].w = 0;
     // Ombros na frente do quadril (upper.js) e o olhar, já na pose de base: assim eles não
@@ -188,7 +193,7 @@ export class PlayerView {
     }
     const ka = clamp(1 - Math.max(0, p.actionT) / (this.actT0 || 1), 0, 1); // 0 → 1 ao longo da ação
     if (p.kickT <= 0) { if (this.throwing) this.releaseFeet(); this.throwing = false; }
-    else if (gk && hasBall && p.gkMode !== 'goalkick') this.throwing = true; // mão ou pé (bola nas mãos); tiro de meta é chute
+    else if (hasBall && naMao(p) && p.gkMode !== 'goalkick') this.throwing = true; // mão ou pé (bola nas mãos); tiro de meta é chute
     // Carregando o chute (match.charge, se quem monta a cena ligar PlayerView.match):
     // o jogador controlado se prepara — abaixa um pouco, abre o braço, olha a bola.
     const M = PlayerView.match;
@@ -220,12 +225,14 @@ export class PlayerView {
     controlPose(this, t, dt, hasBall, ball);
     t.fly = -1; // >= 0: um gesto fixou a altura do quadril
     this.firme = 0; // 1: batendo com a cabeça, o corpo se firma (layers.js)
+    this.festeja = 0; // 1: gesto de comemoração em curso (celebrate.js)
     celebrate(this, t, ball, dt);
     if (gk) keeperAir(this, t, ball); // goleiro no ar e caído
     fallPose(this, t); // sofreu a falta: cai sentado e levanta
     cabecaEmPe(this, t);
     acroPose(this, t, dt, ball); // bicicleta, tesoura, peixinho, cabeceio
     quedaPose(this, t, ball); // caiu ao bater na bola, ou vindo do ar
+    aquecePose(this, t, dt); // antes do apito: pula, alonga
     return m;
   }
 
@@ -243,6 +250,8 @@ export class PlayerView {
     // Pose de menu (vitrine, entrada em campo): corpo parado, sem corrida nem gestos (gestures/menu.js).
     if (p.menuPose) { menuUpdate(this, dt); return; }
     if (this.menu) this.leaveMenu();
+    // Outro entrou no lugar dele (substituição): corre do jeito dele.
+    if (p.attrs !== this.notas) { this.notas = p.attrs; Object.assign(this.style, estiloDe(p)); this.inr.ajusta(this.style); }
 
     this.restT += dt;
     if (dt > 0 && !hasBall && !controlled && offScreen(this)) {
@@ -252,7 +261,7 @@ export class PlayerView {
     } else this.off = false;
     dt = this.restT; this.restT = 0;
 
-    this.hl.w = 0;
+    this.hl.w = 0; this.hl.l = this.hl.r = 1;
     this.solve(dt, alpha, hasBall, ball);
     this.lookY0 = this.lookYaw; // (a mola da cabeça usa no quadro seguinte)
     this.expr = this.exprS.on > 0.02 ? this.exprS : null;
@@ -268,12 +277,14 @@ export class PlayerView {
     }
     const K = feetAndHeight(this, alpha, dt, hasBall, ball);
     stanceFix(this, K); // pernas livres de gesto: pés onde a locomoção os pôs, com a pose final
+    separaPernas(this, K, dt); // uma perna não atravessa a outra
     ballGuard(this, K, ball, alpha, hasBall); // chuteira não entra na bola
     limitaPes(this, K, dt, ball, alpha, hasBall); // e nenhum pé salta
     const o = this.inr.update(this, dt, alpha);
     poseRig(this, c, K, this.reachW, p.kickT > 0, o);
     gripBall(this, this.hl);
     applyHands(this, dt);
+    foraDoCorpo(this); // nenhum braço entra no tronco
     mixSnap(this, dt);
     groundBoots(this);
     updateBody(this, dt, ball); // corpo: dobras, tecido, rosto (olhar na bola), nível de detalhe

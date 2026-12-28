@@ -7,23 +7,24 @@
 // a primeira da cinta; nas laterais as duas são costuradas ao longo do tubo.
 //
 // Medidas do gol, iguais para os dois lados: d = quanto o ponto está atrás da linha do
-// gol, y = altura, z = lado. O desenho espelha o gol da esquerda.
-import { GHW, GH, GD } from '../common.js';
+// gol, y = altura, z = lado. O desenho espelha o gol da esquerda. O tamanho dele (G) vem do
+// campo (data/campos.js): medidas(campo).
 
 export const POSTE = 0.06;             // raio da trave e do travessão (igual à simulação)
 export const TUBO = 0.022;             // raio dos suportes de trás
-export const Z = GHW + POSTE, D = GD;  // centro das traves e dos suportes
 export const CHAO = 0.012;             // altura do fio deitado na grama
+// HL: linha do gol · GHW, GH: a boca · Z, D: centro das traves e dos suportes · volta: o que há atrás.
+export const medidas = (c) => ({ HL: c.halfLength, GHW: c.goalHalfWidth, GH: c.goalHeight, Z: c.goalHalfWidth + POSTE, D: c.goalDepth, volta: c.volta });
 
 const PRESA = POSTE + 0.006;           // a rede prende atrás da trave, não no centro dela
-const ACIMA = GH + TUBO;               // e passa por cima dos tubos de trás
 const MASSA = 0.55;                    // kg por metro quadrado de rede
 const ESTICA = 0.955;                  // fio do teto mais curto: amarrado esticado, a barriga fica rasa
 const BARRA = 9;                       // peso dos nós da barra de baixo (vezes um nó comum)
 export const TETO = 0, FUNDO = 1, LADO_A = 2, LADO_B = 3;
 
 // a: lado do hexágono (m). Devolve listas prontas para o cálculo (cloth.js) e o desenho.
-export function montaMalha(a) {
+export function montaMalha(a, { GH, Z, D }) {
+  const ACIMA = GH + TUBO; // passa por cima dos tubos de trás
   const sx = a * Math.sqrt(3) / 2, sy = 1.5 * a, multiplo = (v, m) => Math.round(v / m) * m;
   // Pano um pouco maior que o vão: é a folga que faz a rede pender entre as amarras.
   const Kb = multiplo(2 * Z * 1.025 / sx, 4), Ks = multiplo((D + TUBO - PRESA) * 1.03 / sx, 2), Kt = Kb + 2 * Ks;

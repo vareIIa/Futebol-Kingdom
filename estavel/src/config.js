@@ -29,6 +29,7 @@ export const BALL = {
   rollDecel: 2.2,      // desaceleração rolando na grama (com 3,0 o passe morria cedo)
   dribbleDecel: 6.5,   // toque de condução: a bola "morde" a grama e espera o jogador
   spinDecay: 0.6,
+  torto: 0,            // quanto o quique desvia (rad): só no chão ruim (data/campos.js)
 };
 
 // Peso do corpo (sim/motion.js): acelerações em m/s², giro em rad/s.
@@ -280,7 +281,7 @@ export const PLAYER = {
   spThrowWind: 0.45,        // arremesso: bola atrás da cabeça, arco e soltura (s) e continuação
   spThrowFollow: 0.4,
   // IA cobrando: espera no máximo isso (s) antes de cobrar sozinha.
-  spAiWait: { throwin: 1.1, corner: 2.6, freekick: 1.8, kickoff: 0.7, penalty: 1.2, goalkick: 3.5 },
+  spAiWait: { throwin: 1.1, corner: 2.6, freekick: 1.8, kickoff: 0.45, penalty: 1.2, goalkick: 3.5, kickin: 0.8 },
   spHumanWait: 30,          // humano: a barreira desfaz depois disso sem cobrar
 };
 
@@ -439,6 +440,7 @@ export const KEEPER_AI = {
   gkSmotherReach: 1.8,  // alcance do abafa (mãos e corpo no chão)
   gkSmotherFoot: 0.2,   // bola a até isso do pé do atacante está colada (abafa mal)
   gkSmotherWait: 1.5,   // colada: espera o toque longo enquanto o atacante está mais longe que isso
+  gkAbre: 0.24,         // na quadra: da reação até o braço todo aberto (s)
   gkSpread: 1.15,       // saindo no atacante, chute de perto: abre braços e pernas e alcança isso a mais
   gkSmotherDown: { win: 0.8, block: 0.75, beaten: 0.85 }, // tempo no chão (s): cai, assenta e levanta
   gkSmotherFoul: 0.15,  // chegou tarde no pé: chance de derrubar (pênalti)
@@ -527,10 +529,11 @@ export const MATCH = {
   // depois de beatSkip um botão adianta. beatAfter: do corte até a bola valer.
   beat: { throwin: 0.7, corner: 0.9, goalkick: 0.9, foul: 1.3, offside: 0.9, penalty: 1.6, end: 1.9 }, // end: apito do intervalo e do fim
   beatSkip: 0.35, beatAfter: 0.5,
-  // Gol: quanto dura a fase de comemoração (s) até a saída de bola. Quem marcou
+  // Gol: quanto dura a fase (s) até a saída de bola. golSeco: sem comemoração (o padrão), o tempo
+  // de a bola morrer na rede. goalPhase: com ela (Match, comemora), quem marcou
   // corre para a lateral ou o escanteio mais perto (celebRun: tempo de corrida de
   // cada comemoração, s), os companheiros perto vão até ele, quem sofreu para.
-  goalPhase: 4.8,
+  golSeco: 1.9, goalPhase: 4.8,
   celebRun: { aviao: 2.8, joelho: 1.5, soco: 1.4, ceu: 1.4, abraco: 1.2, escudo: 1.5, ouvido: 1.3, arqueiro: 1.0, maestro: 1.0, pipa: 1.0, remada: 0.9, danca: 1.0 },
   celebSpeed: 7,        // pique de quem marcou (m/s)
   celebDecel: 5,        // freada no fim da corrida (m/s²); deslizando de joelhos, celebSlide
@@ -580,6 +583,10 @@ export const RATING = {
   fade: { pass: 25, tackle: 5, interception: 5, dribble: 5, save: 6 }, // a enésima repetição vale fade/(fade+n-1)
   save: [0.55, 0, 0, 0], conceded: [-0.3, -0.17, -0.1, -0.07],
   cleanSheet: [0.6, 0.4, 0.15, 0], win: 0.25, loss: -0.2,
+  // Na quadra cada um aparece muito mais e saem muitos gols. lance: peso dos comuns por jogador de
+  // cada lado e por segundo de jogo previsto · gol: o dos raros, dividido pelos gols que se
+  // espera de cada time.
+  quadra: { lance: 16, gol: 1.65 },
 };
 
 // Carreira de jogador, controlando uma vaga só (src/sim/solo.js e ai.js).
@@ -600,6 +607,60 @@ export const SOLO = {
   slackEvery: 12, slackTime: 4.5, // a marcação se distrai a cada tanto, por tanto (s)...
   slack: { easy: 3.5, normal: 2.6, hard: 1.7 }, // ...e abre isso a mais (m)
   taker: 0.08,              // bola parada: a preferência dele na escolha do batedor
+};
+
+// Saída de bola (src/sim/saida.js), em s. campo e quadra: de todos no lugar até o apito, no começo de
+// cada tempo e depois de um gol · ultima: com o tempo já esgotado · pronto: quanto antes do apito todos
+// param de se aquecer · pressa: depois de tanto, um botão de passe ou chute adianta o apito · pique:
+// chance de cada um dar uma corridinha · solta: na quadra, a bola está em jogo quando quem a tem andou
+// tanto (m).
+export const SAIDA = { campo: [5.6, 2.9], quadra: [3.4, 1.4], ultima: 1, pronto: 0.8, pressa: 0.9, pique: 0.25, solta: 0.35 };
+
+// Jogo de quadra (src/sim/rua.js): tempos em s, forças em m/s.
+export const RUA = {
+  repoe: 0.35, cobra: 0.35, // da bola parada até ela valer: meta, lateral e falta (a saída: SAIDA)
+  gol: 3.4, golSeco: 1.5, // fase de gol (s), com e sem a comemoração
+  pausa: 0.6,           // as paradas (MATCH.beat) são mais curtas (×)
+  espera: 4,            // regra dos quatro segundos: passou disso, a cobrança sai sozinha
+  volta: 0.74, raspa: 0.93, // o que a parede devolve: contra ela e ao longo dela (×)
+  batida: 2.5,          // a partir daqui a batida na parede faz barulho
+  teto: 6,              // rede por cima da quadra (m)
+  quente: 12, calor: 1.12, // bola quente: quanto dura e quanto soma no chute (×)
+  raca: [2.6, 1.13],    // sem goleiro: quem perdeu a bola volta mais rápido, por quanto tempo (s) e quanto (×)
+  pique: 0.65,          // e quem a leva em pique passa menos do trote (×): dá tempo de voltar e de driblar
+  // Chute armado: até que distância (m) e a quanto da linha dele dá para jogar a perna, a que
+  // distância da perna a bola bate, e quanto a IA tenta (× o block do nível).
+  tapa: { longe: 3.4, lado: 1.25, pega: 0.2, tenta: 1.7 },
+  // Na quadra a finta é o jogo (× a do campo): quanto erra, engana e protege a bola, quanto a IA
+  // morde no primeiro movimento, quantos leem o drible inteiro (os outros não acertam a hora fraca
+  // dele), quanto fica para trás quem foi driblado; e o embalo de quem passou (s).
+  finta: { erro: 0.5, engana: 1.5, protege: 1.45, morde: 1.7, le: 0.45, fica: 1.3, embala: 0.9 },
+  // Moral (0 a 1) que cada lance rende ao time.
+  moral: { drible: 0.2, caneta: 0.34, finta: 0.07, bote: 0.1, defesa: 0.09, parede: 0.12, primeira: 0.05, sofreu: 0.18 },
+};
+
+// Cabeça do time de quadra (src/sim/quadra.js). Distâncias em m.
+export const QUADRA_IA = {
+  pensa: [0.2, 0.36],   // sem a bola, escolhe de novo o lugar a cada tanto (s)
+  roda: [0.9, 2],       // e quanto espera nele sem receber até mudar de jeito (s)
+  perto: 3, entre: 4,   // distância mínima boa até a bola e entre companheiros
+  puxa: 0.16, viagem: 0.05, fica: 0.3, // peso da vaga dele e do caminho (por metro); vantagem do lugar de agora
+  vai: 1.3,             // tocou e saiu: quanto tempo corre para receber de volta (s)
+  chuta: 0.21, cansa: 0.03, // chance mínima do chute; e quanto ela cai por segundo com a bola
+  alcance: [19, 11],    // de onde o chute já não vale: com goleiro, sem
+  sobe: 0.9, vertical: 1.5, // quanto vale adiantar a bola: no passe e na condução
+  toca: 0.16,           // quanto o passe tem de valer a mais que ficar com ela
+  folga: 0.06,          // quanto antes de quem a cortaria a bola tem de passar (s)
+  muro: 0.45,           // chance de tabelar com a parede quando não há passe direto
+  dribla: 1.9, dribla1: 3, // vontade de driblar (× a do campo); no um contra um
+  calma: 0.14,          // sem ninguém atrás, só dá o bote com esta folga a mais (m)
+  marca: 1.1, solta: 0.13, // distância de quem marca; mais isto por metro que o homem está da bola
+  ultimo: [1.7, 3.6],   // sem goleiro, o último fica a esta distância do gol
+  // Sem goleiro, quem vai na bola sem ninguém atrás: até onde sai do gol para esperar (m), a que
+  // distância da bola fica (mais isto por m/s de quem vem), quanto adianta o lugar dela (s) menos o
+  // atraso do nível (×); e quanto morde a finta e entra em quem vem embalado (× a do campo).
+  guarda: 7, cola: 1.15, recua: 0.4, adianta: 0.15, atrasa: 0.5, morde: 0.5, encara: 0.15,
+  passa: 1, trave: 3,   // ficou para trás da bola: quanto passa à frente dela; e a que distância do gol já não dá tempo
 };
 
 export const TEAMS = [

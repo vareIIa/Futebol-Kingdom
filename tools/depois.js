@@ -11,7 +11,7 @@ export async function jogos(raiz = '/src', { seeds = [1, 2, 3], dur = 0 } = {}) 
   const { Match } = await import(`${raiz}/sim/match.js`), { BALL } = await import(`${raiz}/config.js`);
   const K = {}, R = { chutes: 0, finaliza: 0, quedas: 0, boa: 0, gols: 0, golCaido: 0, erros: 0, bola: 0 }, dv = {}, giro = {}, parado = {}, caiu = {}, poe = (o, k, v) => (o[k] || (o[k] = [])).push(v);
   for (const seed of seeds) {
-    const m = new Match({ seed, demo: true, duration: dur }), T = new Map(), mood = [], ant = m.players.map(() => ({ vx: 0, vz: 0, f: 0 }));
+    const m = new Match({ seed, demo: true, duration: dur, comemora: true }), T = new Map(), mood = [], ant = m.players.map(() => ({ vx: 0, vz: 0, f: 0 }));
     for (let i = 0; i < 60 * 900 && m.phase !== 'fulltime'; i++) {
       const bx = m.ball.x, bz = m.ball.z, fase = m.phase, act = m.players.map((p) => p.action);
       m.step(1 / 60); const evs = m.events; m.events = [];

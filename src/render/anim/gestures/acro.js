@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { BALL, SIM_DT } from '../../../config.js';
 import { angleDiff, clamp } from '../../../sim/util.js';
 import { voando } from '../../../sim/acrobatics.js';
-import { FOOT, LMAX, SHIN, TOE, inclina, lerp, smooth } from '../rig.js';
+import { FOOT, LMAX, SHIN, TOE, colunaM, inclina, lerp, smooth } from '../rig.js';
 import { FACES, bodyM, fix, footPt, legExact, pernaNaBola, trk } from './kick.js';
 import { toSpine } from './reach.js';
 import { noGramado } from './hands.js';
@@ -217,7 +217,7 @@ function encosta(H, i, L, deita) {
 // a cabeça inclinada de nod e virada de vira (+ para a direita). (Como em rig.js.)
 const TESTA = [0.213, 0.037]; // a partir da cabeça (à frente, acima)
 export function naTesta(q, H, nod, vira) {
-  _M.copy(bodyM(q, H)).multiply(_M2.makeRotationFromEuler(_E.set(q.sway, q.twist, q.lean * 0.6)).setPosition(0, 0.1, 0));
+  _M.copy(bodyM(q, H)).multiply(colunaM(q, _M2));
   _M.multiply(_M2.makeRotationFromEuler(_E.set(-q.sway * 0.5 - 0.6 * clamp(q.roll + 0.5 * q.sway, -0.6, 0.6), -vira - q.twist * 0.5, nod)).setPosition(0, 0.72, 0));
   return _a.set(TESTA[0], TESTA[1], 0).applyMatrix4(_M);
 }
@@ -314,7 +314,7 @@ const CORPO = [[0, -0.02, -0.03, 0.08, 0.12], [1, -0.01, 0.2, 0.05, 0.115], [1, 
 export function rente(c) {
   let m = 9;
   const B = bodyM(c, 0);
-  _M.copy(B).multiply(_M2.makeRotationFromEuler(_E.set(c.sway, c.twist, c.lean * 0.6)).setPosition(0, 0.1, 0));
+  _M.copy(B).multiply(colunaM(c, _M2));
   _M2.copy(B);
   for (const [o, x, y, z, r] of CORPO) for (let s = -1; s <= 1; s += 2) m = Math.min(m, _a.set(x, y, s * z).applyMatrix4(o ? _M : _M2).y - r);
   for (let i = 0; i < 2; i++) {

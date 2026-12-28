@@ -5,6 +5,7 @@
 //   ritmo    0.80 a 1.05: quanto do pneu ele usa
 //   coragem  0 a 1: a que distância arrisca passar, e quanto fecha a porta
 //   mao      0 a 1: capricho; pouco capricho erra mais o ponto de freada
+import { Math } from '../../core/mat.js';
 import { rng } from '../../render/env/common.js';
 import { entre, giro } from './pista.js';
 

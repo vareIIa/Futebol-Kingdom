@@ -40,32 +40,33 @@ export function play(m, { input = null, each = null } = {}) {
 }
 
 // Jogador automático da carreira: guarda o lugar da função, pede a bola quando
-// está livre, marca quando é o mais perto e joga simples com ela.
+// está livre, marca quando é o mais perto e joga simples com ela. Na quadra (campos.js) as
+// distâncias encolhem com ela, e sem goleiro só chuta de dentro da zona.
 function soloBot(seed, { asks = true } = {}) {
   const rnd = makeRng(seed ^ 0x5bd1);
   let charge = 0, hold = 0, cd = 0, askCd = 60;
   return (m) => {
     const c = m.controlled, inp = { ...IDLE_INPUT };
     if (!c || m.phase !== 'play') return inp;
-    const dir = attackDir(0), b = m.ball;
+    const dir = attackDir(0), b = m.ball, { pequeno, halfLength: fundo } = m.campo, k = pequeno ? 0.42 : 1;
     if (cd > 0) cd--; if (askCd > 0) askCd--;
     const go = (x, z, sprint) => { const dx = x - c.x, dz = z - c.z, l = Math.hypot(dx, dz); if (l > 0.8) { inp.moveX = dx / l; inp.moveZ = dz / l; inp.sprint = sprint; } return l; };
     const near = (p, team) => { let d = 99; for (const q of m.players) if (q.team === team && q !== p && !q.sentOff) d = Math.min(d, Math.hypot(q.x - p.x, q.z - p.z)); return d; };
     if (m.owner === c) {
       hold++;
-      const dGoal = Math.hypot(dir * HL - c.x, c.z);
+      const dGoal = Math.hypot(dir * fundo - c.x, c.z);
       if (charge > 0) { charge--; inp.shootHeld = charge > 0; inp.shootReleased = charge === 0; inp.moveX = dir * 0.6; inp.moveZ = c.z > 0 ? -0.8 : 0.8; return inp; }
-      if (dGoal < 21 && Math.abs(c.z) < 15 && !c.kick) { charge = 12 + Math.floor(rnd() * 10); inp.shootPressed = inp.shootHeld = true; return inp; }
-      if (near(c, 1) < 2.6 && hold > 12 || hold > 90 + rnd() * 90) {
+      if (dGoal < 21 * k && Math.abs(c.z) < 15 * k && !c.kick && (!pequeno || m.naZona(c))) { charge = Math.round((12 + rnd() * 10) * (pequeno ? 0.6 : 1)); inp.shootPressed = inp.shootHeld = true; return inp; }
+      if (near(c, 1) < (pequeno ? 1.7 : 2.6) && hold > 12 || hold > 90 + rnd() * 90) {
         let best = null, bs = -Infinity;
         for (const q of m.players) {
           if (q.team !== 0 || q === c || q.role === 'GK' || q.sentOff) continue;
-          const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 5 || d > 30) continue;
+          const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 5 * k || d > 30 * k + (pequeno ? 4 : 0)) continue;
           const s = Math.min(8, near(q, 1)) + (q.x - c.x) * dir * 0.12 - d * 0.05; if (s > bs) { bs = s; best = q; }
         }
         if (best) { const l = Math.hypot(best.x - c.x, best.z - c.z); inp.moveX = (best.x - c.x) / l; inp.moveZ = (best.z - c.z) / l; inp.passPressed = true; hold = 0; return inp; }
       }
-      const free = near(c, 1) > 4;
+      const free = near(c, 1) > 4 * k;
       inp.moveX = dir; inp.moveZ = -c.z * 0.01; inp.sprint = free;
       return inp;
     }
@@ -74,16 +75,16 @@ function soloBot(seed, { asks = true } = {}) {
     if (m.passTarget === c) return inp; // vai sozinho ao encontro
     const db = Math.hypot(b.x - c.x, b.z - c.z);
     let rank = 0; for (const q of m.players) if (q.team === 0 && q !== c && q.role !== 'GK' && !q.sentOff && Math.hypot(b.x - q.x, b.z - q.z) < db) rank++;
-    if (foe && rank < 2 && db < 18) {
+    if (foe && rank < (pequeno ? 1 : 2) && db < 18 * k) {
       go(foe.x + foe.vx * 0.3 - dir * 0.6, foe.z + foe.vz * 0.3, db > 3);
       if (db < 1.3 && cd <= 0) { inp.passPressed = true; cd = 45; }
       return inp;
     }
-    if (!m.owner && rank < 1 && db < 15) { const t = m.intercept(c); go(t.x, t.z, true); return inp; }
-    go(S.x, S.z, Math.hypot(S.x - c.x, S.z - c.z) > 8);
+    if (!m.owner && rank < 1 && db < 15 * k) { const t = m.intercept(c); go(t.x, t.z, true); return inp; }
+    go(S.x, S.z, Math.hypot(S.x - c.x, S.z - c.z) > 8 * k);
     if (asks && m.owner && m.owner.team === 0 && askCd <= 0 && !m.soloOffside()) {
       const o = m.owner, dO = Math.hypot(o.x - c.x, o.z - c.z), open = near(c, 1);
-      if (open > 4 && dO < 28) { askCd = 150 + rnd() * 200; inp[c.role === 'FW' && open > 5 && rnd() < 0.4 ? 'throughPressed' : 'passPressed'] = true; }
+      if (open > 4 * k && dO < 28 * k) { askCd = 150 + rnd() * 200; inp[c.role === 'FW' && open > 5 && rnd() < 0.4 ? 'throughPressed' : 'passPressed'] = true; }
     }
     return inp;
   };

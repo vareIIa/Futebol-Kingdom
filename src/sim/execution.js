@@ -5,7 +5,8 @@
 // A ideia central: a dificuldade do lance multiplica um erro de base, e a
 // habilidade divide. Um bom jogador livre e equilibrado erra quase nada; o
 // mesmo jogador de costas, apertado e com o pé ruim erra de verdade.
-import { PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { DOMINIO, PLAYER } from '../config.js';
 import { gauss } from './collide.js';
 import { attrOf } from './attributes.js';
 import { noChao } from './queda.js';
@@ -71,7 +72,7 @@ export function kickError(p, kind, ctx, rng) {
   const cool = attrOf(p, 'composure');
   const pressure = ctx.pressure || 0, balance = ctx.balance == null ? 1 : ctx.balance;
   let diff = 1;
-  diff *= 1 + 1.5 * pressure * (1.3 - cool);                 // sangue frio segura a pressão
+  diff *= 1 + 1.5 * pressure * Math.max(0.1, 1.55 - 1.5 * cool);                 // sangue frio segura a pressão
   diff *= 1 + 1.3 * (1 - balance);
   if (ctx.weak) diff *= 1 + 1.6 * (1 - (p.weakFoot == null ? 0.6 : p.weakFoot));
   if (ctx.gesto) diff *= ctx.gesto;
@@ -101,9 +102,9 @@ export function kickError(p, kind, ctx, rng) {
 export function touchError(p, ctx, rng) {
   const skill = attrOf(p, 'firstTouch');
   const pressure = ctx.pressure || 0, balance = ctx.balance == null ? 1 : ctx.balance;
-  // Até uns 12 m/s (passe firme, mesmo correndo ao encontro) qualquer um domina;
-  // daí para cima fica difícil depressa.
-  let hard = Math.max(0, ((ctx.relSpeed || 0) - 12) / 14);
+  // Até certa velocidade (passe firme, mesmo correndo ao encontro) ele domina sem pensar; daí para
+  // cima fica difícil depressa. Quem tem o pé duro sofre bem antes do craque (DOMINIO.firme).
+  let hard = Math.max(0, ((ctx.relSpeed || 0) - DOMINIO.firme[0] - DOMINIO.firme[1] * skill) / 14);
   hard += Math.max(0, (ctx.height || 0) - 0.4) * 0.35;
   hard *= 1 + 1.2 * pressure;
   hard *= 1 + 0.9 * (1 - balance);

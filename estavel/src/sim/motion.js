@@ -13,6 +13,7 @@
 // (giro do corpo, rad/s) do passo anterior. K: quanto a situação muda cada coisa
 // (go, brake, lat, yaw; livre: anda para qualquer lado sem precisar se virar; passo:
 // o máximo que a aceleração muda num passo, para os gestos, que têm mais força).
+import { Math } from '../core/mat.js';
 import { MOVE as M } from '../config.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 

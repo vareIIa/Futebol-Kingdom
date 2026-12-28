@@ -3,6 +3,7 @@
 // Todo atributo vai de 0 a 1, com 0,5 = o comportamento que o jogo tinha quando
 // os 22 eram iguais. Assim, ligar os atributos não muda o equilíbrio médio; só
 // espalha os jogadores em volta dele.
+import { Math } from '../core/mat.js';
 import { gauss } from './collide.js';
 
 export const ATTR_KEYS = ['pace', 'accel', 'stamina', 'strength', 'passing', 'shooting',

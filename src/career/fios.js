@@ -67,10 +67,10 @@ export const CENAS_DOS_FIOS = [
       { t: 'Deixar a Duda no comando', fx: { bond: { duda: 11 }, fol: 6, flag: 'dudaCuida', ...j({ humilde: 1, provocador: 1 }) }, entao: [['duda', 'SÉRIO? Tá. Regra um: você não escreve NADA sem eu ver antes.', 'por áudio']] },
       { t: 'Assumir a conta', fx: { bond: { duda: -2 }, fol: 9, ...j({ provocador: 2 }) }, entao: [['duda', 'A senha é o dia em que você chorou no filme do cachorro.', 'por áudio'], [null, 'Você acertou de primeira.']] },
       { t: 'Mandar apagar tudo', fx: { fol: -4, attr: { composure: 0.4 }, ...j({ trabalhador: 1 }) }, entao: [['duda', 'Apaguei.', 'por áudio'], ['duda', 'MENTIRA. Escondi. Quando você quiser, está aqui.', 'por áudio']] }] }] },
-  { id: 'farinha', fio: 'vitrine', passo: 2, lugar: 'escritorio', espera: 8, quando: (x) => !!x.joia, chama: ['agente', 'Sessão de fotos dos jovens do campeonato. Você e {joia}, lado a lado. Camisa passada.'], titulo: 'Peneira é para farinha', sub: 'Sessão de fotos', resumo: '{joia}, o Menino de Ouro, cutucou você na sessão de fotos. Peneira, segundo ele, é para farinha.', falas: [
+  { id: 'farinha', fio: 'vitrine', passo: 2, lugar: 'escritorio', espera: 8, quando: (x) => !!x.joia, chama: ['agente', 'Sessão de fotos dos jovens do campeonato. Você e {joia}, lado a lado. Camisa passada.'], titulo: 'Peneira é para farinha', sub: 'Sessão de fotos', resumo: '{joia}, o Menino de Ouro, cutucou você na sessão de fotos. Peneira, segundo ele, é para farinha.', falas: (x) => [
     { lugar: 'estudio', hora: 'tarde', gente: ['joia', 'eu'] },
     [null, '{joia}, o Menino de Ouro {do clubeJoia}. Ele já sabe onde fica a marca no chão.'],
-    ['joia', 'Você é o da peneira.'],
+    ['joia', x.viu('ourinho') ? 'Você é o do ginásio. Da peneira.' : 'Você é o da peneira.'],
     ['eu', 'Sou.'],
     ['joia', 'Curioso. Achei que peneira fosse para farinha.'],
     [null, 'O fotógrafo pede um sorriso. Os dois sorriem. Nenhum dos dois para a câmera.'],
@@ -183,7 +183,7 @@ export const CENAS_DOS_FIOS = [
       { t: 'Contratar o Binho Filmes (R$ 4 mil)', fx: { cash: -4000, bond: { binho: 12 }, fol: 8, flag: 'binhoFilmes', ...j({ provocador: 1 }) }, entao: [['binho', 'Precisa de nota fiscal?'], ['duda', 'PRECISA', 'no telefone']] },
       { t: 'Pedir um filme do campinho', fx: { bond: { binho: 9, nonato: 6 }, fans: 2, flag: 'binhoFilmes', ...j({ boleiro: 1 }) }, entao: [[null, 'Ninguém tinha visto o portão daquele lado. Nem seu Nonato.']] },
       { t: '“Filma o rosto também”', fx: { bond: { binho: 3 }, fol: 10, flag: 'binhoFilmes', ...j({ provocador: 2 }) }, entao: [['binho', 'Aí vira propaganda.'], ['binho', 'Está bem. Mas de perfil.']] }] }] },
-  { id: 'papel', fio: 'socio', passo: 3, lugar: 'bairro', espera: 12, chama: ['binho', 'achei uma coisa arrumando a gaveta. passa aqui?'], titulo: 'O número de papel', sub: 'Arquibancada do campinho', resumo: 'O Binho guardou o número 47 da peneira. Ia jogar fora num dia bom.', falas: [
+  { id: 'papel', fio: 'socio', passo: 3, lugar: 'bairro', espera: 12, chama: ['binho', 'achei uma coisa arrumando a gaveta. passa aqui?'], titulo: 'O número de papel', sub: 'Arquibancada do campinho', resumo: 'O Binho guardou o número 47 {daProva}. Ia jogar fora num dia bom.', falas: [
     { lugar: 'arquibancada', hora: 'tarde', gente: ['binho', 'eu'] },
     [null, 'Quarenta e sete. O papel está amarelo, com o furo do alfinete.'],
     ['binho', 'Guardei para jogar fora num dia bom.'],

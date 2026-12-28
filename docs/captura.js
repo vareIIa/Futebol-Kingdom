@@ -1,7 +1,7 @@
 // Roteiro de capturas: dirige o jogo por window.__game e monta tiras de quadros
 // (várias capturas numa imagem só, com a medida de cada quadro escrita embaixo).
 // Não altera nenhum arquivo do jogo. Uso no console da aba do jogo
-// (http://localhost:5173/):
+// (http://localhost:5184/):
 //
 //   const C = await import('/docs/captura.js?v=' + Date.now());
 //   await C.prepara();                       // sai do menu e começa uma partida

@@ -12,24 +12,24 @@ import { recuo, vCalca } from './roupa/moldes.js';
 
 // Quadril do calção, já com a folga: y, frente, costas, meia largura.
 const QUADRIL = [
-  [0.800, 0.094, 0.108, 0.172],
-  [0.835, 0.106, 0.123, 0.187],
-  [0.880, 0.112, 0.130, 0.190],
-  [0.930, 0.113, 0.129, 0.184],
-  [0.980, 0.107, 0.116, 0.167],
-  [1.015, 0.101, 0.105, 0.152],
-  [1.028, 0.098, 0.101, 0.146],
-  [1.045, 0.098, 0.101, 0.146],
+  [0.800, 0.093, 0.107, 0.164],
+  [0.835, 0.102, 0.119, 0.173],
+  [0.880, 0.107, 0.125, 0.174],
+  [0.930, 0.107, 0.124, 0.168],
+  [0.980, 0.102, 0.113, 0.155],
+  [1.015, 0.097, 0.102, 0.144],
+  [1.028, 0.095, 0.099, 0.140],
+  [1.045, 0.095, 0.099, 0.140],
 ];
 // Perna do calção: d (do quadril), frente, costas, lado.
 const PERNA = [
-  [0.00, 0.098, 0.112, 0.088],
-  [0.10, 0.106, 0.119, 0.096],
-  [0.18, 0.109, 0.115, 0.100],
-  [0.295, 0.110, 0.110, 0.103],
+  [0.000, 0.098, 0.112, 0.076],
+  [0.100, 0.108, 0.119, 0.080],
+  [0.180, 0.113, 0.115, 0.088],
+  [0.295, 0.114, 0.110, 0.098],
 ];
 // A coxa que está dentro (a mesma de perna.js, arredondada): d, frente, costas, fora, dentro.
-const COXA = [[0.03, 0.074, 0.078, 0.082, 0.062], [0.10, 0.085, 0.081, 0.086, 0.072], [0.16, 0.095, 0.083, 0.087, 0.079], [0.22, 0.093, 0.076, 0.080, 0.079], [0.30, 0.084, 0.065, 0.066, 0.076]];
+const COXA = [[0.03, 0.074, 0.078, 0.068, 0.062], [0.10, 0.090, 0.084, 0.074, 0.080], [0.16, 0.098, 0.085, 0.081, 0.090], [0.22, 0.099, 0.082, 0.083, 0.090], [0.30, 0.089, 0.073, 0.074, 0.081]];
 const CINTURA = 1.045, GANCHO = 0.797, EIXO = 0.102, X0 = 0.003;
 export const BARRA_CALCAO = 0.295;
 // Calça do agasalho: d, raio frente/trás, raio lado, x.
@@ -115,7 +115,7 @@ export function gradePerna(C, s) {
     // Folga até a coxa.
     entra: (j, x, y, z) => { const v = prof(COXA, Math.max(0.03, d(j)), tmp), a = Math.atan2(z * s - 0.1, x), c = Math.cos(a), e = Math.sin(a), r = 1 / Math.hypot(c / (c > 0 ? v[0] : v[1]), e / (e > 0 ? v[2] : v[3])); return clamp(Math.hypot(x, z * s - 0.1) - r * C.wL - 0.005, 0.003, 0.03); },
     folga: (j) => [1 + 0.07 * anda * smooth(0.0, 0.2, d(j)), 1.02],
-    coxa: 0.008,
+    coxa: C.baixo ? 0.014 : 0.008,
     // Abaixo do gancho, o quanto cada perna do calção fica do seu lado (e qual é ele).
     meio: (j) => { const p = smooth(GANCHO + 0.005, GANCHO - 0.035, 0.93 - d(j)); return p > 0 ? -p - (s < 0 ? 0 : 2) : 0; },
   };

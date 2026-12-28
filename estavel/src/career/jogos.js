@@ -15,7 +15,9 @@ import { sumFx, voices } from './vida.js';
 import { absWeek, applyFx, hints } from './events.js';
 import { clamp, int, pick, real, rngOf, shuffle, weighted } from './rng.js';
 import { squadOf } from './world.js';
+import { weekOf } from './calendar.js';
 import { fill, plural } from './text.js';
+import { ehGente } from './duo.js';
 
 const RECORDE = 3890; // “impossível”, escrito a giz
 export const segundos = (t) => `${Math.floor(t / 100)}s${String(Math.round(t % 100)).padStart(2, '0')}`;
@@ -35,7 +37,7 @@ const CHEGADA = [
 ];
 // Um aprovado para cada jeito escolhido na cena da prova.
 const APROVA = [
-  'Estacionou com calma e com sobra. A senhora da cadeira aplaudiu de pé. Aprovado.',
+  'Estacionou com calma e com sobra. A senhora da cadeira aplaudiu sem se levantar. Aprovado.',
   'Entrou na vaga sem respirar. O instrutor também. Aprovado pela convicção.',
   '“PARA TUDO! ESTACIONOU!”, narrou o Binho, com eco. Aprovados. Os dois.',
 ];
@@ -85,7 +87,7 @@ const JOGOS = {
       const L = c.me.life;
       if (!p.ok) return { fx: { morale: -2, flag: 'aulas' }, r: p.desistiu ? 'Desligou o carro e pediu para remarcar. O instrutor agradeceu.' : pick(r, REPROVA) };
       const liso = !p.auto && !p.toques && p.manobras === 1;
-      L.story.push({ id: 'baliza', titulo: 'A baliza', cap: L.chapter, y: c.year, w: c.week, t: 'Você passou na baliza. O cone do canto não quis comentar. A carteira é sua.', esc: liso ? 'Numa manobra só' : `Em ${plural(p.manobras, 'manobra', 'manobras')}` });
+      L.story.push({ id: 'baliza', titulo: 'A baliza', cap: L.chapter, y: c.year, w: weekOf(c), t: 'Você passou na baliza. O cone do canto não quis comentar. A carteira é sua.', esc: liso ? 'Numa manobra só' : `Em ${plural(p.manobras, 'manobra', 'manobras')}` });
       return { fx: { licence: true, unflag: 'aulas', morale: liso ? 7 : 4 }, r: liso ? 'Uma manobra só, sem encostar em nada. O instrutor pediu para ver de novo, por prazer.' : APROVA[s.modo] };
     },
     sorteia: (c, r) => ({ ok: true, toques: 0, manobras: int(r, 2, 3) }),
@@ -107,7 +109,7 @@ export const NOMES = Object.keys(JOGOS);
 const atoDe = (s) => ATOS.find((a) => a.id === s.ato) || { t: 'Prova prática', d: 'Baliza, com o instrutor do lado e o Binho atrás.' };
 // Quem vai junto: o companheiro da vez e gente do elenco que esteja inteira.
 function turma(c, r, v, n) {
-  const L = shuffle(r, squadOf(c, c.clubId).filter((q) => q.id !== c.me.id && !q.inj && q.id !== v.ids.mate).map((q) => q.id));
+  const L = shuffle(r, squadOf(c, c.clubId).filter((q) => !ehGente(c, q.id) && !q.inj && q.id !== v.ids.mate).map((q) => q.id));
   return [v.ids.mate, ...L].filter(Boolean).slice(0, n);
 }
 export function gameStop(c, jogo, { ato = null, modo = 0 } = {}) {
@@ -115,9 +117,15 @@ export function gameStop(c, jogo, { ato = null, modo = 0 } = {}) {
   if (n) s.rivais = turma(c, r, v, n);
   return s;
 }
+// Programa junto: a mesma corrida (ou roda) para os dois, e o outro ocupa o lugar de um rival.
+export function mesmoJogo(a, b) {
+  if (a.jogo === 'kart') a.rivais = a.rivais.slice(0, 4);
+  a.junto = b.junto = true; b.semente = a.semente;
+  if (a.rivais) b.rivais = a.rivais.slice();
+}
 export function gameView(c, s) {
   const a = atoDe(s);
-  return { type: 'jogo', jogo: s.jogo, semente: s.semente, titulo: fill(a.t, s.v), sub: fill(a.d, s.v), hints: hints(c, a.fx, s.v), ...JOGOS[s.jogo].ver(c, s) };
+  return { type: 'jogo', jogo: s.jogo, junto: !!s.junto, semente: s.semente, titulo: fill(a.t, s.v), sub: fill(a.d, s.v), hints: hints(c, a.fx, s.v), ...JOGOS[s.jogo].ver(c, s) };
 }
 export function runGame(c, s, placar) {
   const J = JOGOS[s.jogo], r = rngOf(c), a = atoDe(s), p = placar || { ...J.sorteia(c, r), auto: true }, out = J.placar(c, r, p, s), v = p.rival ? { ...s.v, mate: p.rival } : s.v;

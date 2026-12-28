@@ -6,10 +6,10 @@ import { HL, HW, tagEnv } from './common.js';
 import { Sky } from './sky.js';
 
 // Área onde a sombra importa: o campo com uma margem (jogadores, bola e gols).
-const BOX = { x0: -HL - 7, x1: HL + 7, z0: -HW - 5, z1: HW + 5 };
-const PLAYER_TOP = 2.6;     // altura até onde a sombra precisa cobrir (cabeça, bola alta)
+// alto: até onde a sombra precisa cobrir (cabeça, bola alta) · dist: do sol ao centro da área ·
+// folga: quanto a câmera de sombra enxerga para cada lado do centro (m).
+const CAMPO = { x0: -HL - 7, x1: HL + 7, z0: -HW - 5, z1: HW + 5, alto: 2.6, dist: 150, folga: 90 };
 const SNAP = 4;             // o tamanho da área muda em degraus de 4 m (não treme ao seguir)
-const DIST = 150;           // distância do sol ao centro da área
 
 const _ndc = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]];
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -30,7 +30,6 @@ export class Lighting {
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
-    sun.shadow.camera.near = DIST - 90; sun.shadow.camera.far = DIST + 90;
     scene.add(sun);
     scene.add(tagEnv(sun.target));
     this.fill = tagEnv(new THREE.DirectionalLight(0xbcd4ff, 0.45));
@@ -40,6 +39,13 @@ export class Lighting {
     this.dir = new THREE.Vector3(-70, 48, 52).normalize(); // do centro para o sol
     this.half = [0, 0];       // meia largura/altura atuais da área de sombra
     this.fit = true;          // false: sombra cobre o campo todo (como antes)
+    this.usaArea();
+  }
+
+  // De que tamanho é o lugar: o estádio ou a caixa de uma quadra.
+  usaArea(area = CAMPO) {
+    this.area = area; this.half[0] = 0;
+    const c = this.sun.shadow.camera; c.near = area.dist - area.folga; c.far = area.dist + area.folga; c.updateProjectionMatrix();
   }
 
   set(p) {
@@ -67,7 +73,7 @@ export class Lighting {
   // arredondado ao tamanho do texel no espaço da luz: andar com a câmera não
   // faz a borda das sombras "ferver".
   update(camera) {
-    const sun = this.sun, sc = sun.shadow.camera;
+    const sun = this.sun, sc = sun.shadow.camera, BOX = this.area;
     // Rotação da câmera de sombra (fixa para uma direção de luz).
     _rot.lookAt(this.dir, _zero, _up);
     _inv.copy(_rot).transpose();
@@ -88,7 +94,7 @@ export class Lighting {
     // Caixa (chão até a altura das cabeças) no espaço da luz.
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
     for (let i = 0; i < 8; i++) {
-      _p.set(i & 1 ? x1 : x0, i & 2 ? PLAYER_TOP : 0, i & 4 ? z1 : z0).applyMatrix4(_inv);
+      _p.set(i & 1 ? x1 : x0, i & 2 ? BOX.alto : 0, i & 4 ? z1 : z0).applyMatrix4(_inv);
       a0 = Math.min(a0, _p.x); a1 = Math.max(a1, _p.x); b0 = Math.min(b0, _p.y); b1 = Math.max(b1, _p.y);
     }
     // Tamanho em degraus, com folga para não alternar entre dois degraus.
@@ -103,7 +109,7 @@ export class Lighting {
     // Centro de volta ao mundo; o sol fica a DIST na direção da luz.
     _p.set(cx, cy, 0).applyMatrix4(_rot);
     sun.target.position.copy(_p);
-    sun.position.copy(_p).addScaledVector(this.dir, DIST);
+    sun.position.copy(_p).addScaledVector(this.dir, BOX.dist);
     sun.target.updateMatrixWorld();
     sun.updateMatrixWorld();
     if (sc.right !== hx || sc.top !== hy) {

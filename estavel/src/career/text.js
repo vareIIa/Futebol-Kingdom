@@ -1,6 +1,6 @@
 // Frases: artigo certo para cada clube e troca de marcadores nos modelos de texto.
 import { teamById } from '../data/teams.js';
-import { NAT_TEAMS } from './nations.js';
+import { guestById } from './nations.js';
 
 const FORMS = {
   a: { o: 'a', do: 'da', no: 'na', ao: 'à', pelo: 'pela' },
@@ -11,7 +11,7 @@ const FORMS = {
 // Veículo ou patrocinador ("o Banco Cofrinho", "a Chuteiras Pé de Vento"): marca é feminina,
 // menos quando o nome começa por uma destas palavras.
 const MALE = /^(Banco|Café|Canal|Diário|Guaraná|Jornal|Portal|Posto|Supermercado) /;
-const infoOf = (id) => teamById(id) || NAT_TEAMS[id] || { name: String(id), art: MALE.test(id) ? 'o' : 'a' };
+const infoOf = (id) => teamById(id) || guestById(id) || { name: String(id), art: MALE.test(id) ? 'o' : 'a' };
 export const teamName = (id) => infoOf(id).name;
 
 // o('mare') "a Maré Alta" · de "da Maré Alta" · em "na" · para "à" · por "pela"
@@ -27,7 +27,7 @@ export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export function fill(s, v, frase = true) {
   const out = s.replace(/\{(\w+):([^|}]*)\|([^}]*)\}/g, (m, k, one, many) => (isPlural(v[k]) ? many : one)).replace(/\{(?:(o|do|no|ao|pelo) )?(\w+)\}/g, (m, art, k) => {
     if (v[k] == null) return m;
-    return art ? form(art)(v[k]) : k === 't' || k === 'u' || k === 'rival' ? teamName(v[k]) : v[k];
+    return art ? form(art)(v[k]) : k === 't' || k === 'u' || k === 'rival' || k === 'coracao' ? teamName(v[k]) : v[k];
   });
   return frase ? out.replace(/(^|[.!?] )([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()) : out;
 }

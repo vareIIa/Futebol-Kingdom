@@ -4,23 +4,24 @@
 // Trocar é mudar a PESSOA da vaga: o objeto Player, o id e a vaga continuam os
 // mesmos (muita coisa guarda o jogador pelo id), só a identidade muda (pid,
 // nome, número, atributos, aparência). O desenho refaz o boneco no evento 'sub'.
-import { PITCH, MATCH, BENCH } from '../config.js';
+import { Math } from '../core/mat.js';
+import { MATCH, BENCH } from '../config.js';
+import { HL, HW } from './campo.js';
 import { dropFns, fnOf } from './tactics.js';
 import { FORMATIONS, formationOf } from './squad.js';
 import { GROUP } from './ledger.js';
 import { estrelasDe } from './skills.js';
 
-const HW = PITCH.halfWidth, HL = PITCH.halfLength;
 // Posição do elenco (docs/contrato.md) → linha do time.
 const LINE = { GOL: 'GK', ZAG: 'DF', LD: 'DF', LE: 'DF', VOL: 'MF', MC: 'MF', MEI: 'MF', PD: 'FW', PE: 'FW', ATA: 'FW' };
 // Função da vaga (squad.js, functionsOf) → posição do elenco; os de lado, por lado.
 const POS = { GK: 'GOL', CB: 'ZAG', FB: ['LE', 'LD'], WB: ['LE', 'LD'], DM: 'VOL', CM: 'MC', AM: 'MEI', WM: ['PE', 'PD'], W: ['PE', 'PD'], ST: 'ATA' };
 
 export const benchMethods = {
-  // Minuto do relógio do jogo, com fração (0 a 90; o acréscimo para em 45 e 90).
-  clock() { return Math.min(this.half === 1 ? 45 : 90, (this.time / this.duration) * MATCH.displayMinutes); },
+  // Minuto do relógio do jogo, com fração (0 a 90; o acréscimo para em 45 e 90). Na quadra, o de verdade.
+  clock() { return this.rua ? this.time / 60 : Math.min(this.half === 1 ? 45 : 90, (this.time / this.duration) * MATCH.displayMinutes); },
   // Minuto de um lance como se fala: 1 a 90.
-  minute() { return Math.min(this.half === 1 ? 45 : 90, Math.floor(this.clock()) + 1); },
+  minute() { return this.rua ? Math.floor(this.time / 60) + 1 : Math.min(this.half === 1 ? 45 : 90, Math.floor(this.clock()) + 1); },
 
   nameOf(p) { return p.name || (this.teams[p.team].names || [])[p.slot] || ''; },
   // Posição da vaga, no código do elenco (não a natural de quem está nela).
@@ -89,7 +90,7 @@ export const benchMethods = {
 
   // Dois do mesmo time trocam de lugar em campo (não gasta substituição).
   swapSlots(team, a, b) {
-    const p = this.players[team * 11 + a], q = this.players[team * 11 + b];
+    const p = this.vaga(team, a), q = this.vaga(team, b);
     if (!p || !q || p === q || p.role === 'GK' || q.role === 'GK' || p.sentOff || q.sentOff || this.phase === 'fulltime') return false;
     const s = p.seat;
     this.sit(p, q.seat); this.sit(q, s);
@@ -108,7 +109,7 @@ export const benchMethods = {
   // Troca pedida: vale na hora com a bola parada; com ela rolando, espera a
   // próxima parada. bi: índice em bench. Devolve false se não pode.
   substitute(team, slot, bi) {
-    const p = this.players[team * 11 + slot], b = this.bench[team][bi];
+    const p = this.vaga(team, slot), b = this.bench[team][bi];
     if (!p || !b || b.used || p.sentOff || this.phase === 'fulltime' || this.subsLeft(team) <= 0) return false;
     if (this.subQueue.some((s) => s.team === team && (s.slot === slot || s.bi === bi))) return false;
     this.subQueue.push({ team, slot, bi });
@@ -125,7 +126,7 @@ export const benchMethods = {
 
   makeSubs() {
     for (const s of this.subQueue.splice(0)) {
-      const p = this.players[s.team * 11 + s.slot], b = this.bench[s.team][s.bi];
+      const p = this.vaga(s.team, s.slot), b = this.bench[s.team][s.bi];
       if (p.sentOff) continue; // expulso antes de a bola parar: a vaga acabou
       const out = { id: p.pid, name: this.nameOf(p), number: p.number };
       b.used = true; this.subsMade[s.team]++;
@@ -140,7 +141,8 @@ export const benchMethods = {
       }
       this.ledger.change(p, out.id);
       this.events.push({ type: 'sub', team: p.team, id: p.id, out, in: { id: p.pid, name: this.nameOf(p), number: p.number } });
-      if (this.lock && p.team === 0 && p.slot === this.lock.slot) this.leaveLock('sub');
+      const u = this.hum[p.team].find((q) => this.soloPlayer(q) === p);
+      if (u) this.leaveLock('sub', u);
     }
   },
 
@@ -151,14 +153,14 @@ export const benchMethods = {
     if (!this.subQueue.length) { this.subWaitT = 0; return; }
     this.subWaitT += dt;
     const o = this.owner, b = this.ball, held = this.subWaitT > BENCH.wait && o && o.role === 'GK' && !this.deadBall && !(o.gkCatchFly > 0);
-    const far = ({ team, slot }) => { const p = this.players[team * 11 + slot]; return p !== o && p !== this.passTarget && Math.hypot(p.x - b.x, p.z - b.z) > BENCH.far; };
+    const far = ({ team, slot }) => { const p = this.vaga(team, slot); return p !== o && p !== this.passTarget && Math.hypot(p.x - b.x, p.z - b.z) > BENCH.far; };
     if (held || (this.subWaitT > BENCH.waitMax && this.subQueue.every(far))) this.makeSubs();
   },
 
   // Uma vez por parada (match.js, fases kickoff e restart).
   benchStop() {
     this.benchDue = false;
-    for (const T of [0, 1]) if (T === 1 || this.demo || this.lock) this.coach(T);
+    for (const T of [0, 1]) if (!this.mando[T]) this.coach(T);
     if (this.subQueue.length) this.makeSubs();
   },
 
@@ -186,14 +188,14 @@ export const benchMethods = {
   // cansaço pesa cada vez mais. Quem acabou de entrar está inteiro e não pede.
   subNeed(p, min) {
     if (p.hurt) return 5;
-    if (p.role === 'GK' || min < BENCH.from || (this.lock && this.lock.stay && p === this.controlled)) return 0;
+    if (p.role === 'GK' || min < BENCH.from || (p.hum && p.hum.lock && p.hum.lock.stay)) return 0;
     const late = (min - BENCH.from) / (90 - BENCH.from); // 0 a 1
     let w = (BENCH.tired - p.fit) * 5 + 0.5 * late;
     if (p.yellow && p.role !== 'FW') w += 0.35;
     w += Math.max(-0.6, (6.2 - this.ledger.rating(p)) * 0.45);
     if (this.score[p.team] < this.score[1 - p.team] && p.role === 'DF') w -= 0.25;
     // O jogador da carreira só sai se estiver mesmo mal ou no limite.
-    if (this.lock && p === this.controlled) w -= BENCH.lockGrace;
+    if (p.hum && p.hum.lock) w -= BENCH.lockGrace;
     return w;
   },
 
@@ -248,8 +250,8 @@ export const benchMethods = {
     const min = Math.floor(this.clock());
     if (min <= this.hurtMin) return;
     this.hurtMin = min;
-    if (!this.real[0] && !this.real[1]) return;
-    const p = this.players[Math.floor(this.rng() * 22)];
+    if (this.rua || (!this.real[0] && !this.real[1])) return;
+    const p = this.players[Math.floor(this.rng() * this.players.length)];
     if (this.rng() < BENCH.hurtStrain * (1.6 - p.fit)) this.injure(p);
   },
 };

@@ -1,46 +1,56 @@
 // Porta de entrada da carreira. As telas importam só daqui; a descrição de cada
 // função, com exemplos, está em docs/carreira.md.
-import { newWorld, startPlayer, startManager } from './flow.js';
+import { newWorld, startPlayer, startManager, startDuo, chama as chamaAlguem } from './flow.js';
 import { clubChoices } from './manager-mode.js';
-import { rngOf } from './rng.js';
 import { ovrAt } from './positions.js';
-import { DIFFICULTY } from '../config.js';
 import * as deals from './deals.js';
+import { acoes, closeLive } from './parceria.js';
 
 // ---------- começar ----------
 
 export const newSeed = () => (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
 // Clubes para o técnico escolher. A mesma semente em newCareer dá o mesmo mundo.
 export const worldPreview = (seed) => ({ seed, clubs: clubChoices(newWorld(seed)) });
-// { mode: 'player' | 'manager', seed, player | manager, clubId, options }
-export function newCareer({ mode, seed = newSeed(), player = null, manager = null, clubId = 'mare', options = {} }) {
+// { mode: 'player' | 'manager' | 'dupla', seed, player | manager | jogadores: [a, b], clubId, options }
+// 'dupla' devolve o mundo dos dois: quem o abre é a Parceria, e a carreira das telas é P.c.
+export function newCareer({ mode, seed = newSeed(), player = null, manager = null, jogadores = null, clubId = 'mare', options = {} }) {
+  if (mode === 'dupla') return startDuo(seed, jogadores, options);
   return mode === 'manager' ? startManager(seed, manager || {}, clubId, options) : startPlayer(seed, player || {}, options);
 }
-export function setOptions(c, o) {
-  if (o.difficulty && DIFFICULTY[o.difficulty]) c.options.difficulty = o.difficulty;
-  if (o.duration) c.options.duration = Math.max(120, Math.min(1200, Math.round(o.duration)));
-  if (o.control === 'jogador' || o.control === 'time') c.options.control = o.control;
-  if (o.scenes === 'completas' || o.scenes === 'resumo') c.options.scenes = o.scenes;
-  return { ...c.options };
-}
+
+// ---------- o que muda a carreira do jogador ----------
+// Na carreira de um, a função de sempre; numa vista ligada a uma Parceria, a mesma chamada vira ordem.
+export const {
+  advance, naoTerminei, choose, playScene, playGame, applyMatch, simulateMatch, answerRetire, skipTo, autoStep, setOptions,
+  setTraining, askChance, setHire, buyAsset, claimMark, signOffer, declineOffer, negotiate, askRenewal, askOut,
+  doAct, junto, visit, buy, use, sell, wear, barber, markRead, reply, post,
+  marcaNoMural, sugereNoMural, tocaSemana, resolveSemana, viraSemana, largaMural, esperaProposta, compraNaFeira, gastaPonto,
+} = acoes;
+
+// ---------- carreira em dupla ----------
+export { Parceria } from './parceria.js';
+export { separa, podeChamar } from './flow.js';
+// Carreira de um que passa a ser de dois: devolve o mundo da dupla, e a de um fica como estava.
+export const chama = (c, jogador, semente = newSeed()) => chamaAlguem(c, jogador, semente);
+export { duplaView } from './duo.js';
 
 // ---------- andamento ----------
-export { now, advance, choose, playScene, playGame, matchSpec, applyMatch, simulateMatch, openLive, playLive, liveView, subLive, tacticsLive, closeLive, answerRetire, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
-export { skipTo, autoStep } from './auto.js';
+export { closeLive };
+export { now, matchSpec, openLive, playLive, liveView, subLive, tacticsLive, becomeManager, takeJob, retrospect, VERSION, DEFAULT_OPTIONS } from './flow.js';
 
 // ---------- jogador ----------
-export { creationOptions, previewPlayer, nameAllowed, setTraining, trainingOptions, chanceView, askChance, hiresView, setHire, assetsView, buyAsset, marksView, claimMark, meView } from './player-mode.js';
-export { signOffer, declineOffer } from './flow.js';
-export { negotiate, askWeight } from './deals.js';
+export { creationOptions, previewPlayer, nameAllowed, trainingOptions, chanceView, hiresView, assetsView, marksView, meView } from './player-mode.js';
+export { askWeight } from './deals.js';
 // Propostas abertas, de qualquer tipo (a renovação pedida fica aqui até assinar ou recusar).
 export const myOffers = (c) => c.me.offers.map((o) => deals.offerView(c, o));
-export const askRenewal = (c) => deals.askRenewal(c, rngOf(c));
-export const askOut = (c, kind) => deals.askOut(c, kind);
 
 // ---------- vida fora de campo ----------
 export {
-  lifeView, cityView, placeView, doAct, visit, shopView, buy, use, sell, paintCost, closetView, wear, outfit, barberBill, barber, phoneView, chatView, markRead, reply, bankView, feedView, post, storyView,
+  lifeView, cityView, placeView, shopView, paintCost, closetView, outfit, barberBill, phoneView, chatView, bankView, feedView, storyView,
 } from './vida.js';
+
+// ---------- terra batida: o bairro antes do contrato ----------
+export { feiraView } from './rua.js';
 
 // ---------- técnico ----------
 export { lineupView, setLineup, setTactics, squadTraining, setSquadTraining, academyView, promote, dropYouth, bossView } from './manager-mode.js';

@@ -1,3 +1,5 @@
+import { Math } from '../core/mat.js';
+
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Transição suave de 0 a 1 entre a e b.

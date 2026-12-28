@@ -1,6 +1,9 @@
 // O jogador da carreira: criação, atributos, valor, salário, especialidades e a
 // ficha que as telas leem.
+import { eVista, outro } from './duo.js';
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { POS, ATTR_KEYS, GK_KEYS, ATTR_LABELS, overallExact, toSim } from './positions.js';
+import { sorteiaJeito } from '../sim/attributes.js';
 import { clamp, round, int, chance, pick, gauss, hash } from './rng.js';
 import { rollName } from './names.js';
 
@@ -48,6 +51,19 @@ export function rollAttrs(r, pos, ovr, { pace = null, spread = 3.2 } = {}) {
   }
   if (pace != null && pos !== 'GOL') for (const k of ['pace', 'accel']) a[k] = cent(clamp(a[k] * 0.35 + (pace + (lean[k] || 0)) * 0.65, 5, 97));
   return fitOverall(a, pos, ovr);
+}
+
+// O jeito dele em campo (sim/attributes.js): veloz, maestro, pivô... A nota geral fica a mesma. Sai dos números
+// já sorteados, e não de r, para o resto do mundo nascer igual. Devolve quanto ele é mais alto que os da posição (m).
+const JEITO = 62; // pontos da carreira por 1 do jeito
+function comJeito(attrs, pos, ovr) {
+  let u = 0;
+  for (const k in attrs) u += attrs[k] * 7.31;
+  const j = sorteiaJeito(() => u % 1, POS[pos].role, POS[pos].side);
+  if (!j) return 0;
+  for (const k in j) if (attrs[k] !== undefined) attrs[k] = cent(clamp(attrs[k] + j[k] * JEITO, 5, 97));
+  fitOverall(attrs, pos, ovr);
+  return j.alto;
 }
 
 export const PERSONALITIES = {
@@ -116,14 +132,14 @@ export function makePlayer(r, { id, year, pos, ovr, age, club = null, last = nul
   const P = POS[pos];
   const n = rollName(r, { last, taken });
   if (taken) taken.add(n.name);
-  const attrs = rollAttrs(r, pos, ovr, { pace });
+  const attrs = rollAttrs(r, pos, ovr, { pace }), alto = comJeito(attrs, pos, ovr);
   const left = P.side < 0 ? 0.68 : P.side > 0 ? 0.08 : 0.2;
   const t = talent == null ? r() * r() : talent; // a maioria fica longe do teto; poucos são joia
   const near = Object.keys(P.near);
   const p = {
     id, first: n.first, last: n.last, nick: n.nick, name: n.name, born: year - age,
     pos, alt: near.length && chance(r, 0.35) ? [near[int(r, 0, Math.min(1, near.length - 1))]] : [],
-    foot: r() < left ? 'L' : 'R', weak: clamp(Math.round(2.6 + gauss(r) * 0.9), 1, 5), height: round(P.h[0] + (P.h[1] - P.h[0]) * (r() + r()) / 2, 2),
+    foot: r() < left ? 'L' : 'R', weak: clamp(Math.round(2.6 + gauss(r) * 0.9), 1, 5), height: round(clamp(P.h[0] + (P.h[1] - P.h[0]) * (r() + r()) / 2 + alto, P.h[0], P.h[1]), 2),
     stars: starsFor(attrs.dribbling, pos), look: { seed: hash(id, n.name) % 1000000 },
     per: pick(r, PER_KEYS), traits: [], attrs, ovr: Math.round(overallExact(attrs, pos)),
     pot: clamp(Math.round(ovr + roomFor(age) * t + r() * 2), Math.round(ovr), 96),
@@ -139,7 +155,8 @@ export function makePlayer(r, { id, year, pos, ovr, age, club = null, last = nul
 
 // Arredonda como gente: 47.310 vira 47.500.
 export function nice(v) {
-  const k = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
+  let k = 1;
+  while (v >= k * 100) k *= 10;
   return Math.round(v / (k / 2)) * (k / 2);
 }
 // Salário por mês que o mercado paga por essa nota.
@@ -186,7 +203,7 @@ export function playerView(c, p) {
     morale: Math.round(p.morale), moraleLabel: moraleLabel(p.morale), form: round(p.form, 1), energy: Math.round(p.energy),
     injury: p.inj ? { ...p.inj } : null, suspended: p.ban, yellows: p.yel, listed: p.listed || null,
     league: statView(p.lg), cup: statView(p.cp), career: { apps: p.tot[0], goals: p.tot[1], assists: p.tot[2] },
-    isMe: !!(c.me && c.me.id === p.id),
+    isMe: !!(c.me && c.me.id === p.id), ...(eVista(c) ? { parceiro: outro(c).me.id === p.id } : null),
   };
 }
 

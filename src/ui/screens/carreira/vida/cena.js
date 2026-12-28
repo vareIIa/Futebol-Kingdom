@@ -9,13 +9,15 @@ import { esc, nav, nameLines } from '../../../kit.js';
 import { hex, contrast, INK, PAPER } from '../../../theme.js';
 import { temaDaHora } from '../../../palco.js';
 import { beats, custas, efeito, narrow } from '../pecas.js';
-import { COR, elenco, eu, foto } from './elenco.js';
+import { COR, elenco, eu, euNo, foto } from './elenco.js';
 import { aviso } from './comum.js';
+import { comoEle } from '../dupla/pecas.js';
 
 const LETRAS = 54; // por segundo
-const TOM = { mae: 208, duda: 335, nonato: 104, marlene: 188, binho: 168, agente: 122, capitao: 114, joia: 150, coach: 108, eu: 140, medica: 214, instrutor: 118, colega: 132, garoto: 246 };
+const TOM = { mae: 208, duda: 335, nonato: 104, marlene: 188, binho: 168, agente: 122, capitao: 114, joia: 150, coach: 108, olheiro: 127, eu: 140, medica: 214, instrutor: 118, colega: 132, garoto: 246 };
 // Onde cada um fica no plano de todos: [x, z, giro], pela ordem da cena.
 const MARCAS = { 1: [[0, 0, 0.3]], 2: [[-0.46, 0, 0.5], [0.46, 0, -0.5]], 3: [[-0.74, 0.05, 0.6], [0.02, -0.3, 0], [0.78, 0.05, -0.6]] };
+const A_SOS = new Set(['casa', 'quarto', 'sala', 'estudio', 'escritorio']); // conversa de um só
 const calmo = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 export function registerCena(flow, app, run) {
@@ -96,11 +98,15 @@ export function registerCena(flow, app, run) {
 
   // ---------- palco ----------
 
+  // Em dupla, o parceiro que está vendo a mesma cena aparece nela, por último na fila.
+  const comigo = ({ s, quadro: q }) => { const D = run.dupla, dele = D && D.junto && D.P.dele.queue[0]; return !!dele && dele.type === 'scene' && dele.id === s.id && q.gente.includes('eu') && q.gente.length < 3 && !A_SOS.has(q.lugar); };
   const olhos = (m) => (m.height ? m.height * 0.925 : 1.6);
   // Na pergunta ele se vira para as respostas.
   const ESCOLHE = { yaw: 0.42, olha: { x: 1.9, y: 1.52, z: 2.2 } };
   function gente(p) {
-    const { quadro, s } = p, marcas = MARCAS[quadro.gente.length], lista = quadro.gente.map((quem) => elenco(run, quem, s, quadro.lugar));
+    const { quadro, s } = p, lista = quadro.gente.map((quem) => elenco(run, quem, s, quadro.lugar));
+    if (comigo(p)) lista.push(euNo(comoEle(run), quadro.lugar));
+    const marcas = MARCAS[lista.length];
     return lista.map((m, i) => {
       const [x, z, yaw] = marcas[i], outro = lista.length === 1 ? null : lista.length === 2 ? 1 - i : i === 1 ? 0 : 1;
       // Conversam olhando um para o outro, meio virados para nós, como no teatro.
@@ -109,7 +115,7 @@ export function registerCena(flow, app, run) {
   }
   // Plano de todos para abrir, narrar e ouvir voz de fora; fechado em quem fala no resto.
   function plano(p) {
-    const n = p.quadro.gente.length, eu_ = p.quadro.gente.indexOf('eu'), alvo = p.fala.quem ? p.quadro.gente.indexOf(p.fala.quem) : -1;
+    const n = p.quadro.gente.length + (comigo(p) ? 1 : 0), eu_ = p.quadro.gente.indexOf('eu'), alvo = p.fala.quem ? p.quadro.gente.indexOf(p.fala.quem) : -1;
     if (p.fase === 'pergunta') return { view: 'fala', alvo: eu_, side: narrow() ? -0.27 : -0.2, up: 0.02 };
     if (alvo < 0 || (!p.pos && p.fase === 'falas')) return { view: 'dois', alvo: 0, side: 0, up: 0.02 };
     return { view: 'fala', alvo, side: Math.sign(MARCAS[n][alvo][0]) * 0.1, up: 0.02 }; // sobra tela para onde ele olha
@@ -161,7 +167,7 @@ export function registerCena(flow, app, run) {
     extra: (p) => {
       if (p.fase === 'pergunta') return p.s.breve ? { west: { label: 'Ver a cena', run: () => { p.s = { ...p.s, breve: false }; comeca(p, true); flow.replace('car-cena', p); } } } : {};
       if (p.fase === 'depois') return {};
-      return { west: { label: 'Só o resumo', run: () => { K.setOptions(run.c, { scenes: 'resumo' }); flow.toast('As próximas cenas vêm em resumo. Para voltar atrás: celular, História.', { seconds: 5 }); pula(p); } } };
+      return { west: { label: 'Só o resumo', run: () => { K.setOptions(run.c, { scenes: 'resumo' }); flow.toast(`As próximas cenas vêm em resumo. ${run.c.me.rua ? 'Para assistir a uma inteira: Ver a cena.' : 'Para voltar atrás: celular, História.'}`, { seconds: 5 }); pula(p); } } };
     },
     hints: (p, el, base) => base.filter((h) => h.btn !== 'turn'),
     turn: () => {},

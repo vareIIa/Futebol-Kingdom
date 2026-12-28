@@ -12,7 +12,7 @@ const TRIANGLE = ps('Triângulo', '<path d="M12 5l8 13H4z"/>');
 export const LABELS = {
   keyboard: {
     move: 'WASD', sprint: 'Shift', pass: 'J', through: 'I', shoot: 'K', lob: 'L',
-    skill: 'U', close: 'H', switch: 'L', start: 'Enter', finesse: 'O', chip: 'P', pause: 'Esc',
+    skill: 'U', close: 'H', switch: 'L', start: 'Enter', finesse: 'O', chip: 'P', moral: 'F', pause: 'Esc',
     // Menus.
     ok: 'Enter', back: 'Esc', north: 'R', west: 'F', prev: 'Q', next: 'E', pageUp: 'PgUp', pageDown: 'PgDn', turn: 'Z X', zoom: 'T', nav: '↑ ↓ ← →', horiz: '← →',
     // Dirigindo.
@@ -22,24 +22,26 @@ export const LABELS = {
   },
   xbox: {
     move: 'Analógico esquerdo', sprint: 'RT', pass: 'A', through: 'Y', shoot: 'B', lob: 'X',
-    skill: 'Analógico direito', close: 'LT', switch: 'LB', start: 'Menu', finesse: 'RB', chip: 'LB', pause: 'View',
+    skill: 'Analógico direito', close: 'LT', switch: 'LB', start: 'Menu', finesse: 'RB', chip: 'LB', moral: 'R3', pause: 'View',
     ok: 'A', back: 'B', north: 'Y', west: 'X', prev: 'LB', next: 'RB', pageUp: 'LT', pageDown: 'RT', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
     steer: 'LS', gas: 'RT', brake: 'LT', look: 'B', mira: 'LS', cima: '↑', baixo: '↓',
   },
   ps: {
     move: 'Analógico esquerdo', sprint: 'R2', pass: CROSS, through: TRIANGLE, shoot: CIRCLE, lob: SQUARE,
-    skill: 'Analógico direito', close: 'L2', switch: 'L1', start: 'Options', finesse: 'R1', chip: 'L1', pause: 'Share',
+    skill: 'Analógico direito', close: 'L2', switch: 'L1', start: 'Options', finesse: 'R1', chip: 'L1', moral: 'R3', pause: 'Share',
     ok: CROSS, back: CIRCLE, north: TRIANGLE, west: SQUARE, prev: 'L1', next: 'R1', pageUp: 'L2', pageDown: 'R2', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
     steer: 'LS', gas: 'R2', brake: 'L2', look: CIRCLE, mira: 'LS', cima: '↑', baixo: '↓',
   },
   nintendo: {
     move: 'Analógico esquerdo', sprint: 'ZR', pass: 'B', through: 'X', shoot: 'A', lob: 'Y',
-    skill: 'Analógico direito', close: 'ZL', switch: 'L', start: '+', finesse: 'R', chip: 'L', pause: '−',
+    skill: 'Analógico direito', close: 'ZL', switch: 'L', start: '+', finesse: 'R', chip: 'L', moral: 'R3', pause: '−',
     // Botão pela posição: o de baixo (B) confirma, o da direita (A) volta.
     ok: 'B', back: 'A', north: 'X', west: 'Y', prev: 'L', next: 'R', pageUp: 'ZL', pageDown: 'ZR', turn: 'RS', zoom: 'R3', nav: 'LS', horiz: '← →',
     steer: 'LS', gas: 'ZR', brake: 'ZL', look: 'A', mira: 'LS', cima: '↑', baixo: '↓',
   },
 };
+// O jeito de escrever os botões do dispositivo da última entrada (input.js, onDeviceChange).
+export const familyOf = (info) => (info.kind === 'pad' && LABELS[info.family] ? info.family : 'keyboard');
 export const DEVICE_NAMES = { keyboard: 'Teclado', xbox: 'Xbox', ps: 'PlayStation', nintendo: 'Nintendo' };
 
 const ROUND = new Set(['pass', 'through', 'shoot', 'lob', 'ok', 'back', 'north', 'west', 'look']);
@@ -96,6 +98,10 @@ export function controlSections(family = 'keyboard') {
       [g('finesse'), 'Segure: companheiro pressiona'],
       [g('switch'), 'Trocar de jogador'],
     ]],
+    ['Na quadra', [
+      [g('moral'), 'Bola quente, com a Moral cheia: o gol vale 2'],
+      [g('pass'), 'Sem companheiro livre: tabela na parede'],
+    ]],
     ['Bola parada', [
       [g('move'), 'Mirar'],
       [g('shoot'), 'Falta e pênalti (segure para mais força)'],
@@ -112,15 +118,3 @@ export function controlSections(family = 'keyboard') {
     ]],
   ];
 }
-
-// Ajuda curta da partida, conforme a situação: [[botão, ação], ...].
-export const TIPS = {
-  ball: [['pass', 'Passe'], ['through', 'Profundidade'], ['lob', 'Lançamento'], ['shoot', 'Chute'], ['skill', 'Drible'], ['sprint', 'Correr']],
-  // Carreira de jogador, com a bola num companheiro: os botões pedem.
-  ask: [['pass', 'Pedir no pé'], ['through', 'Pedir na frente'], ['lob', 'Pedir pelo alto'], ['shoot', 'Mandar chutar']],
-  noball: [['pass', 'Bote'], ['shoot', 'Carrinho'], ['close', 'Cercar'], ['finesse', 'Pressão'], ['switch', 'Trocar']],
-  corner: [['move', 'Mirar'], ['lob', 'Cruzamento'], ['pass', 'Curto']],
-  freekick: [['move', 'Mirar'], ['shoot', 'Chute'], ['pass', 'Passe'], ['lob', 'Cruzamento']],
-  penalty: [['move', 'Mirar'], ['shoot', 'Bater (segure)'], ['finesse', 'Colocado']],
-  throwin: [['move', 'Mirar'], ['pass', 'Curto'], ['lob', 'Longo']],
-};

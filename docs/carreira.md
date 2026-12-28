@@ -23,6 +23,7 @@ Em `tools/carreira.html?teste&texto` dá para jogar uma carreira em texto e ver 
 A carreira anda de **parada** em parada. `now(c)` diz qual é a atual; a tela mostra e chama a função que a resolve; aí `now(c)` já é a próxima. Treino, jogos dos outros, contas, propostas e virada do ano acontecem sozinhos entre uma parada e outra.
 
 ```
+na rua:   scene → [ scene? → mural → rua-jogo × (0 a 3) → placar → offers? ] × (até 16) → scene → tryout → offers → a linha de baixo
 jogador:  scene → tryout → offers → [ callup? → week → scene ou event? → match (qua)? → match (dom)? → offer? ] × 28 → season → retire? → offers? → próximo ano
 técnico:                    [ week → event? → match (qua)? → match (dom)? → bids? jobs? ] × 28 → season → fired? jobs? → próximo ano
 ```
@@ -30,7 +31,10 @@ técnico:                    [ week → event? → match (qua)? → match (dom)?
 | `type` | O que é | Como resolver |
 |---|---|---|
 | `tryout` | Peneira: primeira partida, do personagem num time de coletes | `matchSpec` + `applyMatch`, ou `simulateMatch` (pular) |
-| `offers` | Precisa assinar com alguém (`must: true`). `reason`: `'primeiro'` ou `'livre'` (contrato acabou) | `negotiate` à vontade, depois `signOffer` |
+| `mural` | Fase do bairro: a semana a preencher com até três cartazes (`docs/terra-batida.md`) | `marcaNoMural`, `sugereNoMural` à vontade, depois `tocaSemana` (joga), `resolveSemana` (só o resultado) ou `largaMural` (peneira aberta) |
+| `rua-jogo` | Fase do bairro: o jogo de um cartaz | igual a `tryout` |
+| `placar` | Fase do bairro: o resumo da semana. `pontos`: os que há para gastar · `adiante`: o que vem depois (`'mural'`, `'cedo'`, `'teste'`, `'peneira'`) | `gastaPonto` à vontade, depois `viraSemana` |
+| `offers` | Precisa assinar com alguém (`must: true`). `reason`: `'primeiro'`, `'cedo'` (um clube ligou para o bairro), `'teste'` (depois do teste no clube do olheiro) ou `'livre'` (contrato acabou) | `negotiate` à vontade, depois `signOffer`. Com `espera: true`, também `esperaProposta`: volta ao mural |
 | `week` | A central: treino, escalação, mercado, consultas | `advance` |
 | `callup` | Convocado para a seleção (`first: true` na primeira vez) | `advance` |
 | `event` | Acontecimento com escolha | `choose(c, index)` |
@@ -74,7 +78,7 @@ function step() {
 | `newCareer({ mode, seed, player \| manager, clubId, options })` | `c` |
 | `setOptions(c, { difficulty, duration, control, scenes })` | as opções em vigor. `control`: `'jogador'` (só o personagem) ou `'time'`. `scenes`: `'completas'` ou `'resumo'` |
 
-`player`: `{ first, last, nick, number, pos, style, foot: 'L'|'R', height, celebration, look }`. `manager`: `{ first, last, nick, look }`. Aceitam o personagem salvo inteiro; o que sobra é ignorado. `celebration` vai para o `squad` da partida. O nome na camisa é o apelido; sem ele, nome e sobrenome.
+`player`: `{ first, last, nick, number, pos, style, foot: 'L'|'R', height, celebration, look }`. `manager`: `{ first, last, nick, look }`. Aceitam o personagem salvo inteiro; o que sobra é ignorado. `comeco: 'rua'` começa no mural do bairro, sem clube (`docs/terra-batida.md`); sem ele, na peneira. `coracao`: o id do time do coração, ou `null`. `celebration` vai para o `squad` da partida. O nome na camisa é o apelido; sem ele, nome e sobrenome.
 
 Para o técnico, use em `newCareer` a **mesma semente** da prévia: o mundo é o mesmo que a tela mostrou.
 
@@ -105,7 +109,7 @@ Posições: `GOL ZAG LD LE VOL MC MEI PD PE ATA`; nomes em `POS[id].label`. Nota
   home: { id: 'lua', name: 'Lua Nova', short: 'LUA' }, away: { ... }, mine: 1,        // 0 casa, 1 fora, null se não é do usuário
   neutral: false, venue: 'Estádio Meia-Noite', derby: null | 'Clássico do Litoral',
   played: false, score: null | [casa, fora], pens: null | [4, 3], people: 0,
-  goals: [{ min: 22, team: 0, id, name: 'Correnteza', assist: null | 'nome', own: false }] }
+  goals: [{ min: 22, team: 0, id, name: 'Correnteza', assist: null | 'nome', own: false, vale: 1 | 2 }] }
 ```
 
 `comp.id`: `D1` Liga Pindorama, `D2` Liga do Acesso, `CUP` Copa Bola de Meia, `FRI` amistoso, `NAT` seleção, `TRY` peneira. `home.id` e `away.id` servem em `teamById` para escudo e cores, menos em `NAT` e `TRY`, cujos times vêm prontos dentro de `matchSpec`.
@@ -220,7 +224,7 @@ app.startMatch({ ...spec, poster, quit, endScreen });
 const out = K.applyMatch(c, session.report());     // report com context; minute < 90: o resto é simulado
 ```
 
-Entrando do banco, `startMinute` e `startScore` já trazem a parte simulada. `applyMatch` recusa (`ok: false`) o resultado de outro jogo.
+Fora do estádio, o pedido traz `campo` (`'onze@terrao'`: modo e lugar de `data/campos.js`) e `hora`. Nos jogos curtos vêm também `regra` e um elenco de cinco ou de três, sem banco; largado no meio, o jogo termina na conta a partir de `segundos`. Entrando do banco, `startMinute` e `startScore` já trazem a parte simulada. `applyMatch` recusa (`ok: false`) o resultado de outro jogo.
 
 **Simular de uma vez:** `K.simulateMatch(c)`, mesmo retorno.
 
@@ -248,8 +252,10 @@ const out = K.closeLive(c, L);           // completa até os 90 e aplica
         objectives: [{ id, need, label, reward, done }], trust: [45, 49], fans: [40, 43], cash: 414, morale: 72, energy: 70,
         learned: [{ id: 'dribbling', label: 'Drible', amount: 'um pouco' | 'bem' | 'muito' }] },     // o que vai entrar no treino da semana
   board: { result: 'V', board: [69, 72] },                   // técnico, no lugar de me
-  tryout: { points: 35, label: 'Passou raspando', text, rating, goals, assists } }                   // só na peneira
+  tryout: { points: 35, label: 'Passou raspando', text, rating, goals, assists } }                   // só na peneira; no clube do olheiro, também club e caderno (os pontos que as anotações já valiam)
 ```
+
+Num `rua-jogo` a parada traz ainda `{ k, nome, desc, quando: 'Terça, 20h', fase, curto, campo: { modo, lugar, hora }, regra, pede: null | { id, diz, meta }, notas, xp, paga, fama, cansa, folego, semPar }`. Depois dele, no lugar de `me`, vem `rua`: `{ k, nome, rival, placar, pens, res: 'V' | 'E' | 'D', nota, gols, passes, dribles, minutos, fase, frase, sobe, xp, paga, fama: [antes, depois], pancada, pede: null | { id, diz, meta, cumpriu }, anotou, campeao, xpAgora, custo, notas, folego, cash }`.
 
 **Jogado e simulado valem o mesmo, em qualquer duração.** Uma partida em campo tem de 3 a 15 minutos de verdade, e a simulada conta noventa. Quem acerta as contas é `src/career/volume.js`:
 
@@ -278,6 +284,18 @@ A evolução por atributo aparece no treino seguinte (`meView().report`), que ju
 - `'retirada'`: o clube desistiu; a proposta sumiu.
 
 Tudo é uma conta só: dá para trocar luvas por salário, multa menor por salário menor, papel por dinheiro. A paciência (`patience`, começa em 3) acaba em três pedidos ruins. `askWeight(c, id, termos)` diz o peso do pedido perto da proposta na mesa (1 = igual), para o diretor reagir enquanto a pessoa mexe nas cláusulas. `signOffer(c, id)` e `declineOffer(c, id)` devolvem `{ ok, message }`. Em `offers`, assinar já segue para a próxima parada.
+
+### `mural`
+
+```js
+{ type: 'mural', semana: 3, semanas: 16, nivel, xp, custo, pontos, fama, degrau, proximo: { em, nome }, cash, folego, ovr, coracao, copa, chave,
+  grupos: [{ id: 'drible', nome: 'Drible', value, was }, ...6], notas: [{ t: 'Partiu para cima', nota, rival, s, k }], fichas, gear, grupoSugerido, livre: 36,
+  cartazes: [{ id: 'futsal', nome, linhas, onde, quando, desc, xp, paga: [40, 40], fama, cansa, ganha: [{ id, nome, v }], aberto, why, vaga, marcados: [0], olho: null | turno,
+               pede: null | { id, diz, meta }, banco, rivais, semPar: null | { nome, preco, efeito }, ficha }, ...6],
+  turnos: [{ t: 0, nome: 'Terça', hora: null | '20h', k: null | 'futsal', titulo, onde, foco, olho, chega: 86 }, ...3] }     // chega: o fôlego com que o plano o deixa no turno
+```
+
+`marcaNoMural(c, id, { t, foco })` marca (sem `t`, no primeiro turno livre; `foco` só no treino); com `id` `null`, solta o turno `t`. `feiraView(c)` e `compraNaFeira(c, id)` são a feira de sábado, aberta enquanto o mural está na tela. O `placar` traz os mesmos números e `linhas`, uma por turno, no formato de `rua` do pós-jogo.
 
 ### `scene`
 
@@ -331,7 +349,7 @@ Premiado: `{ id, name, club, clubName, pos, age, ovr, me, value }`. Rótulos em 
 | `goalScorers(c, div, n)` | `{ goals, assists, rating, clean }`: listas de `{ id, name, club, clubName, pos, age, ovr, me, value, apps }` |
 | `news(c, n)` | `{ y, w, date: '25/04', kind, title, text, player?, clubs? }`. `kind`: `jogo, mercado, clube, voce, premio, selecao, geral` |
 | `history(c)` | anos anteriores: campeões, tabelas e prêmios |
-| `teamOf(id)` | time com `kit` e escudo: de clube, da seleção, das adversárias dela (`fixture.home.id`) e dos dois times da peneira |
+| `teamOf(id)` | time com `kit` e escudo: de clube, da seleção, das adversárias dela (`fixture.home.id`), dos dois times da peneira, dos times do bairro e do time de baixo de um clube (`'base:mare'`) |
 
 **Ficha do jogador:** `{ id, name, first, last, nick, fullName, age, pos, posLabel, alt, number, foot, footLabel, weakFoot: 1..5, height, stars: 1..5, look, ovr, pot, personality: { id, label, desc }, traits: [{ id, label, desc }], attrs: [{ id, label, value, bar, main }], clubId, clubName, loanFrom, wage, until, release, value, role, morale, moraleLabel, form, energy, injury: null | { name, level: 'leve'|'média'|'grave'|'gravíssima', weeks }, suspended, yellows, listed, league, cup, career: { apps, goals, assists }, isMe }`. `main: true` marca os atributos que contam na nota da posição.
 
@@ -361,3 +379,38 @@ Salve depois de cada parada resolvida e ao sair da central: leva poucos milisseg
 **A tela escreve:** títulos e botões, nomes de aba, unidade ao lado do número (`fôlego`, `por mês`), estado vazio ("Nenhuma proposta esta semana") e as explicações da primeira vez.
 
 Clube em frase precisa de artigo, e oito dos vinte estão no plural: `teamById(id).art` é `'a'`, `'o'` ou `'os'`.
+
+---
+
+## 8. Em dupla
+
+Dois jogadores no mesmo mundo e no mesmo clube, cada um na sua máquina. As regras e a rede estão em `docs/multiplayer.md`, seção 8; para as telas, `c` é `P.c` e as chamadas são as de sempre.
+
+```js
+const M = K.newCareer({ mode: 'dupla', jogadores: [fichaA, fichaB], options });   // ou K.chama(c, fichaB); ou loadCareer(vaga): { dupla: true, eu, M, pend }
+const P = new K.Parceria({ elo, eu, M });                                         // no convidado, M: null
+P.onestado = (e) => { if (e === 'junto' && !run.c) { run.c = P.c; step(); } };
+P.onmuda = (ordem, saida) => redesenha(ordem, saida);                             // o outro fez alguma coisa
+K.buy(run.c, 'carro', id);                                                        // igual: a resposta vem na hora
+```
+
+| Parada | De quem | O que muda |
+|---|---|---|
+| `scene`, `event`, `jogo`, `week`, `callup`, `season`, `retire` | de cada um | Um não espera o outro. `advance` na `week` é o "terminei" |
+| `match`, `tryout`, `rua-jogo` | dos dois | `role` é o papel de quem pergunta; `roles`, o dos dois. Um só chama `simulateMatch` ou cada um entrega o seu `applyMatch` |
+| `offers`, `offer` | dos dois | Os mesmos clubes para os dois, com o salário de cada um. `sim`: eu já assinei; `dele`: o outro já assinou. Vale com as duas assinaturas |
+| `mural`, `placar` | dos dois | O plano é um só. `tocaSemana`, `resolveSemana`, `viraSemana` e `largaMural` valem quando os dois pedem a mesma |
+| `espera` | minha | `{ por, falta, volta, quer }`: quem falta, em que parada ele está, se `naoTerminei` ainda desfaz, e o que eu escolhi (`'toca'`, `'resolve'`, `'vira'`, `'larga'`, `'espera'`, `'segue'`, `'assina'`) |
+| `sozinho` | minha | `{ por }`: o outro parou de jogar. `K.separa(run.c)` dá a carreira de um, do mesmo ponto |
+
+Numa parada dos dois, `dele` traz o que o outro já escolheu. O retorno de `applyMatch` e de `simulateMatch` ganha `dupla: { entrosa: [antes, depois], passes, manchete }`, ou `null` se não jogaram juntos.
+
+| Função | Para quê |
+|---|---|
+| `duplaView(c)` | `{ entrosa, label, jogos, passes: { meus, dele }, ele: { id, name, look, pos, ovr, num, folgas, parou } }`; `null` na carreira de um |
+| `naoTerminei(c)` | Volta atrás no "terminei" e nas escolhas a dois, enquanto o outro não respondeu |
+| `junto(c, id, modo)` | Programa da cidade com os dois: cada um paga a sua folga e o seu custo. Sobe o entrosamento uma vez por semana |
+| `separa(c)` | Cópia só de quem pede, como carreira de um jogador. A da dupla não muda |
+| `podeChamar(c)`, `chama(c, ficha)` | `{ ok, motivo }`; e o mundo da dupla, de uma carreira de um que já existe (`null` se não dá agora) |
+
+Fica de fora: empréstimo, o modo de controlar o time inteiro e virar técnico (só depois de separar). Na lista de vagas a dupla vem com `{ dupla: true, id, n, eu, parou, ele: { name, look, pos, number, ovr, height, foot } }`.

@@ -1,22 +1,24 @@
-// Fase de gol: a comemoração anda em campo. Quem marcou corre para a bandeira de
+// Fase de gol. Sem comemoração (o padrão), quem marcou solta o embalo e volta trotando, e a bola
+// vai logo para o meio. Com ela (Match, comemora), a festa anda em campo: quem marcou corre para a bandeira de
 // escanteio (ou a lateral) mais perto, freia e faz a comemoração dele virado para a
 // câmera; os companheiros chegam cada um de um jeito, na ordem em que estão perto;
 // os de longe se abraçam em dupla; quem sofreu freia, anda um pouco de cabeça baixa
 // e para. Ninguém sai do campo e a bola fica na rede. Métodos da partida (match.js
 // chama updateCelebration); o desenho é de render/anim/gestures/celebrate.js.
 //
-// Campos (player.js): p.celeb ('scorer' | 'mate' | 'down'), p.celebKind (id em
+// Campos (player.js): p.celeb ('scorer' | 'mate' | 'down'; '' sem comemoração), p.celebKind (id em
 // CELEBRATIONS; o companheiro leva a de quem marcou), p.celebPhase ('levanta' | 'run' | 'slide' |
 // 'stop', só de quem marcou), p.celebT (s desde o gol, ou desde que levantou: quem chutou
 // caindo primeiro fica em pé, e a fase dura mais celebAtraso), p.celebS (s desde que parou),
 // p.celebRole (jeito do companheiro) e p.celebQ (id de quem ele procura).
-import { PITCH, PLAYER, MATCH } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, MATCH } from '../config.js';
+import { HL, HW } from './campo.js';
 import { angleDiff, clamp, stepLength } from './util.js';
 import { attackDir } from './sides.js';
 import { updateQueda } from './queda.js';
 import { atePe, updateAcro } from './acrobatics.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 // As comemorações, na ordem da tela de criação. player.celebration (elenco) escolhe.
 export const CELEBRATIONS = [
   { id: 'aviao', label: 'Avião' },
@@ -39,23 +41,25 @@ const SHOW = { aviao: 0, joelho: 0.7, soco: 0.4, ceu: 0.9, abraco: 0, escudo: 0.
 const ROLES = ['abraca', 'lado', 'pula', 'cabeca', 'aponta', 'palmas'];
 const GAP = { abraca: 0.4, lado: 0.46, pula: 1.15, cabeca: 0.62, aponta: 2.1, palmas: 1.7 }; // distância de cada jeito (m)
 const IN = 1.5; // folga das linhas para quem corre
+const VOLTA = 12; // sem comemoração: para onde quem marcou começa a voltar (m)
 
 export const celebrationMethods = {
   // Gol de `team`; lt: último a tocar na bola.
   startCelebration(team, lt) {
     let sc = lt && lt.team === team && lt.role !== 'GK' && !lt.sentOff ? lt : null;
     if (!sc) sc = this.nearestOutfield(team, this.ball.x, this.ball.z, null); // gol contra: o mais perto
-    this.celebBy = sc ? sc.id : -1; this.celebAtraso = 0;
+    const festa = this.comemora;
+    this.celebBy = sc && festa ? sc.id : -1; this.celebAtraso = 0;
     const goals = this.score[0] + this.score[1];
     for (const p of this.players) {
       p.celeb = ''; p.celebKind = ''; p.celebT = 0; p.celebS = 0; p.celebPhase = ''; p.celebRole = ''; p.celebQ = -1;
       if (p.sentOff) continue;
-      p.celeb = p.team === team ? (p === sc ? 'scorer' : 'mate') : 'down';
-      // Quem sofreu e vai andar: alguns passos de volta para o próprio campo.
+      p.celeb = p.team !== team ? 'down' : !festa ? '' : p === sc ? 'scorer' : 'mate';
+      // Quem vai andar: alguns passos de volta para o próprio campo.
       const dir = attackDir(p.team);
-      p.celebX = clamp(p.x - dir * 4, -HL + IN, HL - IN); p.celebZ = clamp(p.z * 0.92, -HW + IN, HW - IN);
+      p.celebX = clamp(p.x - dir * (p.celeb ? 4 : VOLTA), -HL + IN, HL - IN); p.celebZ = clamp(p.z * 0.92, -HW + IN, HW - IN);
     }
-    if (!sc) return;
+    if (!sc || !festa) return;
     // A do personagem, se ele tem uma; senão varia de gol para gol (sem sorteio: não
     // mexe no gerador da partida).
     const kind = sc.celebKind = IDS.includes(sc.celebration) ? sc.celebration : IDS[(sc.id * 5 + goals * 7) % IDS.length];
@@ -108,7 +112,8 @@ export const celebrationMethods = {
       p.action = 'none';
       if (p.celeb === 'scorer') this.celebScorer(p, dt);
       else if (p.celeb === 'mate') this.celebMate(p, sc, dt);
-      else this.celebDown(p, dt);
+      else if (p.celeb) this.celebDown(p, dt);
+      else this.celebVolta(p, dt);
     }
     this.celebApart();
     for (const p of this.players) {
@@ -228,6 +233,13 @@ export const celebrationMethods = {
     p.actionT -= dt;
     if (p.action === 'dive') { this.updateDive(p, dt); if (p.action !== 'dive') p.actionT = p.downT = p.downT0 = 2.3; }
     return true;
+  },
+
+  // Sem comemoração: cada um solta o embalo do lance no seu tempo e volta trotando.
+  celebVolta(p, dt) {
+    if (p.role === 'GK') this.steer(p, 0, 0, 0, dt);
+    else if (p.celebT < 0.4 + (p.id % 5) * 0.12) this.celebCoast(p, 4, dt);
+    else this.celebGo(p, p.celebX, p.celebZ, PLAYER.jogSpeed * 0.75, 3, dt);
   },
 
   // Time que sofreu: freia sem tranco; um em cada três ainda anda uns passos de

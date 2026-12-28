@@ -203,7 +203,7 @@ const FIELDS = {
   chin(x, y, z, o) { const m = g1(Math.hypot((y + 0.098) * 0.9, z * 0.75), 0.022) * front(x); o[0] = 0.0065 * m; o[1] = -0.0060 * m * smooth(-0.075, -0.100, y); },
   brow(x, y, z, o) { const m = g1(y - 0.026, 0.0095) * smooth(0.058, 0.040, Math.abs(z)) * front(x); o[0] = 0.0042 * m; o[1] = -0.0016 * m; },
   noseW(x, y, z, o) { const m = nose(x, y, z); o[2] = z * m * (0.18 + 0.20 * smooth(-0.015, -0.038, y)); },
-  noseL(x, y, z, o) { const m = nose(x, y, z) * smooth(0.008, -0.036, y) * smooth(0.090, 0.1, x + 0.004); o[1] = -0.0052 * m; o[0] = 0.0036 * m; },
+  noseL(x, y, z, o) { const m = nose(x, y, z) * smooth(0.008, -0.036, y) * smooth(0.088, 0.110, x + 0.002); o[1] = -0.0056 * m; o[0] = 0.0040 * m; },
   mouthW(x, y, z, o) { const m = g1(y - MOUTH.y, 0.018) * smooth(0.048, 0.024, Math.abs(z)) * front(x); o[2] = z * 0.20 * m; o[0] = -0.002 * m * smooth(0.01, 0.026, Math.abs(z)); },
   lips(x, y, z, o) { const m = g1((y - MOUTH.y) / 1.05, 0.0105) * smooth(0.027, 0.014, Math.abs(z)) * front(x); o[1] = (y - MOUTH.y) * 0.34 * m; o[0] = 0.0026 * m * smooth(0.0006, 0.004, Math.abs(y - MOUTH.y)); },
   eyeS(x, y, z, o) { const m = eyeBall(y, z, 0.022) * front(x) * 0.17; o[1] = (y - EYE.y) * m; o[2] = (z - Math.sign(z) * EYE.z) * m; o[0] = 0.0045 * m; },
@@ -250,19 +250,20 @@ export function faceWeights(L) {
   return w;
 }
 
-// Posições (relativas ao centro) da grade G para os pesos w.
-export function deform(G, w, out = new Float32Array(G.P.length)) {
-  const n = G.P.length;
+// Posições (relativas ao centro) da malha G para os pesos w. Os campos valem no lugar canônico (G.C, na
+// cabeça medida; na grade é a própria posição); base: de onde partir, se não for G.P.
+export function deform(G, w, out = new Float32Array(G.P.length), base = G.P) {
+  const n = G.P.length, C = G.C || G.P;
   if (!G.fields) {
     G.fields = {};
     const o = [0, 0, 0];
     for (const id of FIELD_IDS) {
       const D = new Float32Array(n), f = FIELDS[id];
-      for (let i = 0; i < n; i += 3) { o[0] = o[1] = o[2] = 0; f(G.P[i], G.P[i + 1], G.P[i + 2], o); D[i] = o[0]; D[i + 1] = o[1]; D[i + 2] = o[2]; }
+      for (let i = 0; i < n; i += 3) { o[0] = o[1] = o[2] = 0; f(C[i], C[i + 1], C[i + 2], o); D[i] = o[0]; D[i + 1] = o[1]; D[i + 2] = o[2]; }
       G.fields[id] = D;
     }
   }
-  out.set(G.P);
+  out.set(base);
   for (const id of FIELD_IDS) { const k = w[id]; if (!k) continue; const D = G.fields[id]; for (let i = 0; i < n; i++) out[i] += D[i] * k; }
   return out;
 }

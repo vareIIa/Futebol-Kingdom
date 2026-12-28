@@ -4,6 +4,8 @@
 //
 // Devolve uma lista de { type: 'kick'|'touch'|'trap'|'bounce'|'duel', ... } do tick.
 
+import { DOMINIO } from '../config.js';
+
 export class Watch {
   constructor(match) {
     this.match = match;
@@ -35,7 +37,9 @@ export class Watch {
       }
       this.kick[p.id] = p.kick ? p.kick.kind || p.kickKind || 'pass' : null;
       // Toque de condução: o tempo do gesto da perna é rearmado.
-      if (p.touchT > this.touchT[p.id] + 0.04 && m.owner === p) out.push({ type: 'touch', p, speed: p.speed });
+      // (A bola que ele amorteceu e soltou, sim/dominio.js, é um contato só.)
+      const solta = p.cedeK === 'chao' && p.cedeT > DOMINIO.dura - 0.12 && p.cedeT < DOMINIO.dura - 0.02;
+      if (p.touchT > this.touchT[p.id] + 0.04 && m.owner === p && !solta) out.push({ type: 'touch', p, speed: p.speed });
       this.touchT[p.id] = p.touchT;
       // Corpo com corpo: a trombada (e: quanto foi forte, 0..1) e, no ombro a ombro, o
       // primeiro encosto e de novo de tempos em tempos enquanto dura.

@@ -1,4 +1,9 @@
+import { Math } from '../core/mat.js';
+
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// A bola de p, se é dele, está nas mãos: o goleiro, a não ser que a tenha posto no chão (goleiro-controle.js).
+export const naMao = (p) => p.role === 'GK' && !p.gkPes;
 
 // Transição suave de 0 a 1 entre a e b.
 export function smoothstep(a, b, v) {
@@ -6,8 +11,11 @@ export function smoothstep(a, b, v) {
   return t * t * (3 - 2 * t);
 }
 
-// Tamanho do passo: cresce com a velocidade; com a bola os passos são mais curtos e rápidos.
-export const stepLength = (speed, withBall) => (withBall ? 0.52 + 0.13 * speed : 0.6 + 0.15 * speed);
+// Tamanho do passo (m): cresce com a velocidade; com a bola os passos são mais curtos e
+// rápidos. Os de gente: andando 0,85 m, no trote 1,4 m (3,3 por segundo), no pique 2 m (3,8).
+export const stepLength = (speed, withBall) => (withBall ? 0.5 + 0.16 * speed : 0.46 + 0.205 * speed);
+// O passo de p (m): o alto dá passadas mais longas, o baixo e arisco mais curtas e rápidas (attributes.js).
+export const passoDe = (p, speed, withBall) => stepLength(speed, withBall) * (p.passada || 1);
 
 export function angleDiff(from, to) {
   const d = to - from;

@@ -1,0 +1,10 @@
+{
+  "name": "futebol-arcade",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "publica": "rm -rf publicar && mkdir publicar && cp -r index.html src assets publicar/ && sed -i \"s/'local'/'${COMMIT_REF:-${VERCEL_GIT_COMMIT_SHA:-$(date +%s)}}'/\" publicar/src/rede/versao.js"
+  },
+  "dependencies": { "@netlify/blobs": "11.1.15" }
+}

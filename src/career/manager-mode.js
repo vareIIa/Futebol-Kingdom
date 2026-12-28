@@ -1,7 +1,8 @@
 // Carreira de técnico: clube, diretoria, treino do elenco, base, demissão e convites.
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { teamById } from '../data/teams.js';
 import { slotsOf, POS, overallExact } from './positions.js';
-import { rngOf, clamp, round, int, weighted, chance } from './rng.js';
+import { rngOf, clamp, round, int, weighted, chance, sq } from './rng.js';
 import { playerView, ageOf, cent } from './players.js';
 import { squadOf, moveTo, signDefault, setRoles, youth, takenNames, thinnest } from './world.js';
 import { standings } from './calendar.js';
@@ -203,7 +204,7 @@ export function jobOffers(c, r, forced) {
   const B = c.boss, cur = c.clubs[c.clubId], out = [];
   const list = Object.values(c.clubs).filter((k) => k.id !== c.clubId && (forced ? k.rep <= Math.max(60, B.rep + 14) : k.rep > cur.rep + 3 && k.rep <= B.rep + 16));
   for (let i = 0; i < (forced ? 3 : 1); i++) {
-    const k = weighted(r, list.filter((q) => !out.includes(q.id)), (q) => Math.exp(-(((q.rep - B.rep - (forced ? 4 : 10)) / 12) ** 2)) + 0.02);
+    const k = weighted(r, list.filter((q) => !out.includes(q.id)), (q) => Math.exp(-sq((q.rep - B.rep - (forced ? 4 : 10)) / 12)) + 0.02);
     if (k) out.push(k.id);
   }
   B.jobs = out;

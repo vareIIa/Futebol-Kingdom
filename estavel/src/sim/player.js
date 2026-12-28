@@ -1,3 +1,4 @@
+import { Math } from '../core/mat.js';
 import { SIM_DT } from '../config.js';
 import { angleDiff, clamp } from './util.js';
 
@@ -21,6 +22,7 @@ export class Player {
     // Quem está na vaga (bench.js): pid identifica a pessoa e muda na troca; o id
     // é da vaga e não muda. Sem elenco da carreira, nome e número saem do time.
     this.pid = `t${team}-${slot + 1}`; this.name = null; this.number = null; this.pos = null; this.look = null;
+    this.hum = null; // o humano que o controla agora (humanos.js)
     this.x = 0; this.z = 0; this.vx = 0; this.vz = 0; this.facing = 0;
     this.px = 0; this.pz = 0; this.pFacing = 0;
     // Embalo (motion.js): aceleração (m/s²) e giro do corpo (rad/s) agora, e o giro no
@@ -98,6 +100,7 @@ export class Player {
     // burstT: arrancada do desmarque recém-escolhido (tactics.js, s).
     this.runCue = false; this.runDur = 0; this.callShort = false; this.callT = 0; this.callX = 0; this.callZ = 0;
     this.cueHuman = false; this.burstT = 0;
+    this.qVaga = ''; this.qJeito = 0; this.qAte = 0; this.qx = 0; this.qz = 0; this.qT = 0; this.qVai = 0; this.qVem = 0; this.qVolta = false; this.aiTapaK = null; this.aiTapa = false; this.raca = 0; // na quadra (quadra.js; raca: rua.js)
     this.tabJ = ''; this.tabCom = -1; this.tabX = 0; this.tabEm = 0; this.olhaAte = 0; // tabela (tabela.js)
     // Defesa. jockey: cercando (de frente para quem tem a bola, passos laterais);
     // shield: protegendo a bola com o corpo; tackleKind: forma do bote em curso
@@ -110,6 +113,7 @@ export class Player {
     this.duel = false; this.duelSide = 0; this.duelWin = 0; this.helpPress = false;
     // Reação ao lance (moods.js): nome, s desde o começo, duração, versão do gesto e ponto de interesse.
     this.mood = ''; this.moodT = 0; this.moodDur = 0; this.moodK = 0; this.moodX = 0; this.moodZ = 0;
+    this.aquece = ''; this.aqLado = 0; // o gesto do mood 'aquece' (saida.js) e de que lado: 0 esquerdo, 1 direito
     this.gkRushAt = -9; // goleiro: última vez (m.time) em que saía no atacante (keeper.js)
     this.gkHand = '';     // goleiro repondo com a mão: 'roll' (rolando) | 'over' (por cima do ombro)
     // Sem a bola (offball.js): lado (±1) para onde o corpo está aberto em relação ao rumo; recuando de costas.

@@ -1,34 +1,41 @@
 // Uma corrida ou uma tentativa de recorde: largada, voltas, posições, pancadas e bandeirada.
 // Conta pura, em passo fixo. A cena (cena.js) e o placar só leem.
 //
-//   const C = new Corrida({ modo: 'corrida' | 'recorde', voltas, pilotos: [{ nome, ritmo, vaga, ... }], seed });
-//   C.passo(dt, { volante, gas, freio })    um passo: o comando é do kart 0
-//   C.fase       'grade' (luzes) → 'valendo' → 'fim'
-//   C.karts[i]   { v: Veiculo, s, n, volta, tempo, melhor, voltas: [], pos, fim }
-//   C.sinais     o que aconteceu neste passo, para som e câmera; quem lê esvazia
+//   const C = new Corrida({ modo: 'corrida' | 'recorde', voltas, pilotos: [{ nome, ritmo, vaga, ... }], seed, gente: 1 });
+//   C.passo(dt, [{ volante, gas, freio }])  um passo, com um comando por pessoa: os `gente` primeiros karts são
+//                delas. Sem comando (null), o kart anda sozinho
+//   C.fase       'grade' (luzes) → 'valendo' → 'fim' (todas as pessoas chegaram, ou a paciência acabou)
+//   C.karts[i]   { v: Veiculo, s, n, volta, tempo, melhor, voltas: [], pos, fim, pessoa }
+//   C.largou(i)  a pessoa i foi embora: o kart dela vira da máquina
+//   C.sinais     o que aconteceu neste passo, para som e câmera; quem lê esvazia. id: de quem foi · com: em quem bateu
+//
+// A dois (docs/multiplayer.md), as duas máquinas fazem esta conta com os mesmos comandos: só entra
+// aqui o que dá igual em todo navegador (core/mat.js, sorteio por semente, passo fixo).
+import { Math } from '../../core/mat.js';
 import { KART, Veiculo } from '../veiculo.js';
 import { LARGADA, entre, giro, lugar, onde, pista } from './pista.js';
 import { Piloto } from './piloto.js';
 
 export const DT = 1 / 120;
 const G = 9.81, RAIO = 0.62, MEIO = 0.4; // o kart nas pancadas: dois discos, um na frente e um atrás
+const ESPERA = 45; // s: quanto a corrida espera a outra pessoa depois que uma chegou
 const lim = (v, a, b) => (v < a ? a : v > b ? b : v);
 const CHAO = { asfalto: { mu: 1, arrasto: 0 }, zebra: { mu: 0.93, arrasto: 0.35 }, grama: { mu: 0.56, arrasto: 3.1 } };
 
 export class Corrida {
-  constructor({ modo = 'corrida', voltas = 3, pilotos = [], seed = 1 } = {}) {
+  constructor({ modo = 'corrida', voltas = 3, pilotos = [], seed = 1, gente = 1 } = {}) {
     const P = this.P = pista();
-    Object.assign(this, { modo, voltas, t: 0, fase: 'grade', luz: 0, conta: modo === 'corrida' ? 4.2 : 0, sinais: [], grava: [], passos: 0 });
-    this.karts = pilotos.map((p, i) => this.kart(p, i, pilotos.length, seed));
+    Object.assign(this, { modo, voltas, t: 0, fase: 'grade', luz: 0, conta: modo === 'corrida' ? 4.2 : 0, sinais: [], passos: 0 });
+    this.karts = pilotos.map((p, i) => this.kart(p, i, i < gente, gente, seed)); this.gente = this.karts.slice(0, gente);
     this.ordem = this.karts.slice().sort((a, b) => a.pos - b.pos);
     if (modo === 'recorde') { this.fase = 'valendo'; }
   }
 
-  kart(p, i, total, seed) {
-    const { P } = this, v = new Veiculo(KART), k = { id: i, nome: p.nome, p, v, i: 0, s: 0, n: 0, m: 0, volta: 0, t0: 0, melhor: 0, voltas: [], parciais: [], pos: (p.vaga ?? i) + 1, fim: 0, espera: 0, vacuo: 0, chao: 'asfalto', treme: 0, batida: 0, reto: 1 };
+  kart(p, i, pessoa, gente, seed) {
+    const { P } = this, v = new Veiculo(KART), k = { id: i, nome: p.nome, p, pessoa, v, i: 0, s: 0, n: 0, m: 0, volta: 0, t0: 0, melhor: 0, voltas: [], parciais: [], pos: (p.vaga ?? i) + 1, fim: 0, espera: 0, vacuo: 0, chao: 'asfalto', treme: 0, batida: 0, toque: 0, contra: 0, grava: [], melhorVolta: null };
     // Grade: duas filas desencontradas atrás da linha (vaga 0 é a pole). No recorde, parado na
-    // última curva: a reta embala antes de o tempo começar.
-    const vaga = p.vaga ?? i, recorde = this.modo === 'recorde', atras = recorde ? 74 : 5 + vaga * 4.4, lado = recorde ? entre(P, P.linha, LARGADA - atras) : (vaga % 2 ? 1 : -1) * 1.75, o = lugar(P, LARGADA - atras, lado);
+    // última curva: a reta embala antes de o tempo começar. (A dois, um de cada lado da linha.)
+    const vaga = p.vaga ?? i, recorde = this.modo === 'recorde', atras = recorde ? 74 : 5 + vaga * 4.4, lado = recorde ? entre(P, P.linha, LARGADA - atras) + (gente > 1 ? (i ? 0.8 : -0.8) : 0) : (vaga % 2 ? 1 : -1) * 1.75, o = lugar(P, LARGADA - atras, lado);
     v.poe(o.x, o.z, o.yaw);
     k.m = -atras; k.i = Math.round(((LARGADA - atras + P.L) % P.L) / P.ds) % P.n; Object.assign(k, onde(P, v.x, v.z, k.i, {}));
     if (i) k.auto = new Piloto(P, { ...p, seed: seed * 31 + i * 7 });
@@ -36,27 +43,30 @@ export class Corrida {
     return k;
   }
 
-  passo(dt, cmd) {
+  passo(dt, cmds) {
     this.t += dt; this.passos++;
     if (this.fase === 'grade') {
       this.conta -= dt; const luz = this.conta < 3.2 ? Math.min(3, 1 + Math.floor((3.2 - this.conta) / 1)) : 0;
       if (this.conta <= 0) { this.fase = 'valendo'; this.t = 0; this.luz = 4; this.sinal('verde'); } else if (luz !== this.luz) { this.luz = luz; this.sinal('luz', luz); }
     }
-    for (const k of this.karts) this.anda(k, dt, cmd);
-    for (let a = 0; a < this.karts.length; a++) for (let b = a + 1; b < this.karts.length; b++) this.encosta(this.karts[a], this.karts[b]);
+    for (const k of this.karts) this.anda(k, dt, cmds[k.id]);
+    // (Na tomada de tempo ninguém se toca: o outro é uma sombra.)
+    if (this.modo === 'corrida') for (let a = 0; a < this.karts.length; a++) for (let b = a + 1; b < this.karts.length; b++) this.encosta(this.karts[a], this.karts[b]);
     for (const k of this.karts) this.mede(k, dt);
     this.ordem.sort((a, b) => (a.fim && b.fim ? a.fim - b.fim : a.fim ? -1 : b.fim ? 1 : b.m - a.m)); this.ordem.forEach((k, i) => { k.pos = i + 1; });
-    if (this.modo === 'recorde' && this.passos % 8 === 0) { const k = this.karts[0]; if (k.volta > 0) this.grava.push(k.v.x, k.v.z, k.v.yaw); }
+    if (this.modo === 'recorde' && this.passos % 8 === 0) for (const k of this.gente) if (k.volta > 0) k.grava.push(k.v.x, k.v.z, k.v.yaw);
+    if (this.acaba && this.t > this.acaba) this.fase = 'fim';
   }
 
-  sinal(tipo, k = 0, id = 0, extra = null) { this.sinais.push({ tipo, k, id, extra }); }
+  sinal(tipo, k = 0, id = 0, extra = null, com = -1) { this.sinais.push({ tipo, k, id, extra, com }); }
+  largou(i) { const k = this.karts[i]; k.pessoa = false; this.gente = this.gente.filter((o) => o !== k); this.confereFim(); }
 
   anda(k, dt, cmd) {
     const { v } = k, { P } = this, preso = this.fase === 'grade';
     // Vácuo: colado atrás de outro, o ar pesa menos.
-    let vac = 0; if (v.u > 8) for (const o of this.karts) { if (o === k) continue; let ds = o.s - k.s; ds -= P.L * Math.round(ds / P.L); if (ds > 1.5 && ds < 9 && Math.abs(o.n - k.n) < 1.1) vac = Math.max(vac, 1 - (ds - 1.5) / 7.5); }
+    let vac = 0; if (v.u > 8 && this.modo === 'corrida') for (const o of this.karts) { if (o === k) continue; let ds = o.s - k.s; ds -= P.L * Math.round(ds / P.L); if (ds > 1.5 && ds < 9 && Math.abs(o.n - k.n) < 1.1) vac = Math.max(vac, 1 - (ds - 1.5) / 7.5); }
     k.vacuo += (vac - k.vacuo) * Math.min(1, dt * 4); k.espera = preso;
-    if (k.auto && (k.id || k.fim || !cmd)) k.auto.dirige(k, this.karts, dt, k.id ? this.elastico(k) : 1);
+    if (k.auto && (!k.pessoa || k.fim || !cmd)) k.auto.dirige(k, this.modo === 'corrida' ? this.karts : [k], dt, k.pessoa ? 1 : this.elastico(k));
     else { v.volante = cmd.volante; v.gas = cmd.gas; v.freio = cmd.freio; }
     if (k.fim) { v.gas = Math.min(v.gas, v.u > 9 ? 0 : 0.4); if (v.u > 11) v.freio = Math.max(v.freio, 0.25); } // depois da bandeira, volta devagar
     if (preso) { v.acelera = v.gas; v.gas = 0; v.freio = 0; v.u = v.v = v.r = 0; } else v.acelera = v.gas;
@@ -71,8 +81,9 @@ export class Corrida {
     this.parede(k);
   }
 
-  // Quem ficou longe do jogador anda um pouco mais; quem sumiu na frente, um pouco menos.
-  elastico(k) { const eu = this.karts[0]; if (eu.fim || this.modo !== 'corrida') return 1; const d = eu.m - k.m; return 1 + lim(d / 420, -0.045, 0.05); }
+  // Quem ficou longe do jogador anda um pouco mais; quem sumiu na frente, um pouco menos. (Com duas
+  // pessoas, vale a mais perto dele: cada uma tem com quem disputar.)
+  elastico(k) { if (this.modo !== 'corrida') return 1; let d = null; for (const o of this.gente) if (!o.fim && (d === null || Math.abs(o.m - k.m) < Math.abs(d))) d = o.m - k.m; return d === null ? 1 : 1 + lim(d / 420, -0.045, 0.05); }
 
   // Barreira: empurra de volta, tira velocidade e vira o kart para o rumo dela.
   parede(k) {
@@ -101,7 +112,7 @@ export class Corrida {
       const j = -vn * 1.22 * KART.massa * 0.38; // (pouco giro: encostar roda com roda não faz ninguém rodar)
       a.bate(-nx * j, -nz * j, ax, az, 0.22); b.bate(nx * j, nz * j, bx, bz, 0.22); if (-vn > forte) { forte = -vn; px = a.x + ax + nx * RAIO; pz = a.z + az + nz * RAIO; }
     }
-    if (forte > 0.7 && this.t - Math.max(A.toque || 0, B.toque || 0) > 0.2) { A.toque = B.toque = this.t; this.sinal('toque', lim(forte / 6, 0.12, 1), A.id === 0 || B.id === 0 ? 0 : A.id, [px, pz]); }
+    if (forte > 0.7 && this.t - Math.max(A.toque, B.toque) > 0.2) { A.toque = B.toque = this.t; this.sinal('toque', lim(forte / 6, 0.12, 1), A.id, [px, pz], B.id); }
   }
 
   mede(k, dt) {
@@ -109,21 +120,24 @@ export class Corrida {
     let ds = k.s - antes; ds -= P.L * Math.round(ds / P.L); if (Math.abs(ds) > 3) ds = 0; k.m += ds;
     if (this.fase === 'grade') return;
     // Contramão: só quem joga precisa do aviso.
-    if (!k.id) { const torto = k.v.u > 2 && Math.cos(k.v.yaw - Math.atan2(P.tz[k.i], P.tx[k.i])) < -0.4; k.contra = torto ? (k.contra || 0) + dt : 0; if (k.contra > 0.8) { k.contra = -2.5; this.sinal('contramao'); } }
+    if (k.pessoa) { const torto = k.v.u > 2 && Math.cos(k.v.yaw - Math.atan2(P.tz[k.i], P.tx[k.i])) < -0.4; k.contra = torto ? k.contra + dt : 0; if (k.contra > 0.8) { k.contra = -2.5; this.sinal('contramao', 0, k.id); } }
     // Cruzou a linha: a volta fecha no instante exato, não no passo.
     const v = Math.floor(k.m / P.L) + 1;
     if (v > k.volta && ds > 0) {
       const passou = k.m - (v - 1) * P.L, t = this.t - dt * lim(passou / ds, 0, 1);
-      if (k.volta > 0) { const q = t - k.t0; k.voltas.push(q); const novo = !k.melhor || q < k.melhor; if (novo) { k.melhor = q; k.boas = k.parciais; } this.sinal('volta', q, k.id, novo); if (!k.id && this.modo === 'recorde') { if (novo) this.melhorVolta = this.grava.slice(); } }
-      k.volta = v; k.t0 = t; k.parciais = []; if (!k.id) this.grava.length = 0;
-      if (k.volta > this.voltas && !k.fim) { k.fim = t; k.v.acelera = 0; this.sinal('chegou', 0, k.id); if (!k.id) this.fim(); }
+      if (k.volta > 0) { const q = t - k.t0; k.voltas.push(q); const novo = !k.melhor || q < k.melhor; if (novo) { k.melhor = q; k.boas = k.parciais; } this.sinal('volta', q, k.id, novo); if (novo && k.pessoa) k.melhorVolta = k.grava.slice(); }
+      k.volta = v; k.t0 = t; k.parciais = []; k.grava.length = 0;
+      if (k.volta > this.voltas && !k.fim) { k.fim = t; k.v.acelera = 0; this.sinal('chegou', 0, k.id); this.confereFim(); }
     }
     // Tempo a cada vinte metros da volta: é o que a diferença para a melhor compara.
     const p = Math.floor((k.m - (k.volta - 1) * P.L) / 20); if (k.volta > 0 && p > k.parciais.length - 1 && p >= 0) while (k.parciais.length <= p) k.parciais.push(this.t - k.t0);
   }
 
-  fim() { this.fase = 'fim'; }
-  // Quem ainda corre quando o jogador chega: o tempo sai do ritmo que vinha fazendo.
+  // O que tem de ser igual nas duas máquinas.
+  numeros() { return [this.t, this.conta, ...this.karts.flatMap((k) => [k.v.x, k.v.z, k.v.yaw, k.v.u, k.v.v, k.v.r, k.m, k.volta, k.melhor, k.fim, k.vacuo, k.auto ? k.auto.lado + k.auto.erroT : 0])]; }
+  // Acaba quando chega a última pessoa. A que chegou primeiro não espera para sempre a outra.
+  confereFim() { if (this.fase !== 'valendo') return; const faltam = this.gente.filter((k) => !k.fim).length; if (!faltam) this.fase = 'fim'; else if (faltam < this.gente.length) this.acaba = this.acaba || this.t + ESPERA; }
+  // Quem ainda corre quando a corrida acaba: o tempo sai do ritmo que vinha fazendo.
   resultado() {
     const { P } = this, prev = (k) => k.fim || this.t + Math.max(0.05, (this.voltas * P.L - k.m) / Math.max(9, (k.m + 1) / Math.max(1, this.t)));
     return this.karts.map((k) => ({ id: k.id, nome: k.nome, t: prev(k), melhor: k.melhor, fechou: !!k.fim })).sort((a, b) => a.t - b.t);

@@ -14,16 +14,18 @@
 //
 // Campos opcionais do jogador: menuEye = { x, y, z } (onde está a câmera, ou com quem ele
 // conversa: olha para lá de vez em quando), menuSide (+1 ou -1: lado para onde 'apresenta'
-// aponta) e menuFala (está falando: a boca mexe e a cabeça marca as palavras).
+// aponta), menuFala (está falando: a boca mexe e a cabeça marca as palavras) e menuGesto = { n, i }
+// (um objeto novo pede a reação n, de reacoes.js, com a mão ou o pé i).
 import * as THREE from 'three';
 import { BALL } from '../../../config.js';
 import { angleDiff, clamp } from '../../../sim/util.js';
 import { FOOT, IKO, LMAX, LegKin, POSE_KEYS, TOE, groundBoots, lerp, poseRig, smooth, updateBody } from '../rig.js';
 import { sample } from '../timeline.js';
-import { clapHands, combHair, onChest, onFace, onHead, onHip, onSleeve, onThigh, raised } from './hands.js';
+import { clapHands, combHair, onChest, onFace, onHead, onHip, onThigh, raised } from './hands.js';
 import { aim, applyHands, torsoPt } from './reach.js';
-import { KIND } from './celebrate.js';
+import { KIND } from './festejos.js';
 import { placeFeet } from './feet.js';
+import { REACOES } from './reacoes.js';
 
 const R = BALL.radius, G = BALL.gravity;
 const bell = (x) => Math.sin(Math.PI * clamp(x, 0, 1));
@@ -41,7 +43,8 @@ function makeState(v) {
     ws: 0, wsV: 0, wsT: 0, wsNext: 0,                            // peso: -1 na esquerda, +1 na direita
     foot: [mkFoot(), mkFoot()], step: null, free: [0, 0],
     gz: { y: 0, p: 0, ty: 0, tp: 0, next: 0, hy: 0, hv: 0, hp: 0, hpv: 0 },
-    fid: null, fidNext: 5 + rnd() * 6, last: '',
+    fid: null, fidNext: 3 + rnd() * 4, last: '', fila: null, pedido: v.p.menuGesto || null,
+    rumo: undefined, giro: 0, ultimo: 0, pressa: 0,               // virando: rumo do quadro anterior, rad/s, pé do último passo
     ball: { on: false, x: 0, y: R, z: 0 }, from: null, at: new THREE.Vector3(), act: null, look: { x: 0, y: 0, z: 0 }, expr: { open: 0, raise: 0, frown: 0, smile: 0 },
   };
 }
@@ -59,7 +62,7 @@ const S = {
 function base() {
   S.lean = 0.015; S.roll = S.twist = S.yawP = S.sway = S.head = S.nod = S.tilt = S.shift = S.fwdS = S.drop = 0;
   for (let i = 0; i < 2; i++) {
-    S.sh[i] = 0.02; S.ab[i] = 0.13; S.tw[i] = 0.5; S.el[i] = 0.26; S.fist[i] = 0.14; S.over[i] = null;
+    S.sh[i] = 0.02; S.ab[i] = 0.12; S.tw[i] = 0.16; S.el[i] = 0.24; S.fist[i] = 0.14; S.over[i] = null;
     S.nom[i].f = i ? -0.01 : 0.02; S.nom[i].s = SG(i) * 0.135; S.nom[i].yaw = 0.2;
   }
   S.hip = 0; S.sway1 = 1; S.gazeCam = 0.55; S.gazeNod = 0; S.headK = 0.62;
@@ -71,13 +74,6 @@ const set3 = (o, x, y, z) => { o[0] = x; o[1] = y; o[2] = z; return o; };
 // ---------- ajeitadas (camada de cima das mãos) ----------
 // f(v, M, w, u, t, i): w = peso com entrada e saída, u = 0..1, t = segundos, i = mão que trabalha.
 const FID = {
-  // Puxa a barra da manga do outro braço.
-  manga: { d: 1.7, f(v, M, w, u, t, i) {
-    const o = 1 - i, sg = SG(o), tug = 0.012 * Math.sin(t * 11) * bell(u * 1.2 - 0.1);
-    S.sh[o] += 0.22 * w; S.ab[o] += 0.05 * w; S.el[o] += 0.35 * w;
-    onSleeve(v, i, w, tug, 1);
-    S.head += sg * 0.55 * w; S.nod -= 0.3 * w; S.twist -= sg * 0.08 * w;
-  } },
   // Curva o tronco e puxa o meião da perna da frente com as duas mãos.
   meiao: { d: 2.7, big: true, f(v, M, w, u, t) {
     const i = M.ws > 0 ? 0 : 1, leg = i ? v.legR : v.legL, pull = 0.05 * smooth(0.35, 0.6, u) * (1 - smooth(0.75, 0.9, u));
@@ -130,17 +126,18 @@ const FID = {
   // Bate uma mão na outra, com força, na frente do peito.
   palma: { d: 1.5, f(v, M, w, u, t) { clapHands(v, w, 0.5 - 0.5 * Math.cos(t * 12.5), 0.17, 0.34, 1); S.nod -= 0.05 * w; } },
 };
+for (const [n, r] of Object.entries(REACOES)) FID[n] = { ...r, f: (v, M, w, u, t, i) => r.f(S, v, M, w, u, t, i) };
 // Altura do tornozelo com o pé inclinado (negativo = ponta para baixo) e a ponta no chão.
 const toeUp = (p) => FOOT + TOE * Math.sin(Math.max(0, -p)) - 0.045 * (1 - Math.cos(p));
 
 // ---------- as poses ----------
 const POSES = {
-  espera: { fid: ['manga', 'meiao', 'pescoco', 'bico', 'rosto', 'cabelo', 'secar', 'dedos'], f(v, M) {
+  espera: { fid: ['manga', 'meiao', 'pescoco', 'bico', 'rosto', 'cabelo', 'secar', 'dedos', 'pulinhos', 'suspiro', 'bracos', 'volta', 'sorriso'], f(v, M) {
     // Braço do lado sem peso cai mais à frente.
     S.sh[0] += 0.05 * M.ws; S.sh[1] -= 0.05 * M.ws; S.gazeCam = 0.45;
   } },
 
-  bracos_cruzados: { fid: ['pescoco', 'bico', 'queixo'], every: 1.4, f(v, M) {
+  bracos_cruzados: { fid: ['pescoco', 'bico', 'queixo', 'suspiro', 'volta', 'sorriso'], every: 1.1, f(v, M) {
     const b = 0.006 * Math.sin(M.br);
     S.lean += 0.03; S.nod += 0.03; S.nom[0].s = -0.16; S.nom[1].s = 0.16; S.gazeCam = 0.7;
     S.sh[0] = S.sh[1] = 0.55; S.el[0] = S.el[1] = 1.5; S.tw[0] = S.tw[1] = 1;
@@ -151,14 +148,14 @@ const POSES = {
     aim(v, 1, 1, v.armL.skin[0], set3([0, 0, 0], 0.04, -0.185 + b, -0.03), set3(F3, -0.45, 0.3, -1), set3(N3, -0.75, 0, 0.55), set3(E3, 0.25, -1, 0.75), 0.35, 0.45);
   } },
 
-  maos_cintura: { fid: ['pescoco', 'bico', 'rosto', 'cabelo', 'solta'], f(v, M) {
+  maos_cintura: { fid: ['pescoco', 'bico', 'rosto', 'cabelo', 'solta', 'suspiro', 'volta', 'sorriso'], f(v, M) {
     S.nom[0].s = -0.165; S.nom[1].s = 0.165; S.lean += 0.02; S.gazeCam = 0.6;
     S.ab[0] = S.ab[1] = 0.6; S.el[0] = S.el[1] = 1.3; S.sh[0] = S.sh[1] = -0.3; S.tw[0] = S.tw[1] = 1;
     onHip(v, 0, 1, Math.sin(M.br)); onHip(v, 1, 1, Math.sin(M.br + 0.2));
   } },
 
   // Bola presa entre o braço direito e o quadril; a outra mão solta ou na cintura.
-  bola_no_braco: { fid: ['pescoco', 'bico', 'rosto', 'tapinha'], side: 0, f(v, M) {
+  bola_no_braco: { fid: ['pescoco', 'bico', 'rosto', 'tapinha', 'suspiro', 'volta', 'sorriso'], side: 0, f(v, M) {
     const B = M.ball, br = 0.004 * Math.sin(M.br);
     S.nom[0].s = -0.15; S.nom[1].s = 0.15; S.sway -= 0.05; S.shift -= 0.012; S.gazeCam = 0.6;
     B.on = true; B.frame = v.body; B.x = 0.025; B.y = 0.165 + br; B.z = 0.172 * v.bodyState.look.W + R - 0.004;
@@ -186,6 +183,7 @@ const POSES = {
   conversa: { fid: [], f: converse },
   embaixadinha: { fid: [], free: true, f: juggle },
   altinha: { fid: [], free: true, f: circle },
+  sinaleiro: { fid: [], calm: true, f: guide },
   apresenta: { fid: [], f: present },
   comemora: { fid: [], f: cheer },
   taca: { fid: [], f: trophy },
@@ -193,6 +191,13 @@ const POSES = {
   kart: { fid: [], fixWs: 0, calm: true, f: driver },
   luvas: { fid: [], f: gloves },
   perfilado: { fid: [], calm: true, f: lineUp },
+
+  // Para ver o rosto de perto: braços soltos, de frente para a câmera, sem parar de viver.
+  retrato: { fid: ['olhar', 'sorriso', 'suspiro', 'olhar', 'queixo'], every: 0.55, calm: true, f(v, M) {
+    const t = M.clock; M.calm = true;
+    S.nom[0].s = -0.13; S.nom[1].s = 0.13; S.lean += 0.03; S.nod += 0.02; S.gazeCam = 0.88; S.headK = 0.5;
+    S.head += 0.045 * Math.sin(t * 0.43) + 0.022 * Math.sin(t * 1.07 + 1); S.tilt += 0.034 * Math.sin(t * 0.31 + 2) + 0.012 * Math.sin(t * 0.83); S.nod += 0.014 * Math.sin(t * 0.71 + 1);
+  } },
 };
 export const MENU_POSES = Object.keys(POSES);
 
@@ -324,14 +329,36 @@ function circle(v, M, dt) {
   if (A.ai > 0.01) { const w = smooth(0, 1, A.ai); for (let i = 0; i < 2; i++) { onHead(v, i, w, 1.35, 0.075, 1); S.sh[i] = lerp(S.sh[i], 2.1, w); S.el[i] = lerp(S.el[i], 1.9, w); S.ab[i] = lerp(S.ab[i], 0.5, w); } S.lean += 0.05 * w; M.expr.open = Math.max(M.expr.open, 0.35 * w); M.expr.raise = 0.7 * w; M.expr.frown = 0.3 * w; }
   M.expr.smile = lerp(0.12, 0.85, A.sorri) * (1 - 0.7 * A.ai); M.watch = A.bola; S.headK = 0.8;
 }
-// O jogo leva a raiz até onde a bola vai cair: os pés ficam onde estavam no mundo, e o passo vem depois.
-function anchor(v, M) {
+// A raiz andou ou virou: os pés ficam onde estavam no mundo, e o passo vem depois. parado: só o giro conta;
+// quem está em pé não anda, então se a raiz mudou de lugar (ou virou de uma vez) foi a cena que o pôs ali.
+const SALTO = 1.2;
+function anchor(v, M, parado = false) {
   const p = v.root.position, y = -v.root.rotation.y, a = M.raiz && !M.fresh ? M.raiz : (M.raiz = { x: p.x, z: p.z, y }), c0 = Math.cos(a.y), s0 = Math.sin(a.y), c1 = Math.cos(y), s1 = Math.sin(y), d = angleDiff(a.y, y);
+  if (parado) { a.x = p.x; a.z = p.z; if (Math.abs(d) > SALTO) { a.y = y; M.rumo = undefined; return; } }
   if (a.x !== p.x || a.z !== p.z || d) {
     const leva = (o) => { const x = a.x + c0 * o.f - s0 * o.s - p.x, z = a.z + s0 * o.f + c0 * o.s - p.z; o.f = c1 * x + s1 * z; o.s = -s1 * x + c1 * z; };
     M.foot.forEach((F, i) => { if (!F.set) return; leva(F); F.yaw -= SG(i) * d; if (M.step && M.step.i === i) { leva(M.step); M.step.yaw -= SG(i) * d; } });
   }
   a.x = p.x; a.z = p.z; a.y = y;
+}
+
+// ---------- sinaleiro ----------
+// Na calçada, orientando quem estaciona (jogos/baliza): player.menuSinal = { vem, esquerda, direita, para, agora },
+// de 0 a 1. Esquerda e direita são as de quem está de frente para ele: abre o braço do outro lado.
+function guide(v, M) {
+  const A = v.p.menuSinal || {}, t = M.clock, forca = (k) => smooth(0, 1, A[k] || 0), solto = 1 - Math.max(...['vem', 'esquerda', 'direita', 'para', 'agora'].map(forca));
+  S.nom[0].s = -0.16; S.nom[1].s = 0.16; S.gazeCam = 0.9; S.lean -= 0.03;
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i), vem = forca('vem'), para = forca('para'), abre = forca(i ? 'esquerda' : 'direita'), gira = forca(i ? 'direita' : 'esquerda'), agora = forca('agora'), usa = 1 - solto;
+    S.ab[i] += 0.47 * solto; S.el[i] += 1.04 * solto + 0.7 * usa; S.sh[i] += -0.32 * solto + 0.6 * usa; S.tw[i] += 0.5 * solto; if (solto > 0.01) onHip(v, i, solto, Math.sin(M.br));
+    const k = 0.5 + 0.5 * Math.sin(t * 8.2 + i * 0.5), q = t * 7;
+    if (vem > 0.01) aim(v, i, vem, v.spine, set3([0, 0, 0], 0.37 - 0.2 * k, 0.33 + 0.2 * k, sg * 0.2), set3(F3, 0.55 - 1.1 * k, 0.75, 0), set3(N3, -0.7, 0.45 - 0.3 * k, 0), set3(E3, -0.1, -1, sg * 0.7), 0.1, 0.2, 1);
+    if (abre > 0.01) { aim(v, i, abre, v.spine, set3([0, 0, 0], 0.1, 0.45 + 0.02 * Math.sin(q), sg * 0.74), set3(F3, 0.12, 0.05, sg), set3(N3, 0.3, -1, 0), set3(E3, -0.3, -0.7, sg * 0.4), 0.02, 0.06, 1); S.sway += sg * 0.05 * abre; S.ab[i] += 0.8 * abre; }
+    if (gira > 0.01) aim(v, i, gira, v.spine, set3([0, 0, 0], 0.34, 0.27 + 0.1 * Math.sin(-sg * q), sg * 0.1 + 0.11 * Math.cos(q)), set3(F3, 0.5, 0.4, -sg * 0.8), set3(N3, 0.3, -0.9, 0), set3(E3, -0.2, -1, sg * 0.6), 0.2, 0.3, 1);
+    if (para > 0.01) aim(v, i, para, v.spine, set3([0, 0, 0], 0.47, 0.42, sg * 0.17), set3(F3, 0.1, 1, sg * 0.1), set3(N3, 1, 0, 0), set3(E3, -0.2, -1, sg * 0.5), 0, 0.03, 1);
+    if (agora > 0.01) raised(v, i, agora, 0.86 + 0.13 * Math.sin(t * 13), 0.16, 0.3, 1);
+  }
+  M.expr.open = 0.5 * (1 - solto); M.expr.raise = 0.25 * (1 - solto);
 }
 
 // ---------- apresenta ----------
@@ -410,14 +437,14 @@ const CHEERS = {
 // A comemoração do personagem (player.celebration) parada no lugar, em laço: gesto,
 // uma respirada, de novo. É a mesma do jogo (celebrate.js, KIND), com a pose dela
 // passada para o corpo daqui; pés e quadril, quando ela manda neles, viram S.over e S.hip.
-const SHOW = { aviao: 2.6, joelho: 2.5, soco: 2.2, ceu: 2.4, abraco: 2.0, escudo: 2.2, ouvido: 2.5, arqueiro: 2.3, maestro: 2.5, pipa: 2.4, remada: 3.2, danca: 3.2 }, REST = 0.55;
+const SHOW = { aviao: 2.6, joelho: 2.5, salto: 2.2, soco: 2.2, ceu: 2.8, coracao: 2.8, abraco: 2.0, escudo: 2.6, ouvido: 2.8, silencio: 2.7, arqueiro: 2.5, maestro: 3.4, pipa: 3.2, remada: 3.2, danca: 3.2 }, REST = 0.55;
 const MIRROR = ['lean', 'roll', 'twist', 'sway', 'head', 'nod', 'shift', 'fwdS', 'drop'], PT = { yawP: 0 };
 function perform(v, M, kind) {
   let A = M.act;
-  if (!A || A.kind !== kind) { if (A) takeSnap(v, 0.3); A = M.act = { kind, t: 0 }; v.kneelT = -1; }
+  if (!A || A.kind !== kind) { if (A) takeSnap(v, 0.3); A = M.act = { kind, t: 0 }; }
   A.t += M.dt;
   const D = SHOW[kind];
-  if (A.t > D + REST) { A.t = 0; v.kneelT = -1; }
+  if (A.t > D + REST) A.t = 0;
   const w = smooth(0, 0.2, A.t) * (1 - smooth(D - 0.42, D, A.t)), t = PT;
   for (const k of MIRROR) t[k] = S[k];
   for (const k of ['th', 'kn', 'hx', 'hy', 'an', 'am']) t[k + 'L'] = t[k + 'R'] = 0;
@@ -502,11 +529,10 @@ function desk(v, M) {
 // Sentado, mãos no aro e pés nos pedais. player.menuKart, escrito a cada quadro por
 // jogos/kart/modelo.js e jogos/baliza/carro.js: vira (rad que o volante girou, + à direita), gas e
 // freio (0..1), lado e frente (−1..1: para onde a curva e a arrancada empurram o corpo), olha (rad,
-// para onde vai a cabeça) e festa (0..1: punho no ar; no carro, teto: 1, o punho fica na altura do
-// rosto). Quem vai de carona (carona: 1) leva as mãos nas coxas; com susto (0..1), uma vai à alça
-// do teto e a outra ao painel; com palmas (0..1), bate palmas.
+// para onde vai a cabeça). Quem vai de carona (carona: 1) leva as mãos nas coxas; com susto (0..1),
+// uma vai à alça do teto e a outra ao painel.
 const RODA = { c: [0.28, 0.555, 0], n: [-0.55, 0.835, 0], a: [0.835, 0.55, 0], r: 0.158, quadril: 0.225, pe: 0.79, alto: 0.125 };
-const PARADO = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, festa: 0 };
+const PARADO = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0 };
 // Onde vai cada mão do carona: [lugar, dedos, palma, cotovelo, dedos dobrados], no referencial do boneco.
 // alca: 1 com a porta à direita, −1 à esquerda; 0, no meio do banco de trás, segura nos da frente.
 const MAO = {
@@ -514,34 +540,29 @@ const MAO = {
   alca: (sg) => [[0.12, 1.03, sg * 0.25], [0.25, 0.9, -sg * 0.2], [0.35, 0, sg], [-0.1, -1, sg * 0.3], 1.2],
   painel: (sg) => [[0.6, 0.63, -sg * 0.08], [0.5, 0.85, 0], [1, -0.2, 0], [-0.2, -0.6, -sg * 0.8], 0.1],
   banco: (sg) => [[0.5, 0.68, sg * 0.21], [0.7, 0.5, 0], [0.2, -1, 0], [-0.3, -0.7, sg], 0.7],
-  palma: (sg, t) => [[0.36, 0.78, sg * (0.022 + 0.05 * (1 + Math.cos(t * 12.5)))], [0.45, 0.9, -sg * 0.1], [0, 0, -sg], [-0.3, -0.7, sg], 0.05],
-  punho: (sg, t) => [[0.3, 0.86 + 0.06 * Math.sin(t * 10 + (sg > 0 ? 0 : 0.5)), sg * 0.19], [0.12, 1, sg * 0.05], [0.1, 0, -sg], [-0.2, -1, -sg * 0.25], 1.45], // (cotovelo para dentro: a porta está logo ali)
 };
-function passenger(v, K, t) {
-  const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0) * (1 - su);
+function passenger(v, K) {
+  const su = smooth(0, 1, K.susto || 0);
   for (let i = 0; i < 2; i++) {
-    const sg = SG(i), porta = K.alca || 0, a = MAO.coxa(sg), b = porta ? (sg === porta ? MAO.alca(sg) : MAO.painel(-sg)) : MAO.banco(sg), c = MAO.palma(sg, t), m = (k) => a[k].map((x, n) => x + (b[k][n] - x) * su + (c[k][n] - x) * pa), dobra = lerp(lerp(a[4], b[4], su), c[4], pa);
+    const sg = SG(i), porta = K.alca || 0, a = MAO.coxa(sg), b = porta ? (sg === porta ? MAO.alca(sg) : MAO.painel(-sg)) : MAO.banco(sg), m = (k) => a[k].map((x, n) => x + (b[k][n] - x) * su), dobra = lerp(a[4], b[4], su);
     aim(v, i, 1, v.root, m(0), m(1), m(2), m(3), dobra, dobra); S.sh[i] = 0.6 + 0.8 * su; S.el[i] = 1.1; S.ab[i] = 0.25;
   }
 }
 function driver(v, M) {
-  const C = RODA, K = v.p.menuKart || PARADO, g = M.gz, t = M.clock, fe = smooth(0, 1, K.festa), A = M.act && M.act.kind === 'kart' ? M.act : (M.act = { kind: 'kart', o: [{}, {}] });
-  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.15; S.lean += 0.27 - 0.09 * K.frente * (K.frente < 0 ? -1 : -0.5) - 0.12 * fe; S.roll += 0.13 * K.lado; S.twist += 0.10 * clamp(K.vira, -1, 1); S.tilt -= 0.16 * K.lado; S.nod -= 0.2 - 0.12 * fe;
+  const C = RODA, K = v.p.menuKart || PARADO, g = M.gz, A = M.act && M.act.kind === 'kart' ? M.act : (M.act = { kind: 'kart', o: [{}, {}] });
+  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.15; S.lean += 0.27 - 0.09 * K.frente * (K.frente < 0 ? -1 : -0.5); S.roll += 0.13 * K.lado; S.twist += 0.10 * clamp(K.vira, -1, 1); S.tilt -= 0.16 * K.lado; S.nod -= 0.2;
   // Os olhos vão na frente do kart, para onde a curva sai.
   g.ty = K.olha; g.tp = -0.05; g.next = 1; g.cam = false;
   for (let i = 0; i < 2; i++) {
     const sg = SG(i), o = A.o[i], pisa = i ? K.gas : K.freio; o.f = C.pe + 0.02 * pisa; o.s = sg * 0.15; o.y = C.alto + 0.012 * pisa; o.pitch = 0.98 - 0.34 * pisa; o.yaw = 0.06; S.over[i] = o;
     // As mãos vão com o aro até onde o braço alcança.
-    const q = clamp(sg * 1.38 + K.vira, i ? 0.1 : -2.35, i ? 2.35 : -0.1), c = Math.cos(q), s = Math.sin(q), r = C.r, [ax, ay] = C.a, [nx, ny] = C.n, up = fe * (i ? 1 : 0.25);
+    const q = clamp(sg * 1.38 + K.vira, i ? 0.1 : -2.35, i ? 2.35 : -0.1), c = Math.cos(q), s = Math.sin(q), r = C.r, [ax, ay] = C.a, [nx, ny] = C.n;
     if (K.carona) continue;
-    // Debaixo de teto a festa são os punhos na altura do rosto; no kart, o braço para o alto.
-    const w = K.teto ? 0 : up, P = [C.c[0] + ax * c * r + nx * 0.012, C.c[1] + ay * c * r + ny * 0.012, s * r]; set3(F3, -nx * 0.75 + ax * 0.35, -ny * 0.75 + ay * 0.35, sg * 0.08); set3(N3, -ax * c, -ay * c, -s); set3(E3, -0.35, -0.8, sg * 0.8);
-    if (K.teto && fe) { const p = MAO.punho(sg, t); [P, F3, N3, E3].forEach((a, k) => { for (let n = 0; n < 3; n++) a[n] += (p[k][n] - a[n]) * fe; }); }
-    aim(v, i, 1 - w, v.root, P, F3, N3, E3, K.teto ? lerp(0.92, 1.45, fe) : 0.92, 0.95);
-    S.sh[i] = lerp(0.75, 2.7 + 0.12 * Math.sin(t * 13), w); S.el[i] = lerp(1.35, 0.5 + 0.3 * Math.sin(t * 13), w); S.ab[i] = lerp(0.28, 0.35, w); S.fist[i] = 1;
+    const P = [C.c[0] + ax * c * r + nx * 0.012, C.c[1] + ay * c * r + ny * 0.012, s * r]; set3(F3, -nx * 0.75 + ax * 0.35, -ny * 0.75 + ay * 0.35, sg * 0.08); set3(N3, -ax * c, -ay * c, -s); set3(E3, -0.35, -0.8, sg * 0.8);
+    aim(v, i, 1, v.root, P, F3, N3, E3, 0.92, 0.95); S.sh[i] = 0.75; S.el[i] = 1.35; S.ab[i] = 0.28; S.fist[i] = 1;
   }
-  if (K.carona) { passenger(v, K, t); const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0); M.expr.open = 0.55 * su + 0.2 * pa; M.expr.raise = 0.1 + 0.8 * su; M.expr.smile = 0.75 * pa * (1 - su); M.expr.frown = 0; return; }
-  M.expr.open = 0.5 * fe; M.expr.raise = 0.15 + 0.3 * fe; M.expr.smile = 0.05 + 0.8 * fe; M.expr.frown = 0.25 * (1 - fe);
+  if (K.carona) { passenger(v, K); const su = smooth(0, 1, K.susto || 0); M.expr.open = 0.55 * su; M.expr.raise = 0.1 + 0.8 * su; M.expr.smile = M.expr.frown = 0; return; }
+  M.expr.open = 0; M.expr.raise = 0.15; M.expr.smile = 0.05; M.expr.frown = 0.25;
 }
 
 // ---------- luvas (goleiro) ----------
@@ -607,11 +628,12 @@ function weight(v, M, P, dt) {
       const r = M.rnd(), old = M.wsGoal || 0;
       // Quase sempre muda para a outra perna; às vezes fica dividido.
       M.wsGoal = calm * (r < 0.18 ? 0.15 * (M.rnd() - 0.5) : (old > 0.1 ? -1 : old < -0.1 ? 1 : r < 0.6 ? 1 : -1) * (0.7 + 0.35 * M.rnd()));
-      M.wsNext = 4.5 + M.rnd() * 7.5;
+      M.wsNext = 3.4 + M.rnd() * 5.6;
       M.jit = [0, 1].map(() => ({ f: (M.rnd() - 0.5) * 0.09, s: M.rnd() * 0.03, yaw: (M.rnd() - 0.3) * 0.22 }));
     }
   }
-  const w = P.free ? 11 : 2.6, z = P.free ? 0.85 : 1;
+  M.pressa = Math.max(0, M.pressa - dt);
+  const w = P.free ? 11 : M.pressa > 0 ? 6.5 : 2.6, z = P.free ? 0.85 : 1;
   const h = Math.max(1, Math.ceil(dt * 120)), q = dt / h;
   for (let i = 0; i < h; i++) { M.wsV += (w * w * ((M.wsGoal || 0) - M.ws) - 2 * z * w * M.wsV) * q; M.ws += M.wsV * q; }
   M.br += M.brR * dt; M.brR += ((1.45 + 0.35 * Math.sin(M.clock * 0.17)) * (P.free ? 1.5 : 1) - M.brR) * Math.min(1, dt);
@@ -634,12 +656,9 @@ function gaze(v, M, dt) {
     const wx = B.x - _a.x, wz = B.z - _a.z;
     g.ty = clamp(Math.atan2(wz, Math.max(0.12, wx)), -0.8, 0.8); g.tp = clamp(Math.atan2(B.y - _a.y, Math.max(0.2, Math.hypot(wx, wz))), -1.0, 0.75); g.next = 0;
   } else if (g.next <= 0) {
-    const r = M.rnd(), E = v.p.menuEye;
-    if (r < S.gazeCam || g.ja) {
+    if (M.rnd() < S.gazeCam || g.ja) {
       g.ja = false;
       g.ty = 0; g.tp = 0.02; g.cam = true;
-      // (No primeiro quadro a matriz ainda é a de antes de ele ir para o lugar.)
-      if (E) { v.root.updateWorldMatrix(false, false); _a.set(E.x, E.y, E.z); toRoot(v, _a, _a); g.ty = clamp(Math.atan2(_a.z, _a.x), -1.1, 1.1); g.tp = clamp(Math.atan2(_a.y - 1.66, Math.hypot(_a.x, _a.z)), -0.4, 0.4); }
       g.next = 1.8 + M.rnd() * 3.4;
     } else {
       // Um lado, o outro, o chão à frente; longe quase sempre na horizontal.
@@ -648,6 +667,13 @@ function gaze(v, M, dt) {
       if (M.calm) g.tp *= 0.3;
       g.next = 0.9 + M.rnd() * 2.2;
     }
+  }
+  // Na câmera ele acompanha enquanto o corpo vira, até onde o pescoço deixa; de costas, olha para a frente.
+  const E = v.p.menuEye; let atras = false;
+  if (E && !B && g.cam) {
+    v.root.updateWorldMatrix(false, false); _a.set(E.x, E.y, E.z); toRoot(v, _a, _a); // (no primeiro quadro a matriz ainda é a de antes de ele ir para o lugar)
+    const a = Math.atan2(_a.z, _a.x), fica = 1 - smooth(1.5, 2.1, Math.abs(a)); atras = fica < 0.5;
+    g.ty = clamp(a, -1.1, 1.1) * fica; g.tp = clamp(Math.atan2(_a.y - 1.66, Math.hypot(_a.x, _a.z)), -0.4, 0.4) * fica;
   }
   let ty = g.ty, tp = g.tp + S.gazeNod;
   if (M.gzBias) { ty = lerp(ty, M.gzBias, 0.8); M.gzBias = 0; }
@@ -662,7 +688,7 @@ function gaze(v, M, dt) {
   // Ponto do olhar no mundo (body/index.js: face).
   const yw = -v.root.rotation.y + ty, r = 4, L = M.look;
   if (B) { _a.set(B.x, B.y, B.z); v.root.localToWorld(_a); L.x = _a.x; L.y = _a.y; L.z = _a.z; }
-  else if (g.cam && v.p.menuEye && !M.gzDown) { L.x = v.p.menuEye.x; L.y = v.p.menuEye.y; L.z = v.p.menuEye.z; }
+  else if (g.cam && E && !M.gzDown && !atras && S.gazeNod > -0.2) { L.x = v.p.menuEye.x; L.y = v.p.menuEye.y; L.z = v.p.menuEye.z; }
   else { L.x = v.root.position.x + Math.cos(yw) * Math.cos(tp) * r; L.y = v.root.position.y + 1.66 + Math.sin(tp) * r; L.z = v.root.position.z + Math.sin(yw) * Math.cos(tp) * r; }
   v.lookAt = L;
 }
@@ -670,9 +696,33 @@ const _a = new THREE.Vector3();
 const toRoot = (v, w, o) => o.copy(w).applyMatrix4(_ri.copy(v.root.matrixWorld).invert());
 const _ri = new THREE.Matrix4();
 
+// Virando (a câmera foi para as costas, ou alguém roda o boneco): o quadril fica com os pés, o peito e a
+// cabeça vão na frente e os pés acompanham em passos curtos, um de cada vez.
+function giro(v, M, dt) {
+  const y = -v.root.rotation.y, d = M.rumo === undefined || M.fresh ? 0 : angleDiff(M.rumo, y); M.rumo = y;
+  M.giro += (clamp(dt > 0 ? d / dt : 0, -8, 8) - M.giro) * (1 - Math.exp(-11 * dt));
+  const fi = clamp((M.foot[1].yaw - M.foot[0].yaw) / 2, -0.9, 0.9), k = smooth(0.06, 0.30, Math.abs(fi)), a = fi * k, r = Math.abs(M.giro);
+  S.yawP -= 0.45 * a; S.twist += 0.35 * a; S.head += -0.45 * a + clamp(0.10 * M.giro, -0.42, 0.42); S.tilt += clamp(0.018 * M.giro, -0.07, 0.07);
+  S.drop += 0.004 * Math.min(r, 4); for (let i = 0; i < 2; i++) { S.ab[i] += 0.035 * Math.min(r, 4); S.el[i] += 0.05 * Math.min(r, 4); S.sh[i] += SG(i) * clamp(-0.05 * M.giro, -0.2, 0.2); }
+}
+function virando(M, P) {
+  if (P.free || P.fixWs !== undefined || S.hip > 0) return;
+  const E = M.foot.map((F, i) => (F.set ? SG(i) * (F.yaw - S.nom[i].yaw) : 0)), roda = (o, a, k) => { const c = Math.cos(a), s = Math.sin(a), f = o.f, l = o.s; o.f = c * f - s * l; o.s = s * f + c * l; o.yaw += k * a; };
+  // Rodado depressa demais para os passos: o pé vai junto, no limite da perna.
+  E.forEach((e, i) => { const x = e - clamp(e, -0.85, 0.85); if (x) { roda(M.foot[i], -x, SG(i)); E[i] = e - x; } });
+  const A = Math.abs(E[0]), B = Math.abs(E[1]), r = Math.abs(M.giro);
+  if (M.step || S.over[0] || S.over[1] || M.foot[0].over || M.foot[1].over || Math.max(A, B) < (r > 0.5 ? 0.16 : 0.40)) return;
+  // Abre com o pé do lado para onde vira; depois é o outro, a não ser que ele já esteja quase no lugar.
+  let i = 1 - M.ultimo; if (r > 0.5 && Math.max(A, B) < 0.32 && Math.abs(A - B) < 0.05) i = M.giro > 0 ? 1 : 0; else if (Math.min(A, B) < 0.12 || Math.abs(E[i]) < 0.5 * Math.abs(E[1 - i])) i = A > B ? 0 : 1;
+  const F = M.foot[i], N = S.nom[i], g = { f: N.f, s: N.s, yaw: N.yaw }; roda(g, clamp(0.2 * M.giro, -0.5, 0.5), SG(i));
+  M.step = { i, t: 0, f: F.f, s: F.s, yaw: F.yaw, gf: g.f, gs: g.s, gy: g.yaw, d: clamp(0.36 - 0.045 * r, 0.21, 0.36) };
+  M.ultimo = i; M.wsGoal = i ? -0.6 : 0.6; M.pressa = 0.5; M.wsNext = 0.7;
+}
+
 // Pés: plantados; quando o peso sai de um deles e ele está longe de onde a pose o
 // quer, dá um passo. over: a pose manda no pé (na bola, no ar).
 function feet(v, M, P, dt) {
+  virando(M, P);
   const J = M.jit || (M.jit = [{ f: 0, s: 0, yaw: 0 }, { f: 0, s: 0, yaw: 0 }]);
   for (let i = 0; i < 2; i++) {
     const F = M.foot[i], sg = SG(i), jk = P.calm || P.free ? 0.3 : 1, N = S.nom[i];
@@ -748,14 +798,18 @@ function solve(v, M) {
 // Mistura entre duas poses: tronco, cabeça e braços saem de onde estavam (as
 // pernas se resolvem dando passo). No meio do caminho os braços abrem um pouco,
 // para a mão não atravessar o corpo.
-const JT = (v) => [v.body, v.spine, v.head, v.armL.shoulder, v.armL.elbow, ...v.armL.hand, v.armR.shoulder, v.armR.elbow, ...v.armR.hand];
-export function takeSnap(v, dur = 0.6) { const j = v.jt || (v.jt = JT(v)); v.snap = { t: 0, dur, q: j.map((o) => o.quaternion.clone()) }; }
+const JT = (v) => [v.body, v.lomb, v.torax, v.head, v.armL.shoulder, v.armL.elbow, ...v.armL.hand, v.armR.shoulder, v.armR.elbow, ...v.armR.hand];
+// (onda: o quadril e o olhar saem primeiro, depois o peito, os ombros, os cotovelos e as mãos; um braço antes do outro.)
+export function takeSnap(v, dur = 0.6, onda = false) {
+  const j = v.jt || (v.jt = JT(v)), n = v.armL.hand.length + 2;
+  v.snap = { t: 0, dur, q: j.map((o) => o.quaternion.clone()), de: onda ? j.map((_, i) => (i < 4 ? [0, 0.05, 0.10, 0][i] : 0.12 + 0.05 * Math.min(2, (i - 4) % n) + (i - 4 < n ? 0 : 0.07))) : null };
+}
 const _qo = new THREE.Quaternion(), AXX = new THREE.Vector3(1, 0, 0);
 export function mixSnap(v, dt) {
   const Z = v.snap; if (!Z) return;
   Z.t += dt; const e = smooth(0, Z.dur, Z.t);
   if (e >= 1) { v.snap = null; return; }
-  v.jt.forEach((o, i) => { o.quaternion.slerpQuaternions(Z.q[i], _qo.copy(o.quaternion), e); });
+  v.jt.forEach((o, i) => { o.quaternion.slerpQuaternions(Z.q[i], _qo.copy(o.quaternion), Z.de ? smooth(Z.de[i], Z.de[i] + 0.7, Z.t / Z.dur) : e); });
   const op = 0.22 * bell(e);
   v.armL.shoulder.quaternion.premultiply(_qo.setFromAxisAngle(AXX, op)); v.armR.shoulder.quaternion.premultiply(_qo.setFromAxisAngle(AXX, -op));
 }
@@ -767,14 +821,31 @@ export function entraNaPose(v) {
   M.foot.forEach((F, i) => { const dx = v.plant[i].x - x, dz = v.plant[i].z - z; F.f = c * dx + s * dz; F.s = -s * dx + c * dz; F.yaw = SG(i) * angleDiff(y, v.plantYaw[i]); F.set = true; });
 }
 
+// Reação pedida pela tela: a de antes sai logo, o peso vai para a outra perna se ela for do pé, e ela entra.
+function pedido(M, P, p, dt) {
+  const G = p.menuGesto; if (G && G !== M.pedido) { M.pedido = G; const F = FID[G.n]; M.fila = F && P.fid.length && !(F.duas && P.side !== undefined) ? { n: G.n, i: P.side ?? G.i, t: 0 } : null; }
+  const Q = M.fila; if (!Q) return;
+  if (M.fid) { M.fid.sai ??= M.fid.t; return; }
+  const F = FID[Q.n]; Q.t += dt;
+  if ((F.livre || F.foot) && Q.t < 1.2) {
+    if (M.step || Math.abs(M.giro) > 0.4) return; // (acaba de virar antes)
+    const pe = Q.i ?? (M.ws > 0 ? 0 : 1);
+    if (F.livre && (pe ? -M.ws : M.ws) < 0.5) { M.wsGoal = pe ? -1 : 1; M.wsNext = Math.max(M.wsNext, 1); M.pressa = 0.3; return; }
+  }
+  M.fid = { n: Q.n, t: 0, i: F.livre ? (M.ws > 0 ? 0 : 1) : Q.i ?? (M.rnd() < 0.5 ? 0 : 1), v: M.rnd() }; M.last = Q.n; M.fila = null; M.fidNext = Math.max(M.fidNext, F.d + 3);
+}
+
+// Corte de cena: ele já aparece pisando no lugar novo.
+export function pousa(v) { const M = v.menu; if (M) { M.foot.forEach((F) => { F.set = false; }); M.step = null; M.raiz = null; M.rumo = undefined; M.giro = 0; } }
+
 export function menuUpdate(v, dt) {
   const p = v.p, first = !v.menu, M = v.menu || (v.menu = makeState(v));
   let name = POSES[p.menuPose] ? p.menuPose : 'espera';
   M.dt = dt; M.clock += dt; M.t += dt; M.seenT += dt;
   if (name !== M.pose || (Number.isFinite(p.menuT) && p.menuT < M.seenT - 0.5 && p.menuT < 0.3)) {
-    if (!first) takeSnap(v);
+    if (!first) takeSnap(v, 0.85, true);
     M.from = first || !M.ball.on ? null : M.at.clone();
-    M.pose = name; M.t = 0; M.act = null; M.fid = null; M.fidNext = 3 + M.rnd() * 5; M.alt = undefined; M.wsNext = 0; M.calm = false; M.gzDown = 0; M.step = null; M.jit = null;
+    M.pose = name; M.t = 0; M.act = null; M.fid = null; M.fidNext = 2.5 + M.rnd() * 3.5; M.alt = undefined; M.wsNext = 0; M.calm = false; M.gzDown = 0; M.step = null; M.jit = null;
   }
   M.seenT = Number.isFinite(p.menuT) ? p.menuT : M.t;
   const P = POSES[name], X = M.expr;
@@ -782,18 +853,22 @@ export function menuUpdate(v, dt) {
   X.open = X.raise = X.frown = 0; X.smile = 0.12;
   M.watch = null; M.ball.on = false;
   base();
+  if (!P.free && P.fixWs === undefined) anchor(v, M, true);
   // Ajeitadas: uma de cada vez, sem repetir a anterior.
   if (!M.fid && P.fid.length && (M.fidNext -= dt) <= 0) {
     let n = P.fid[Math.floor(M.rnd() * P.fid.length)]; if (n === M.last) n = P.fid[(P.fid.indexOf(n) + 1) % P.fid.length];
     if (!((FID[n].foot || FID[n].big) && Math.abs(M.ws) < 0.55)) { M.fid = { n, t: 0, i: M.rnd() < 0.5 ? 0 : 1, v: M.rnd() }; M.last = n; if (P.side !== undefined && !FID[n].foot) M.fid.i = P.side; }
-    M.fidNext = (6 + M.rnd() * 10) * (P.every || 1);
+    M.fidNext = (4 + M.rnd() * 6.5) * (P.every || 1);
   }
+  pedido(M, P, p, dt);
   weight(v, M, P, dt);
   P.f(v, M, dt); talk(v, M);
   if (M.fid) {
-    const F = FID[M.fid.n], t = (M.fid.t += dt), u = t / F.d;
-    if (u >= 1) M.fid = null; else F.f(v, M, smooth(0, 0.38, t) * (1 - smooth(F.d - 0.42, F.d, t)), u, t, M.fid.i);
+    const F = FID[M.fid.n], t = (M.fid.t += dt), u = t / F.d, sai = M.fid.sai === undefined ? 1 : 1 - smooth(0, 0.3, t - M.fid.sai);
+    if (u >= 1 || sai <= 0) M.fid = null; else F.f(v, M, smooth(0, 0.38, t) * (1 - smooth(F.d - 0.42, F.d, t)) * sai, u, t, M.fid.i);
   }
+  if (M.espelho || M.oiOlha) { if (!M.gz.cam) { M.gz.ja = true; M.gz.next = 0; } else M.gz.next = Math.max(M.gz.next, 0.6); M.espelho = 0; M.oiOlha = false; }
+  giro(v, M, dt);
   gaze(v, M, dt);
   feet(v, M, P, dt);
   solve(v, M);

@@ -4,10 +4,14 @@
 import * as THREE from 'three';
 import { clamp } from '../../sim/util.js';
 import { buildBody, setBodyKit, updateBody } from './body/index.js';
+import { JUNTA_Z, OMBRO_Y } from './body/shape.js';
 
 export const HIP = 0.93, THIGH = 0.44, SHIN = 0.44, FOOT = 0.05;
 export const ALTO = 0.04; // folga do pé que vai no ar até a grama (m)
 export const LEG = THIGH + SHIN, LMAX = LEG - 0.006; // perna quase esticada, nunca travada
+export const RETA = LEG - 0.0012, PERNA = RETA - 0.0013; // ...e a da passada e da espera, que chega mais perto (joelho a uns 9° de reto)
+// A coluna dobra em dois lugares: na lombar (LOMB acima do quadril) e na base do peito (COSTAS acima dela).
+export const LOMB = 0.1, COSTAS = 0.17;
 export const TOE = 0.2;                              // tornozelo até a ponta da chuteira
 export const TAU = Math.PI * 2;
 export const FS = 1.85;                              // fase (de cada perna) em que o pé pisa
@@ -24,13 +28,14 @@ export const mod1 = (v) => v - Math.floor(v);
 // hx: perna abrindo para fora. hy: perna girada para fora (ponta do pé para fora, chapa).
 // an: inclinação do pé no mundo (positivo = ponta para cima); am: quanto o pé
 // segue a canela em vez do chão (no ar, relaxado). shift: quadril para o lado (m).
-// sway: coluna dobrando para o lado. abA: um braço mais aberto que o outro
+// sway: coluna dobrando para o lado. arco: a lombar arqueia e o peito compensa (o S das costas;
+// negativo = costas arredondadas embaixo). abA: um braço mais aberto que o outro
 // (positivo = o esquerdo; abd é a abertura comum aos dois). twL/twR: braço girando
 // no próprio eixo (positivo = com o cotovelo dobrado, a mão vai para dentro do corpo).
 // pitch: o corpo inteiro virando no ar (positivo = de costas para o chão), só nas
 // finalizações acrobáticas (gestures/acro.js) e no que vem delas.
 export const POSE_KEYS = ['thL', 'knL', 'thR', 'knR', 'hxL', 'hxR', 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR',
-  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS', 'twL', 'twR', 'pitch'];
+  'shL', 'elL', 'shR', 'elR', 'abd', 'abA', 'lean', 'roll', 'twist', 'yawP', 'sway', 'head', 'nod', 'drop', 'shift', 'fwdS', 'twL', 'twR', 'pitch', 'arco'];
 // Inclinação do quadril para trás na pose c: a parte dele na do tronco e a do corpo virando.
 export const inclina = (c) => c.lean * 0.4 + (c.pitch || 0);
 
@@ -44,10 +49,10 @@ export const IKO = { th: 0, kn: 0, hx: 0 }, FKO = { f: 0, s: 0 }, ANK = { f: 0, 
 // poucos (curva macia) em vez de bater no limite: com o alvo um pouco além
 // dele (fim do apoio no pique) o joelho ficava parado esticado e estalava ao
 // voltar a dobrar. (Os dribles e toques usam o alvo exato.) soft: em quantos metros
-// do fim a curva começa (true: 1,5 cm, que deixa o pé até 0,5 cm curto).
+// do fim a curva começa (true: 4 mm, que deixa o pé 1 mm curto).
 function alcanca(d, soft) {
   if (!soft) return clamp(d, 0.3, LMAX);
-  const m = soft === true ? 0.015 : soft, a = LMAX - m;
+  const m = soft === true ? 0.004 : soft, a = RETA - m;
   return d > a ? a + m * (1 - Math.exp((a - d) / m)) : Math.max(0.3, d);
 }
 export function legIK(o, fwd, out, y, hipH, tilt, roll, right, soft = false) {
@@ -141,6 +146,7 @@ export class LegKin {
 
 const RING_GEO = new THREE.RingGeometry(0.55, 0.72, 32);
 const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, depthWrite: false });
+export const corDoAnel = (cor) => RING_MAT.color.set(cor); // a dois, cada um tem a sua
 
 // Monta o esqueleto em v (root, body, spine, head, braços e pernas) e veste o
 // corpo (body/: malha contínua presa a essas juntas, uniforme pintado, tecido).
@@ -151,11 +157,15 @@ export function buildRig(v, kit, isGK, id, player = null) {
 
   v.root = new THREE.Group();
   v.body = group(v.root, 0, HIP, 0); // origem no quadril
-  v.spine = group(v.body, 0, 0.1, 0);
+  // A coluna: lomb (cintura), torax (base do peito, girando em cima dela) e spine, presa ao peito com
+  // a origem lá embaixo: é o referencial dos ombros, da cabeça e das mãos.
+  v.lomb = group(v.body, 0, LOMB, 0);
+  v.torax = group(v.lomb, 0, COSTAS, 0);
+  v.spine = group(v.torax, 0, -COSTAS, 0);
   v.head = group(v.spine, 0, 0.72, 0);
 
   const arm = (side) => {
-    const shoulder = group(v.spine, 0, 0.46, side * 0.27);
+    const shoulder = group(v.spine, 0, OMBRO_Y, side * JUNTA_Z);
     const elbow = group(shoulder, 0, -0.28, 0);
     shoulder.rotation.order = 'XZY'; // giro do braço (tw) em torno do próprio eixo, antes do balanço
     elbow.rotation.order = 'ZYX';    // y: antebraço virando a palma (reach.js)
@@ -171,7 +181,7 @@ export function buildRig(v, kit, isGK, id, player = null) {
   v.armL = arm(-1); v.armR = arm(1);
   v.legL = leg(-1); v.legR = leg(1);
 
-  buildBody(v, kit, isGK, id, player, { THIGH, SHIN });
+  buildBody(v, kit, isGK, id, player, { THIGH, SHIN, LOMB, COSTAS });
 
   v.ring = new THREE.Mesh(RING_GEO, RING_MAT);
   v.ring.rotation.x = -Math.PI / 2;
@@ -195,6 +205,27 @@ export { updateBody };
 // Escreve a pose final nas articulações. o: desvios da camada de inércia
 // (só da coluna para cima, para não mexer nos pés).
 const NO_INERTIA = { lean: 0, roll: 0, twist: 0, nod: 0, headRoll: 0, armF: 0, armS: 0, comp: 0 };
+
+// O giro do peito em relação ao quadril, na pose c, dividido entre as duas juntas da coluna: L (a
+// lombar) e T (a base do peito). A lombar dobra tanto quanto as costas, para a frente e de lado,
+// mas quase não torce: quem torce é o peito. Somadas dão sempre o mesmo giro.
+const DOBRA_L = 0.52, LADO_L = 0.5, GIRO_L = 0.22;
+const _qc = new THREE.Quaternion(), _ec = new THREE.Euler();
+function coluna(c, o, L, T) {
+  const x = c.sway + o.roll, y = c.twist + o.twist, z = c.lean * 0.6 + o.lean;
+  L.setFromEuler(_ec.set(x * LADO_L, y * GIRO_L, z * DOBRA_L + (c.arco || 0)));
+  T.copy(L).invert().multiply(_qc.setFromEuler(_ec.set(x, y, z)));
+}
+// O referencial do peito (v.spine) em relação ao quadril, na pose c (sem a inércia).
+const _qL = new THREE.Quaternion(), _qT = new THREE.Quaternion(), _vL = new THREE.Vector3(), _vT = new THREE.Vector3();
+export function colunaM(c, out) {
+  coluna(c, NO_INERTIA, _qL, _qT);
+  _vL.set(0, COSTAS, 0).applyQuaternion(_qL); _qL.multiply(_qT); _vT.set(0, COSTAS, 0).applyQuaternion(_qL);
+  return out.makeRotationFromQuaternion(_qL).setPosition(_vL.x - _vT.x, LOMB + _vL.y - _vT.y, _vL.z - _vT.z);
+}
+// Quanto o ombro (a articulação) vai à frente com o braço (m).
+const OMBRO = 0.026;
+
 export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
   const th = K.th, kn = K.kn, hx = K.hx, tiltC = inclina(c);
   v.legL.hip.rotation.set(hx[0], c.hyL, th[0]); v.legL.knee.rotation.z = kn[0];
@@ -207,7 +238,8 @@ export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
     let pitch = an + (shin - 0.3 - an) * clamp(am, 0, 1);
     if (!kicking) pitch += ((v.touchPit ? v.touchPit[i] : 0.05) - pitch) * rw[i]; // no toque o pé chega na inclinação dele (contact.js)
     // (Joelho no chão, locomotion.js v.kneel: a canela deita e o pé apoia na ponta; ali o limite abre.)
-    legs[i].ankle.rotation.z = clamp(pitch - shin, -1.2, 0.5 + 0.5 * (v.kneel ? v.kneel[i] : 0));
+    const T = legs[i].ankle.rotation, g = K.giro ? K.giro[i] : 9; // (giro: quanto ele pode virar neste quadro; contact.js, limitaPes)
+    T.z = clamp(clamp(pitch - shin, -1.2, 0.5 + 0.5 * (v.kneel ? v.kneel[i] : 0)), T.z - g, T.z + g);
     legs[i].ankle.rotation.x = 0; // o nivelamento lateral (groundBoots) é refeito a cada quadro
   }
   // Braços: a mola joga os dois juntos para a frente/trás e para o lado; na
@@ -216,7 +248,8 @@ export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
   const abA = c.abA || 0;
   v.armL.shoulder.rotation.set(c.abd + abA + abdC - o.armS, -(c.twL || 0), c.shL + o.armF); v.armL.elbow.rotation.z = Math.max(0, c.elL - 0.25 * o.armF);
   v.armR.shoulder.rotation.set(-(c.abd - abA) - abdC - o.armS, c.twR || 0, c.shR + o.armF); v.armR.elbow.rotation.z = Math.max(0, c.elR - 0.25 * o.armF);
-  v.spine.rotation.set(c.sway + o.roll, c.twist + o.twist, c.lean * 0.6 + o.lean);
+  for (const a of v.bracos || (v.bracos = [v.armL, v.armR])) a.shoulder.position.x = a.skin[0].position.x = OMBRO * Math.sin(clamp(a.shoulder.rotation.z, -1.2, 1.5));
+  coluna(c, o, v.lomb.quaternion, v.torax.quaternion);
   v.body.rotation.set(c.roll, -c.twist * 0.5 + c.yawP, tiltC);
   v.body.position.z = c.shift; v.body.position.x = c.fwdS;
   v.head.rotation.set(-c.sway * 0.5 + o.headRoll, -c.head - c.twist * 0.5 - 0.5 * o.twist, c.nod + o.nod);
@@ -225,7 +258,8 @@ export function poseRig(v, c, K, rw, kicking, o = NO_INERTIA) {
 // Pé atravessando o gramado: a cinemática garante o tornozelo acima do chão,
 // mas com a perna girada (chapa) ou a ponta para baixo a chuteira ainda podia
 // entrar na grama. Aqui se mede a chuteira de verdade (cantos de baixo, no
-// mundo) e o tornozelo gira o bastante para ela ficar por cima do chão.
+// mundo) e o tornozelo gira o bastante para ela ficar por cima do chão. (Só com a sola para baixo:
+// de joelhos, com o peito do pé na grama, essa conta virava o tornozelo de um lado para o outro.)
 const BOOT_PTS = [[0.2, -0.045, 0.055], [0.2, -0.045, -0.055], [-0.06, -0.045, 0.055], [-0.06, -0.045, -0.055]];
 const _bp = new THREE.Vector3();
 const BY = [0, 0, 0, 0];
@@ -245,7 +279,8 @@ export function groundBoots(v) {
     if (lo0 > alto) continue; // pé no ar: fica como a pose quis
     // Perto do chão, a sola fica nivelada de lado (com a perna aberta ou o corpo
     // deitado, a quina da chuteira entrava na grama).
-    const wl = smooth(alto, 0.015, lo0);
+    const sola = smooth(0.05, 0.45, an.matrixWorld.elements[5]), wl = smooth(alto, 0.015, lo0) * sola;
+    if (sola <= 0) continue;
     const dy = (y[0] + y[2] - y[1] - y[3]) / 2;
     const th = Math.asin(clamp(dy / 0.11, -0.8, 0.8)) * wl;
     if (Math.abs(th) > 1e-4) {
@@ -261,7 +296,7 @@ export function groundBoots(v) {
       if (lo >= 0.002) break;
       // Ponta enterrada: levanta a ponta; calcanhar enterrado: abaixa a ponta.
       const depth = 0.004 - lo;
-      const dz = toe <= heel ? Math.asin(clamp(depth / 0.26, 0, 0.9)) : -Math.asin(clamp(depth / 0.26, 0, 0.9));
+      const dz = (toe <= heel ? 1 : -1) * Math.asin(clamp(depth / 0.26, 0, 0.9)) * sola;
       an.rotation.z = clamp(an.rotation.z + dz, -1.4, 0.9);
       an.updateMatrixWorld(true);
     }

@@ -1,7 +1,7 @@
 // Consultas prontas para as telas: central, tabela, copa, calendário, elencos e
 // fichas. Nada aqui muda a carreira.
 import { teamById } from '../data/teams.js';
-import { WEEKS, COMPS, CUP_STAGES, dateOf, standings, windowOf, fixturesOf, winnerOf, positionOf, roundsPlayed } from './calendar.js';
+import { WEEKS, COMPS, CUP_STAGES, dateOf, standings, windowOf, weekLabel, fixturesOf, winnerOf, positionOf, roundsPlayed } from './calendar.js';
 import { playerView, ageOf, valueOf, statView, avgOf, money } from './players.js';
 import { POS } from './positions.js';
 import { squadOf } from './world.js';
@@ -68,9 +68,9 @@ export const goalScorers = (c, div, n = 10) => ({ goals: leaders(c, div, 'goals'
 
 // Tudo que a tela central mostra de uma vez.
 export function hub(c) {
-  const n = nextFixture(c), l = lastFixture(c), k = c.clubId ? c.clubs[c.clubId] : null, w = WEEKS[c.week];
+  const n = nextFixture(c), l = lastFixture(c), k = c.clubId ? c.clubs[c.clubId] : null;
   return {
-    summary: summaryOf(c), date: dateOf(c.year, Math.max(1, c.week), 0), week: c.week, weekLabel: w ? w.label : '', window: windowOf(c.week), next: n ? fixtureView(c, n) : null, last: l ? fixtureView(c, l) : null, pos: k && roundsPlayed(c, k.id) ? positionOf(c, k.id) : null,
+    summary: summaryOf(c), date: dateOf(c.year, Math.max(1, c.week), 0), week: c.week, weekLabel: weekLabel(c), window: windowOf(c.week), next: n ? fixtureView(c, n) : null, last: l ? fixtureView(c, l) : null, pos: k && roundsPlayed(c, k.id) ? positionOf(c, k.id) : null,
     table: k ? standings(c, k.div).map((t) => ({ pos: t.pos, id: t.id, name: t.name, p: t.p, pts: t.pts, gd: t.gd, zone: t.zone, mine: t.id === c.clubId })) : [], me: c.me && !c.over ? meView(c) : null, boss: c.boss ? bossView(c) : null, news: c.news.slice(0, 8),
   };
 }

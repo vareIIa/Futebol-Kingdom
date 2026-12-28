@@ -26,6 +26,7 @@ import { handFeetToLoco, skillPose } from './gestures/skill.js';
 import { defensePose, guardPose } from './gestures/defense.js';
 import { offBallPose } from './gestures/offball.js';
 import { fallPose } from './gestures/react.js';
+import { aquecePose } from './gestures/aquece.js';
 import { afterPose } from './gestures/after.js';
 import { acroPose } from './gestures/acro.js';
 import { quedaPose } from './gestures/queda.js';
@@ -226,6 +227,7 @@ export class PlayerView {
     cabecaEmPe(this, t);
     acroPose(this, t, dt, ball); // bicicleta, tesoura, peixinho, cabeceio
     quedaPose(this, t, ball); // caiu ao bater na bola, ou vindo do ar
+    aquecePose(this, t, dt); // antes do apito: pula, alonga
     return m;
   }
 

@@ -3,7 +3,9 @@
 // mesmo desenho vai para a camisa (render/anim/body/atlas.js) e para as telas, de 24
 // a 200 px: os detalhes finos (filete, meia sombra) só entram quando há tamanho.
 //
-// team.kit.crest = { shape, icon }. Tudo é desenhado num quadrado de -1 a 1, y para baixo.
+// team.kit.crest = { shape, icon } · letras no lugar do ícone: { shape, letras: 'ABC' } ·
+// imagem de quem joga: { shape, icon, img }, com img vindo de guardaFigura(). Tudo é
+// desenhado num quadrado de -1 a 1, y para baixo.
 
 // ---------- cores ----------
 const INK = 0x16181d, PAPER = 0xf6f7fa;
@@ -16,6 +18,12 @@ export const contrast = (c) => (lum(c) > 0.55 ? INK : PAPER);
 // Razão de contraste da WCAG (1 a 21).
 const light = (c) => { const [r, g, b] = rgb(c).map((v) => (v / 255 <= 0.04045 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 export const ratio = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+// Distância de cor "redmean": barata e mais próxima do olho que a distância RGB pura.
+export function colorDistance(a, b) {
+  const [r1, g1, b1] = rgb(a), [r2, g2, b2] = rgb(b), rm = (r1 + r2) / 2, dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
+  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+}
 
 // Cores do uniforme já resolvidas (os campos opcionais estão em data/teams.js).
 export function kitColors(kit, gk) {
@@ -164,6 +172,35 @@ const ICONS = {
 };
 export const CREST_ICONS = Object.keys(ICONS);
 
+// ---------- letras e imagem ----------
+// Letras com a cara do cartaz, esticadas até encher o lugar do ícone (meia largura 0,74).
+function drawLetters(g, text, color) {
+  g.font = '900 100px Archivo, "Arial Narrow", Impact, sans-serif'; g.fontStretch = 'extra-condensed';
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  const m = g.measureText(text), l = m.actualBoundingBoxLeft, w = l + m.actualBoundingBoxRight, up = m.actualBoundingBoxAscent, h = up + m.actualBoundingBoxDescent;
+  const kx = Math.min(1.48 / w, (1.24 / h) * 1.2), ky = Math.min(1.24 / h, kx * 1.25);
+  g.save(); g.scale(kx, ky); g.fillStyle = color; g.fillText(text, l - w / 2, up - h / 2); g.restore();
+}
+
+// Imagens de escudo em memória. O uniforme vira texto em muita comparação (foto, boneco,
+// cena), então ele leva só uma chave curta, e a figura fica aqui.
+const figures = new Map(); // chave → { url, img, wait }
+const keyOf = (url) => { let h = 2166136261; for (let i = 0; i < url.length; i++) h = Math.imul(h ^ url.charCodeAt(i), 16777619) >>> 0; return `fig-${h.toString(36)}-${url.length}`; };
+// Guarda uma imagem (data URL) e devolve a chave. ready: a mesma figura já desenhada (canvas),
+// para valer na hora; sem ela, até a imagem abrir o escudo sai com a forma e as cores.
+export function guardaFigura(url, ready = null) {
+  const key = keyOf(url);
+  let f = figures.get(key);
+  if (!f) figures.set(key, (f = { url, img: null, wait: null }));
+  if (ready) f.img = ready;
+  else if (!f.img && !f.wait) f.wait = new Promise((ok) => { const im = new Image(); im.onload = () => { f.img = im; ok(); }; im.onerror = ok; im.src = url; });
+  return key;
+}
+export const figuraURL = (key) => { const f = figures.get(key); return f ? f.url : null; };
+// Promessa: todas as imagens guardadas até aqui já abriram (ou não abrem).
+export const figurasProntas = () => Promise.all([...figures.values()].map((f) => f.wait));
+const figureOf = (crest) => { const f = crest && crest.img && figures.get(crest.img); return f ? f.img : null; };
+
 // Contornos prontos (o mesmo escudo é desenhado muitas vezes).
 const paths = new Map();
 const path = (d) => { let p = paths.get(d); if (!p) paths.set(d, (p = new Path2D(d))); return p; };
@@ -174,7 +211,12 @@ const colorsOf = (shirt, p2) => { const a = p2 == null || p2 === shirt ? contras
 // Pinta o escudo centrado em (cx, cy), com meia largura s, num contexto 2D.
 // accent (opcional): cor do filete interno e da fita, se contrastar com o fundo.
 export function drawCrest(g, cx, cy, s, crest, shirt, p2, accent) {
-  const cr = crest || {}, S = SHAPES[cr.shape] || SHAPES.escudo, [a, b] = colorsOf(shirt, p2);
+  const cr = crest || {}, S = SHAPES[cr.shape] || SHAPES.escudo, [a, b] = colorsOf(shirt, p2), pic = figureOf(cr);
+  if (pic) { // inteira, no tamanho que as formas ocupam
+    const k = (2.32 * s) / Math.max(pic.width, pic.height), w = pic.width * k, h = pic.height * k;
+    g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(pic, cx - w / 2, cy - h / 2, w, h); g.restore();
+    return;
+  }
   const A = hex(a), B = hex(b), fine = s >= 20, body = path(S.d);
   const ac = accent != null && Math.abs(lum(accent) - lum(a)) > 0.18 ? hex(accent) : B;
   g.save(); g.translate(cx, cy); g.scale(s, s); g.lineJoin = 'round';
@@ -188,7 +230,8 @@ export function drawCrest(g, cx, cy, s, crest, shirt, p2, accent) {
   if (S.extra) { g.fillStyle = B; g.fill(path(S.extra)); }
 
   g.save(); g.translate(S.icon[0], S.icon[1]); const k = S.icon[2] * (fine ? 0.8 : 0.9); g.scale(k, k);
-  for (const [op, d, w, cap] of ICONS[cr.icon] || ICONS.estrela) {
+  if (cr.letras) drawLetters(g, cr.letras, B);
+  else for (const [op, d, w, cap] of ICONS[cr.icon] || ICONS.estrela) {
     const cut = op === 'c' || op === 'k';
     if (op === 'f' || op === 'c') { g.fillStyle = cut ? A : B; g.fill(path(d)); }
     else { g.strokeStyle = cut ? A : B; g.lineWidth = w; g.lineCap = cap || 'round'; g.stroke(path(d)); }
@@ -207,7 +250,9 @@ export function drawCrest(g, cx, cy, s, crest, shirt, p2, accent) {
 // Escudo de um time como imagem (data URL) para as telas. Guardado por desenho e tamanho.
 const cache = new Map();
 export function crestURL(team, px = 96) {
-  const k = team.kit, c = k.crest || {}, key = [c.shape, c.icon, k.shirt, k.p2, k.shorts, k.trim, px].join('|');
+  // Imagem que ainda não abriu e letra sem a fonte são outro desenho: não ficam no lugar do certo.
+  const k = team.kit, c = k.crest || {}, late = c.img ? !!figureOf(c) : c.letras ? document.fonts.check('900 20px Archivo') : '';
+  const key = [c.shape, c.icon, c.letras, c.img, late, k.shirt, k.p2, k.shorts, k.trim, px].join('|');
   if (cache.has(key)) return cache.get(key);
   const cv = document.createElement('canvas'); cv.width = px; cv.height = px;
   drawCrest(cv.getContext('2d'), px / 2, px / 2, px * (c.shape === 'redondo_faixa' ? 0.4 : 0.405), c, k.shirt, k.p2 ?? k.shorts, k.trim);

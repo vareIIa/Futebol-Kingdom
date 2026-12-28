@@ -5,13 +5,13 @@
 //   const T = await import('/tools/estalos.js'); await T.estalos('/src', { seeds: [1, 2, 3] })
 const JUNTAS = [['quadril', 'hip'], ['joelho', 'knee'], ['tornozelo', 'ankle']];
 
-export async function estalos(raiz, { seeds = [1, 2, 3], seg = 60, de = 20, lim = 40, grave = 75 } = {}) {
+export async function estalos(raiz, { seeds = [1, 2, 3], seg = 60, de = 20, lim = 40, grave = 75, campo = null } = {}) {
   const THREE = await import('three');
   const { Match } = await import(raiz + '/sim/match.js'), { PlayerView } = await import(raiz + '/render/actors.js');
   const por = {}, graves = {}, lista = [];
   let min = 0, total = 0;
   for (const seed of seeds) {
-    const m = new Match({ seed, demo: true }), cena = new THREE.Scene(), vs = m.players.map((p) => new PlayerView(cena, p)), antes = [], toque = [];
+    const m = new Match({ seed, demo: true, ...(campo ? { campo } : null) }), cena = new THREE.Scene(), vs = m.players.map((p) => new PlayerView(cena, p)), antes = [], toque = [];
     PlayerView.match = m;
     for (let i = 0; i < 60 * (de + seg) && m.phase !== 'fulltime'; i++) {
       m.step(1 / 60); m.events.length = 0;

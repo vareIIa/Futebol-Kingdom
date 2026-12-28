@@ -45,7 +45,7 @@ export function folha(g, W, H, c, semente = 1, quadro = null) {
   g.lineJoin = 'round'; g.lineCap = 'round';
 
   const T = {
-    g, c, r, tom,
+    g, c, r, tom, meia: quadro ? ALT / 2 : H / k / 2, // meia altura que aparece: em quadro deitado, as beiras de cima e de baixo ficam fora
     mistura: (a, b, t) => mixLab(typeof a === 'string' ? c[a] : a, typeof b === 'string' ? c[b] : b, t),
     entre: (a, b) => a + (b - a) * r(),
     um: (lista) => lista[Math.floor(r() * lista.length)],

@@ -1,13 +1,15 @@
 // Perna: pele e meião com a dobra e a caneleira, num tubo só. O meião entra na chuteira
 // (calcado/forma.js) e lá dentro segue só o pé, então não atravessa o cano em pose nenhuma.
-import { AX, AZ, BI, chain, clamp, g1, lerp, prof, range, ring, sb, smooth } from './geo.js';
+import { BI, chain, clamp, g1, lerp, prof, range, sb, smooth } from './geo.js';
 import { DOBRA } from './calcado/forma.js';
+import { eixoPerna, raioPerna, volta } from './anatomia/index.js';
 
-// Perna (pele e meião), a partir do quadril: d, frente, trás, lado de fora, lado de dentro, x, deslocamento para fora.
+// Perna (pele e meião): do meio da coxa ao tornozelo a forma é a medida (anatomia/), por porte;
+// esta tabela vale nas pontas, dentro do calção e do cano da chuteira. A partir do quadril: d, frente, trás, lado de fora, lado de dentro, x, deslocamento para fora.
 const LEG = [
-  [0.03, 0.074, 0.078, 0.074, 0.070, 0.000, 0.008],
-  [0.10, 0.082, 0.084, 0.080, 0.078, 0.003, 0.006],
-  [0.16, 0.090, 0.088, 0.084, 0.082, 0.005, 0.003],
+  [0.03, 0.074, 0.078, 0.068, 0.070, 0.000, 0.000],
+  [0.10, 0.082, 0.084, 0.074, 0.078, 0.003, 0.000],
+  [0.16, 0.090, 0.087, 0.081, 0.084, 0.005, -0.002],
   [0.22, 0.087, 0.082, 0.079, 0.080, 0.006, 0.001],
   [0.29, 0.079, 0.071, 0.070, 0.074, 0.006, -0.002],
   [0.36, 0.066, 0.060, 0.059, 0.065, 0.004, -0.004],
@@ -19,21 +21,11 @@ const LEG = [
   [0.68, 0.045, 0.054, 0.046, 0.048, -0.004, 0.000],
   [0.76, 0.038, 0.041, 0.036, 0.038, -0.002, 0.000],
   [0.80, 0.0350, 0.0365, 0.0325, 0.0330, 0.000, 0.000],
-  [0.82, 0.0344, 0.0385, 0.0320, 0.0325, 0.000, 0.000],
-  [0.836, 0.0345, 0.0396, 0.0316, 0.0314, 0.000, 0.000],
-  [0.853, 0.0365, 0.0420, 0.0310, 0.0302, 0.000, 0.000],
+  [0.82, 0.0346, 0.0402, 0.0334, 0.0336, 0.000, 0.000],
+  [0.836, 0.0348, 0.0428, 0.0338, 0.0336, 0.000, 0.000], // (enche a boca da chuteira)
+  [0.853, 0.0365, 0.0438, 0.0330, 0.0324, 0.000, 0.000],
   [0.872, 0.0400, 0.0440, 0.0308, 0.0285, 0.000, 0.000],
   [0.892, 0.0450, 0.0450, 0.0290, 0.0265, 0.000, 0.000],
-];
-// Relevo do corpo por cima dos anéis: [d, largura em d, ângulo (0 frente, + para fora, em
-// rad), largura do ângulo, altura (m)].
-const RELEVO = [
-  [0.430, 0.023, 0.00, 0.46, 0.0072],                                       // rótula
-  [0.468, 0.016, 0.00, 0.28, 0.0028],                                       // tendão abaixo dela
-  [0.436, 0.022, 0.98, 0.34, -0.0038], [0.436, 0.022, -0.98, 0.34, -0.0038], // covas dos lados
-  [0.383, 0.030, -0.75, 0.42, 0.0060], [0.350, 0.050, 0.85, 0.45, 0.0045],  // quadríceps
-  [0.440, 0.040, 2.45, 0.32, 0.0030], [0.440, 0.040, -2.45, 0.32, 0.0030], [0.440, 0.035, Math.PI, 0.35, -0.0040], // tendões e cova de trás
-  [0.575, 0.055, -2.55, 0.50, 0.0050], [0.550, 0.050, 2.55, 0.50, 0.0038], [0.600, 0.060, Math.PI, 0.22, -0.0018], // panturrilha
 ];
 // O relevo do ponto no ângulo w: acrescenta à lista [d, …] o que ela diz (também no braço).
 export function relevo(lista, d, w) {
@@ -77,16 +69,21 @@ export function* pernas(g, C) {
       const cuff = 0.0044 * smooth(0.4895, 0.4955, q) * smooth(0.537, 0.5285, q);                           // dobra do meião
       const guard = 0.0055 * smooth(0.545 + dn * 0.9, 0.580 + dn * 0.8, d) * smooth(0.770, 0.725, d);     // caneleira
       const k = lerp(wL, 1, smooth(0.75, 0.79, d)) * lerp(0.70, 1, smooth(0.20, 0.272, d));
-      const cx = v[4], cz = s * (0.1 + v[5]), rO = v[2] * k, rI = v[3] * k;
+      const m = smooth(0.17, 0.215, d) * smooth(0.800, 0.775, d), cx = lerp(v[4], eixoPerna(d, 1), m), cz = s * (0.1 + lerp(v[5], eixoPerna(d, 2), m)), b = L.b || 0;
+      const fino = lerp(0.70, 1, smooth(0.20, 0.272, d)), grosso = 1 + 0.045 * smooth(0.40, 0.30, d) + 0.05 * smooth(0.47, 0.55, d) * smooth(0.74, 0.66, d) + 0.05 * b * smooth(0.76, 0.70, d);
       // Pano que sobra no tornozelo: dobras que dão a volta torto, mais fundas atrás e na frente.
       const sobra = lod || (C.baixo && !x0) ? 0 : 0.0013 * smooth(0.765, 0.79, d) * smooth(0.842, 0.822, d);
-      const p = ring(N, [cx, 0.93 - d, cz], AX, AZ, v[0] * k, v[1] * k, s > 0 ? rO : rI, s > 0 ? rI : rO);
-      molda(p, N, s, (w) => relevo(RELEVO, d, w) * (x0 ? 0.85 : 1) + cuff + guard * Math.exp(-((w / 1.05) ** 4))
-        + sobra * (0.6 + 0.4 * Math.cos(2 * w)) * (Math.sin(d * 345 + 1.6 * Math.sin(w + s) + 0.7 * Math.sin(2 * w)) + 0.35));
+      const elipse = (w) => { const c = Math.cos(w), e = Math.sin(w); return k / Math.hypot(c / (c > 0 ? v[0] : v[1]), e / (e > 0 ? v[2] : v[3])); };
+      // Joelho: a patela, as duas covas embaixo dela e a gota do vasto por dentro.
+      const joelho = lod ? null : [0.0042 * g1(d - 0.428, 0.021), 0.0030 * g1(d - 0.452, 0.020), 0.0030 * g1(d - 0.392, 0.026), 0.0022 * g1(d - 0.474, 0.014)];
+      const osso = (w) => (joelho && joelho[0] + joelho[2] > 1e-5 ? joelho[0] * g1(w, 0.46) - joelho[1] * (g1(w - 0.72, 0.30) + g1(w + 0.72, 0.30)) + joelho[2] * g1(w + 0.80, 0.42) + joelho[3] * g1(w, 0.34) : 0);
+      const p = volta(N, s, cx, 0.93 - d, cz, (w) => osso(w) + (m > 0 ? lerp(elipse(w), raioPerna(b, d, w) * grosso * fino, m) : elipse(w)) + cuff + guard * Math.exp(-((w / 1.05) ** 4))
+        + (sobra && sobra * (0.6 + 0.4 * Math.cos(2 * w)) * (Math.sin(d * 345 + 1.6 * Math.sin(w + s) + 0.7 * Math.sin(2 * w)) + 0.35)));
       const aoL = (x, y, z) => {
         const inn = clamp(-(z - cz) * s / 0.07, 0, 1), back = clamp(-(x - cx) / 0.05, 0, 1);
         return 1 - 0.24 * inn * smooth(0.22, 0.03, d) - 0.18 * back * g1(d - 0.45, 0.04) - 0.12 * smooth(0.5, 0.488, q) * smooth(0.47, 0.486, q) - 0.45 * smooth(0.826, 0.850, d)
-          - 0.28 * smooth(0.345, 0.302, d); // (sombra da barra do calção)
+          - 0.28 * smooth(0.345, 0.302, d) // (sombra da barra do calção)
+          - (lod ? 0 : 0.13 * g1(d - 0.452, 0.022) * (g1(Math.atan2(z - cz, x - cx) - 0.80, 0.34) + g1(Math.atan2(z - cz, x - cx) + 0.80, 0.34)));
       };
       rings.push({ p, v: Math.max(0, 1 - d / 0.9), rect, mat: x0 ? SOCK : SKIN, w: wLeg(d), cls: d > 0.47 && d < 0.78 ? cls : 0, ao: aoL });
     }

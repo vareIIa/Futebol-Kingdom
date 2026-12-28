@@ -2,6 +2,7 @@
 // volante vira parado, passarinho, e tudo em que se encosta.
 //
 //   s.quadro(dt, { vel 0..1, gas, re, raspa, vira })
+//   s.sinal(qual, pan)   o apito de quem orienta: vem, esquerda, direita, para, agora
 //   s.partida() · marcha() · cone(f, pan) · tomba(pan) · meiofio(f, pan) · cavalete(f) · buzina(t)
 import { SomJogo } from '../som.js';
 
@@ -37,5 +38,10 @@ export class SomBaliza extends SomJogo {
   tomba(pan) { this.um((t) => { [[0.34, 1], [0.47, 0.5], [0.56, 0.28]].forEach(([d, k]) => { this.curto(t + d, 0.06, 0.3 * k, { hz: 640 + 200 * k, q: 2, pan }); this.curto(t + d, 0.1, 0.28 * k, { de: 210, ate: 105, pan }); }); }); }
   meiofio(f, pan) { this.um((t) => { this.curto(t, 0.2, 0.5 * f + 0.15, { de: 96, ate: 44, pan }); this.curto(t, 0.26, 0.12 * f + 0.05, { hz: 1050, q: 2.4, pan }); this.curto(t + 0.02, 0.16, 0.16, { hz: 260, q: 0.9, pan }); }); }
   cavalete(f) { this.um((t) => { this.curto(t, 0.07, 0.4 * f + 0.15, { hz: 980, q: 4 }); this.curto(t, 0.12, 0.45 * f + 0.15, { de: 210, ate: 110 }); this.curto(t + 0.09, 0.06, 0.2 * f, { hz: 1250, q: 4 }); }); }
+  // Cada sinal tem o seu apito: dois curtos subindo, um que desce ou sobe para o lado, o comprido de parar.
+  sinal(qual, pan = 0) {
+    const L = { vem: [[0, 0.08, 1], [0.13, 0.1, 1.12]], esquerda: [[0, 0.17, 1.08, 0.86]], direita: [[0, 0.17, 0.92, 1.16]], para: [[0, 0.42, 1, 0.98]], agora: [[0, 0.06, 1.2], [0.09, 0.06, 1.2], [0.18, 0.13, 1.34]] }[qual];
+    this.um((t) => { for (const [d, dur, a, b = a] of L) { this.curto(t + d, dur, 0.1, { de: 2350 * a, ate: 2350 * b, pan }); this.curto(t + d, dur, 0.05, { hz: 2600 * a, q: 6, pan }); } });
+  }
   buzina(d = 0) { this.um((t) => { for (const [k, dur] of [[0, 0.13], [0.2, 0.3]]) for (const hz of [418, 526]) this.curto(t + d + k, dur, 0.06, { de: hz, ate: hz * 0.997, tipo: 'square' }); }); }
 }

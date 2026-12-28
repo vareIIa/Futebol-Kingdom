@@ -2,6 +2,7 @@
 // que se encontram trocam embalo (o mais forte cede menos), encostam, e se
 // soltam andando. Quem vê que vai trombar desvia antes, um passo para o lado
 // em que a passagem já está mais aberta.
+import { Math } from '../core/mat.js';
 import { PLAYER } from '../config.js';
 import { clamp } from './util.js';
 import { noChao } from './queda.js';
@@ -22,7 +23,7 @@ const firmeza = (m, p) => (0.7 + 0.6 * m.attr(p, 'strength')) * (p.shield ? 1.3 
 
 // Quem pode mudar o próprio caminho: não o humano (o caminho é dele), nem quem
 // está no meio de um gesto ou parado na barreira.
-const desvia = (m, p) => (p === m.controlled && !m.demo) || p.busy || p.wall || p.sentOff ? 0 : 1;
+const desvia = (m, p) => p.hum || p.busy || p.wall || p.sentOff ? 0 : 1;
 
 // Os dois estão disputando algo? Aí não desviam um do outro. (Quem já ficou no
 // lance, no chão ou se recuperando, é só um obstáculo.)

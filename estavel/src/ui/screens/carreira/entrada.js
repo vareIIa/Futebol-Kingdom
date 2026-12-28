@@ -4,14 +4,19 @@
 //   continuar   abre a última carreira direto na parada dela
 //   carreira    as vagas. params.craque: personagem recém-criado que quer começar
 //   car-modo · car-quem · car-regras   o começo. params: { slot, mode, craque | manager }
+// A carreira em dupla não abre daqui: a vaga dela (ou "Jogar em dupla") abre a sala, e é a sala
+// que chama dupla/index.js quando os dois assinam.
 import { esc, nav, button, selector, photo, carteirinha, nameLines } from '../../kit.js';
 import { themeOf, themeVars, GAME_INKS } from '../../theme.js';
 import { Signing } from '../../assinar.js';
 import { optionOf } from '../../setup.js';
 import { listCraques, lastCraque, useCraque, shirtName, fullName, positionOf, styleOf, isFull } from '../../../data/craques.js';
 import { lookFromSeed } from '../../../data/looks.js';
+import { coracao } from '../../../data/clubes.js';
+import { linhaCoracao, openCoracao } from '../clube/index.js';
 import { openCreator } from '../craque/index.js';
 import { doll as craqueDoll, meters, footName } from '../craque/carta.js';
+import { abreCarreira } from '../online/index.js';
 import { teamOf, plural, longName, narrow } from './pecas.js';
 import { armario, quadro } from './cenario.js';
 
@@ -22,6 +27,12 @@ const POSTER = [
   { id: 'cartaz-tecnico', name: 'Técnico', kit: { shirt: 0x15181c, shorts: 0x15181c, socks: 0x15181c, trim: GAME_INKS[2] } },
 ];
 const CONTROL = [['jogador', 'Só ele', 'A bola só chega se você pedir. É a carreira pelos olhos dele.'], ['time', 'O time todo', 'Você controla quem está com a bola, como na partida rápida.']];
+// O começo do jogador (docs/terra-batida.md): o que a ficha diz de cada um.
+const COMECO = [
+  ['rua', 'Pela rua', 'Futsal e várzea no bairro, até o olheiro encher o caderno.'],
+  ['peneira', 'Direto na peneira', 'Um jogo de teste e as propostas no mesmo dia.'],
+];
+const FICHA = { rua: ['Time do Bairro Novo', 'Assinar e ir para a rua'], peneira: ['Peneira aberta do Bairro Novo', 'Assinar e ir à peneira'], tecnico: ['Curso de treinadores, turma única', 'Escolher o clube'] };
 const SIGN = [0.15, 1.05], HIT = 1.35, DONE = 1.9; // s: assinatura, carimbo e partida
 
 export function registerEntrada(flow, app, run) {
@@ -30,9 +41,15 @@ export function registerEntrada(flow, app, run) {
   const last = () => saves().filter((s) => !s.empty).sort((a, b) => b.savedAt - a.savedAt)[0] || null;
   const kitOf = (s) => (s.clubId ? teamOf(s.clubId).kit : undefined);
   const figure = (s, more = {}) => ({ look: s.mode === 'manager' ? { ...s.look, outfit: 'agasalho' } : s.look, kit: kitOf(s), number: s.number || 10, gk: false, name: s.name, height: s.height || 1.8, foot: s.foot || 'R', pose: 'bracos_cruzados', ...more });
-  const where = (s) => (s.over ? 'Carreira encerrada' : s.week ? `${s.year}, semana ${s.week}${s.tablePos ? `, ${s.tablePos}º na liga` : ''}` : 'Dia de peneira');
+  const where = (s) => (s.over ? 'Carreira encerrada' : !s.clubId ? s.weekLabel : s.week ? `${s.year}, semana ${s.week}${s.tablePos ? `, ${s.tablePos}º na liga` : ''}` : 'Dia de peneira'); // sem clube: no bairro ou na peneira
+
+  // Os bonecos de uma vaga: um, ou os dois da dupla.
+  const figures = (s, more = {}) => (s.dupla ? [figure(s, { ...more, x: -0.42, yaw: 0.24 }), figure({ ...s, ...s.ele }, { x: 0.42, z: -0.2, yaw: -0.24 })] : [figure(s, more)]);
+  const nome = (s) => (s.dupla ? `${s.name} e ${s.ele.name}` : s.name);
 
   function load(slot) {
+    const s = saves()[slot - 1];
+    if (s.dupla && !s.over) { abreCarreira(flow, app, s); return true; }
     const r = K.loadCareer(slot);
     if (r.ok) run.open(r.career, slot);
     else flow.toast(r.message, { type: 'erro', seconds: 5 });
@@ -42,20 +59,20 @@ export function registerEntrada(flow, app, run) {
   // ---------- continuar (menu principal) ----------
 
   flow.add('continuar', {
-    entry: () => { const s = last(); return s && !s.over ? { desc: `${s.name}, ${s.clubName || 'sem clube'}. ${where(s)}.`, theme: s.clubId ? teamOf(s.clubId) : null, models: [figure(s)] } : null; },
-    enter: () => { const s = last(); if (!s || !load(s.slot)) flow.replace('carreira'); },
+    entry: () => { const s = last(); return s && !s.over ? { desc: `${nome(s)}, ${s.clubName || 'sem clube'}. ${where(s)}.${s.dupla ? ' Abre a sala dos dois.' : ''}`, theme: s.clubId ? teamOf(s.clubId) : null, models: figures(s) } : null; },
+    enter: () => { const s = last(); if (s && s.dupla) { flow.pop(); load(s.slot); } else if (!s || !load(s.slot)) flow.replace('carreira'); },
     render: () => '',
   });
 
   // ---------- as seis vagas ----------
 
   // Carteirinha de bolso: foto, nome, duas linhas e o número. Serve às vagas e aos craques.
-  const card = ({ team, face, name, lines, number = '', seal = '', first, on, ...o }) => `<button type="button" class="vaga papel" style="${themeVars(themeOf(team || POSTER[0]))}"${nav({ first, ...o })}>
-    ${photo(face, { w: 6.6 })}<span class="vaga-texto"><b>${esc(name)}</b>${lines.map((l) => `<small>${esc(l)}</small>`).join('')}</span>${number ? `<i class="num">${esc(number)}</i>` : ''}${seal ? `<em>${esc(seal)}</em>` : ''}</button>`;
+  const card = ({ team, face, face2, name, lines, number = '', seal = '', first, on, ...o }) => `<button type="button" class="vaga papel" style="${themeVars(themeOf(team || POSTER[0]))}"${nav({ first, ...o })}>
+    ${face2 ? `<span class="vaga-dupla">${photo(face, { w: 5 })}${photo(face2, { w: 5 })}</span>` : photo(face, { w: 6.6 })}<span class="vaga-texto"><b>${esc(name)}</b>${lines.map((l) => `<small>${esc(l)}</small>`).join('')}</span>${number ? `<i class="num">${esc(number)}</i>` : ''}${seal ? `<em>${esc(seal)}</em>` : ''}</button>`;
   const slotCard = (s, first) => (s.empty
     ? `<button type="button" class="vaga vaga-livre"${nav({ id: `vaga:${s.slot}`, act: 'open', ok: 'Começar uma carreira', first, data: { slot: s.slot } })}><b>Vaga ${s.slot}</b><small>Começar uma carreira</small></button>`
-    : card({ id: `vaga:${s.slot}`, act: 'open', ok: s.over ? 'Rever' : 'Continuar', first, data: { slot: s.slot }, team: s.clubId && teamOf(s.clubId), face: { look: figure(s).look, kit: kitOf(s), number: s.number || 10 }, name: s.name,
-      lines: [`${MODE[s.mode]}, ${s.clubName || 'sem clube'}`, where(s), s.titles ? plural(s.titles, 'taça', 'taças') : s.seasons ? plural(s.seasons + 1, 'temporada', 'temporadas') : 'Primeira temporada'], number: s.number || '', seal: s.over ? 'Encerrada' : '' }));
+    : card({ id: `vaga:${s.slot}`, act: 'open', ok: s.over ? 'Rever' : 'Continuar', first, data: { slot: s.slot }, team: s.clubId && teamOf(s.clubId), face: { look: figure(s).look, kit: kitOf(s), number: s.number || 10 }, face2: s.dupla && { look: s.ele.look, kit: kitOf(s), number: s.ele.number || 10 }, name: nome(s),
+      lines: [`${s.dupla ? 'Em dupla' : MODE[s.mode]}, ${s.clubName || 'sem clube'}`, where(s), s.titles ? plural(s.titles, 'taça', 'taças') : s.seasons ? plural(s.seasons + 1, 'temporada', 'temporadas') : 'Primeira temporada'], number: s.dupla ? '' : s.number || '', seal: s.over ? 'Encerrada' : '' }));
 
   const start = (p, slot) => {
     if (!slot) { flow.toast('As seis vagas estão cheias. Apague uma carreira para começar outra.', { type: 'erro', seconds: 5 }); return; }
@@ -64,10 +81,18 @@ export function registerEntrada(flow, app, run) {
   };
   const remove = async (slot) => {
     const s = saves()[slot - 1];
-    if (!(await flow.confirm({ title: 'Apagar carreira?', text: `${s.name}, ${s.clubName || 'sem clube'}, ${s.year}. Não dá para recuperar.`, ok: 'Apagar', cancel: 'Manter', danger: true }))) return;
+    if (!(await flow.confirm({ title: 'Apagar carreira?', text: `${nome(s)}, ${s.clubName || 'sem clube'}, ${s.year}. Não dá para recuperar.${s.dupla ? ` Na máquina de ${s.ele.name} ela continua.` : ''}`, ok: 'Apagar', cancel: 'Manter', danger: true }))) return;
     K.deleteSave(slot); flow.draw(`vaga:${slot}`); flow.dress();
     flow.toast('Carreira apagada. A vaga está livre.', { type: 'ok' });
   };
+  // A carreira de dois, na mão de quem ficou sem o outro.
+  async function copia(s) {
+    const slot = K.freeSlot();
+    if (!slot) { flow.toast('As seis vagas estão cheias. Apague uma carreira antes.', { type: 'erro', seconds: 5 }); return; }
+    if (!(await flow.confirm({ title: 'Seguir sozinho?', text: `A carreira de vocês fica guardada como está. Na cópia, ${s.ele.name} vira um jogador como os outros.`, ok: 'Fazer a cópia' }))) return;
+    const r = K.loadCareer(s.slot);
+    if (r.ok) run.open(K.separa(r.career, r.eu), slot); else flow.toast(r.message, { type: 'erro', seconds: 5 });
+  }
   const pick = (p) => { const s = saves()[(p.at || 1) - 1]; return s && !s.empty ? s : null; };
 
   flow.add('carreira', {
@@ -87,12 +112,12 @@ export function registerEntrada(flow, app, run) {
     act: { open: (el, p) => { const slot = Number(el.dataset.slot), s = saves()[slot - 1]; if (s.empty) start(p, slot); else load(slot); } },
     extra: (p, el) => {
       const slot = el && Number(el.dataset.slot), s = slot && saves()[slot - 1];
-      return { ...(s && !s.empty ? { west: { label: 'Apagar', run: () => remove(slot) } } : {}), north: { label: 'Nova carreira', run: () => start(p, K.freeSlot()) } };
+      return { ...(s && !s.empty ? { west: { label: 'Apagar', run: () => remove(slot) } } : {}), north: { label: 'Nova carreira', run: () => start(p, K.freeSlot()) }, ...(s && s.dupla ? { zoom: { label: 'Seguir sozinho', run: () => copia(s) } } : s && !s.empty && s.mode === 'player' && !s.over ? { zoom: { label: 'Chamar alguém', run: () => run.chama(slot) } } : {}) };
     },
     theme: (p) => { const s = pick(p); return s && s.clubId ? teamOf(s.clubId) : null; },
     scene: (p) => {
       const s = pick(p);
-      if (s) return { print: { kind: 'letras', lines: nameLines(s.name, 2), box: [0.6, 0.07, 0.965, 0.6] }, models: [figure(s, { pose: s.mode === 'manager' ? 'bracos_cruzados' : 'bola_no_braco' })], view: 'corpo', side: 0.285, cut: false };
+      if (s) return { print: { kind: 'letras', lines: s.dupla ? [...nameLines(s.name, 1), ...nameLines(s.ele.name, 1)] : nameLines(s.name, 2), box: [0.6, 0.07, 0.965, 0.6] }, models: figures(s, { pose: s.mode === 'manager' ? 'bracos_cruzados' : 'bola_no_braco' }), view: 'corpo', side: 0.285, cut: false };
       return { print: { kind: 'letras', lines: ['VAGA', 'LIVRE'], box: [0.6, 0.07, 0.965, 0.9] } };
     },
   });
@@ -103,13 +128,14 @@ export function registerEntrada(flow, app, run) {
     const c = lastCraque(), look = c ? c.look : { seed: 41 };
     return [{ look, kit: POSTER[0].kit, number: c ? c.number : 10, height: c ? c.height : 1.8, pose: 'bola_no_braco' }, { look: { ...lookFromSeed(32, { age: 56 }), outfit: 'agasalho' }, kit: POSTER[1].kit, height: 1.82, pose: 'bracos_cruzados' }];
   };
-  const TEXT = [['player', 'Da peneira à despedida', 'Um personagem, uma camisa de cada vez. Você vive a vida dele dentro e fora do campo.'], ['manager', 'Um clube nas suas mãos', 'Elenco, mercado, tática e a diretoria no pescoço. Quem joga são eles, quem responde é você.']];
+  const TEXT = [['player', 'Do terrão à despedida', 'Um personagem, uma camisa de cada vez. Você vive a vida dele dentro e fora do campo.'], ['manager', 'Um clube nas suas mãos', 'Elenco, mercado, tática e a diretoria no pescoço. Quem joga são eles, quem responde é você.']];
   flow.add('car-modo', {
     music: 'meio',
     enter: (p) => { p.at = p.at || 'player'; },
-    render: (p) => `<section class="tela tela-modo" data-group="modo" data-geo>${TEXT.map(([id, label, text]) => `<button type="button" class="modo-lado"${nav({ id, act: 'pick', ok: `Ser ${MODE[id].toLowerCase()}`, first: id === p.at })}><b>${label}</b><span>${text}</span></button>`).join('')}</section>`,
-    focus: (id, p) => { p.at = id; },
-    act: { pick: (el, p) => choose(p, el.dataset.nav) },
+    render: (p) => `<section class="tela tela-modo" data-group="modo" data-geo>${TEXT.map(([id, label, text]) => `<button type="button" class="modo-lado"${nav({ id, act: 'pick', ok: `Ser ${MODE[id].toLowerCase()}`, first: id === p.at })}><b>${label}</b><span>${text}</span></button>`).join('')}
+      <button type="button" class="modo-dupla papel"${nav({ id: 'dupla', act: 'dupla', ok: 'Abrir a sala' })}><b>Em dupla</b><span>Dois personagens, o mesmo time e a mesma história, pela internet.</span></button></section>`,
+    focus: (id, p) => { if (id !== 'dupla') p.at = id; },
+    act: { pick: (el, p) => choose(p, el.dataset.nav), dupla: () => abreCarreira(flow, app) },
     theme: () => null,
     scene: (p) => {
       const on = p.at === 'manager' ? 1 : 0, M = sample();
@@ -134,8 +160,8 @@ export function registerEntrada(flow, app, run) {
     enter: (p) => { const c = chosen(p); if (c) p.id = c.id; else flow.replace('car-modo', { slot: p.slot }); },
     render: (p) => {
       const list = listCraques();
-      return `<section class="tela tela-vagas"><div class="vagas-lado"><header class="tira papel"><b>Quem vai à peneira?</b></header>
-        <div class="vagas" data-group="vagas" data-geo>${list.map((c) => card({ id: `craque:${c.id}`, act: 'pick', ok: 'Levar à peneira', first: c.id === p.id, team: teamOf(c.club), face: { look: c.look, kit: teamOf(c.club) && teamOf(c.club).kit, number: c.number }, name: shirtName(c), lines: [(positionOf(c.pos) || {}).label || '', `${footName(c.foot)}, ${meters(c.height)}`], number: c.number })).join('')}
+      return `<section class="tela tela-vagas"><div class="vagas-lado"><header class="tira papel"><b>Quem vai jogar?</b></header>
+        <div class="vagas" data-group="vagas" data-geo>${list.map((c) => card({ id: `craque:${c.id}`, act: 'pick', ok: 'Escolher', first: c.id === p.id, team: teamOf(c.club), face: { look: c.look, kit: teamOf(c.club) && teamOf(c.club).kit, number: c.number }, name: shirtName(c), lines: [(positionOf(c.pos) || {}).label || '', `${footName(c.foot)}, ${meters(c.height)}`], number: c.number })).join('')}
           <button type="button" class="vaga vaga-livre"${nav({ id: 'novo', act: 'create', ok: 'Criar' })}><b>Outro garoto</b><small>Criar um personagem novo</small></button></div></div></section>`;
     },
     focus: (id, p) => { const [k, v] = id.split(':'); if (k === 'craque') p.id = v; },
@@ -149,10 +175,12 @@ export function registerEntrada(flow, app, run) {
 
   // ---------- a ficha de inscrição ----------
 
-  const values = (key) => optionOf(key).values;
+  const values = (key) => (key === 'control' ? CONTROL : key === 'comeco' ? COMECO : optionOf(key).values);
+  const ficha = (p) => FICHA[p.mode === 'player' ? p.rules.comeco : 'tecnico'];
   function rules(p) {
-    const row = (key, label) => { const list = key === 'control' ? CONTROL : values(key), i = Math.max(0, list.findIndex(([v]) => v === p.rules[key])); return selector({ id: key, label, value: list[i][1], at: i, count: list.length, desc: list[i][2], first: key === 'difficulty' && !p.done }); };
-    return row('difficulty', 'Dificuldade') + row('duration', 'Tempo de cada partida') + (p.mode === 'player' ? row('control', 'Quem você controla') : '');
+    const gente = p.mode === 'player', row = (key, label, first) => { const list = values(key), i = Math.max(0, list.findIndex(([v]) => v === p.rules[key])); return selector({ id: key, label, value: list[i][1], at: i, count: list.length, desc: list[i][2], first }); };
+    return (gente ? row('comeco', 'Começo', true) + linhaCoracao({ desc: p.rules.comeco === 'rua' ? 'O olheiro trabalha para ele. Sem escolher, sai no sorteio.' : 'Quando ele fizer proposta, ela aparece marcada na mesa.' }) : '')
+      + row('difficulty', 'Dificuldade', !gente) + row('duration', 'Duração da partida') + (gente ? row('control', 'Quem você controla') : '');
   }
   const paper = (p) => {
     const x = p.craque || p.manager, P = positionOf(x.pos), S = P && styleOf(x.pos, x.style);
@@ -168,16 +196,16 @@ export function registerEntrada(flow, app, run) {
     p.t = 0; p.signing = new Signing({ sign: SIGN, hit: HIT, flow, shake: [flow.box], onHit: () => app.input.rumble(180, 0.9, 0.4) });
     flow.draw(null);
   }
-  const enter = (p) => { if (p.gone) return; p.gone = true; run.open(K.newCareer({ mode: 'player', player: p.craque, options: p.rules }), p.slot); };
+  const enter = (p) => { if (p.gone) return; p.gone = true; const { comeco, ...options } = p.rules; run.open(K.newCareer({ mode: 'player', player: { ...p.craque, comeco, coracao: coracao() }, options }), p.slot); };
   flow.add('car-regras', {
-    enter: (p) => { p.rules = p.rules || { difficulty: app.setup.difficulty, duration: app.setup.duration, control: 'jogador' }; p.signing = null; p.gone = false; },
+    enter: (p) => { p.rules = p.rules || { difficulty: app.setup.difficulty, duration: app.setup.duration, control: 'jogador', comeco: 'rua' }; p.signing = null; p.gone = false; },
     leave: (p) => { if (p.signing) p.signing.rest(); },
     get any() { return flow.cur === 'car-regras' && flow.params.signing ? enter : undefined; },
-    render: (p) => `<section class="tela tela-inscricao"><div></div><article class="folha papel"><header><h2>Ficha de inscrição</h2><span>${p.mode === 'player' ? 'Peneira aberta do Bairro Novo' : 'Curso de treinadores, turma única'}</span></header>
+    render: (p) => `<section class="tela tela-inscricao"><div></div><article class="folha papel"><header><h2>Ficha de inscrição</h2><span>${ficha(p)[0]}</span></header>
       <div class="inscricao-carta">${paper(p)}</div><div data-group="regras">${rules(p)}</div><p class="descricao" data-describe></p>
-      ${button({ id: 'go', act: 'go', label: p.mode === 'player' ? 'Assinar e ir à peneira' : 'Escolher o clube', strong: true, ok: 'Começar', cls: 'botao-cheio' })}</article></section>`,
-    adjust: (key, dir, p) => { const list = (key === 'control' ? CONTROL : values(key)).map(([v]) => v), i = list.indexOf(p.rules[key]); p.rules[key] = list[Math.max(0, Math.min(list.length - 1, i + dir))]; },
-    act: { go: (_, p) => begin(p) }, start: begin, startLabel: 'Começar',
+      ${button({ id: 'go', act: 'go', label: ficha(p)[1], strong: true, ok: 'Começar', cls: 'botao-cheio' })}</article></section>`,
+    adjust: (key, dir, p) => { const list = values(key).map(([v]) => v), i = list.indexOf(p.rules[key]); p.rules[key] = list[Math.max(0, Math.min(list.length - 1, i + dir))]; },
+    act: { go: (_, p) => begin(p), coracao: () => openCoracao(flow) }, start: begin, startLabel: 'Começar',
     mount: (p, el) => { if (p.signing) p.signing.bind(el); },
     tick: (dt, p) => { if (!p.signing || p.gone) return; p.signing.at(p.t += Math.min(dt, 0.05)); if (p.t >= DONE) enter(p); },
     theme: () => null,

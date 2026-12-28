@@ -186,6 +186,7 @@ const POSES = {
   conversa: { fid: [], f: converse },
   embaixadinha: { fid: [], free: true, f: juggle },
   altinha: { fid: [], free: true, f: circle },
+  sinaleiro: { fid: [], calm: true, f: guide },
   apresenta: { fid: [], f: present },
   comemora: { fid: [], f: cheer },
   taca: { fid: [], f: trophy },
@@ -332,6 +333,25 @@ function anchor(v, M) {
     M.foot.forEach((F, i) => { if (!F.set) return; leva(F); F.yaw -= SG(i) * d; if (M.step && M.step.i === i) { leva(M.step); M.step.yaw -= SG(i) * d; } });
   }
   a.x = p.x; a.z = p.z; a.y = y;
+}
+
+// ---------- sinaleiro ----------
+// Na calçada, orientando quem estaciona (jogos/baliza): player.menuSinal = { vem, esquerda, direita, para, agora },
+// de 0 a 1. Esquerda e direita são as de quem está de frente para ele: abre o braço do outro lado.
+function guide(v, M) {
+  const A = v.p.menuSinal || {}, t = M.clock, forca = (k) => smooth(0, 1, A[k] || 0), solto = 1 - Math.max(...['vem', 'esquerda', 'direita', 'para', 'agora'].map(forca));
+  S.nom[0].s = -0.16; S.nom[1].s = 0.16; S.gazeCam = 0.9; S.lean -= 0.03;
+  for (let i = 0; i < 2; i++) {
+    const sg = SG(i), vem = forca('vem'), para = forca('para'), abre = forca(i ? 'esquerda' : 'direita'), gira = forca(i ? 'direita' : 'esquerda'), agora = forca('agora'), usa = 1 - solto;
+    S.ab[i] += 0.47 * solto; S.el[i] += 1.04 * solto + 0.7 * usa; S.sh[i] += -0.32 * solto + 0.6 * usa; S.tw[i] += 0.5 * solto; if (solto > 0.01) onHip(v, i, solto, Math.sin(M.br));
+    const k = 0.5 + 0.5 * Math.sin(t * 8.2 + i * 0.5), q = t * 7;
+    if (vem > 0.01) aim(v, i, vem, v.spine, set3([0, 0, 0], 0.37 - 0.2 * k, 0.33 + 0.2 * k, sg * 0.2), set3(F3, 0.55 - 1.1 * k, 0.75, 0), set3(N3, -0.7, 0.45 - 0.3 * k, 0), set3(E3, -0.1, -1, sg * 0.7), 0.1, 0.2, 1);
+    if (abre > 0.01) { aim(v, i, abre, v.spine, set3([0, 0, 0], 0.1, 0.45 + 0.02 * Math.sin(q), sg * 0.74), set3(F3, 0.12, 0.05, sg), set3(N3, 0.3, -1, 0), set3(E3, -0.3, -0.7, sg * 0.4), 0.02, 0.06, 1); S.sway += sg * 0.05 * abre; S.ab[i] += 0.8 * abre; }
+    if (gira > 0.01) aim(v, i, gira, v.spine, set3([0, 0, 0], 0.34, 0.27 + 0.1 * Math.sin(-sg * q), sg * 0.1 + 0.11 * Math.cos(q)), set3(F3, 0.5, 0.4, -sg * 0.8), set3(N3, 0.3, -0.9, 0), set3(E3, -0.2, -1, sg * 0.6), 0.2, 0.3, 1);
+    if (para > 0.01) aim(v, i, para, v.spine, set3([0, 0, 0], 0.47, 0.42, sg * 0.17), set3(F3, 0.1, 1, sg * 0.1), set3(N3, 1, 0, 0), set3(E3, -0.2, -1, sg * 0.5), 0, 0.03, 1);
+    if (agora > 0.01) raised(v, i, agora, 0.86 + 0.13 * Math.sin(t * 13), 0.16, 0.3, 1);
+  }
+  M.expr.open = 0.5 * (1 - solto); M.expr.raise = 0.25 * (1 - solto);
 }
 
 // ---------- apresenta ----------
@@ -502,11 +522,10 @@ function desk(v, M) {
 // Sentado, mãos no aro e pés nos pedais. player.menuKart, escrito a cada quadro por
 // jogos/kart/modelo.js e jogos/baliza/carro.js: vira (rad que o volante girou, + à direita), gas e
 // freio (0..1), lado e frente (−1..1: para onde a curva e a arrancada empurram o corpo), olha (rad,
-// para onde vai a cabeça) e festa (0..1: punho no ar; no carro, teto: 1, o punho fica na altura do
-// rosto). Quem vai de carona (carona: 1) leva as mãos nas coxas; com susto (0..1), uma vai à alça
-// do teto e a outra ao painel; com palmas (0..1), bate palmas.
+// para onde vai a cabeça). Quem vai de carona (carona: 1) leva as mãos nas coxas; com susto (0..1),
+// uma vai à alça do teto e a outra ao painel.
 const RODA = { c: [0.28, 0.555, 0], n: [-0.55, 0.835, 0], a: [0.835, 0.55, 0], r: 0.158, quadril: 0.225, pe: 0.79, alto: 0.125 };
-const PARADO = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, festa: 0 };
+const PARADO = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0 };
 // Onde vai cada mão do carona: [lugar, dedos, palma, cotovelo, dedos dobrados], no referencial do boneco.
 // alca: 1 com a porta à direita, −1 à esquerda; 0, no meio do banco de trás, segura nos da frente.
 const MAO = {
@@ -514,34 +533,29 @@ const MAO = {
   alca: (sg) => [[0.12, 1.03, sg * 0.25], [0.25, 0.9, -sg * 0.2], [0.35, 0, sg], [-0.1, -1, sg * 0.3], 1.2],
   painel: (sg) => [[0.6, 0.63, -sg * 0.08], [0.5, 0.85, 0], [1, -0.2, 0], [-0.2, -0.6, -sg * 0.8], 0.1],
   banco: (sg) => [[0.5, 0.68, sg * 0.21], [0.7, 0.5, 0], [0.2, -1, 0], [-0.3, -0.7, sg], 0.7],
-  palma: (sg, t) => [[0.36, 0.78, sg * (0.022 + 0.05 * (1 + Math.cos(t * 12.5)))], [0.45, 0.9, -sg * 0.1], [0, 0, -sg], [-0.3, -0.7, sg], 0.05],
-  punho: (sg, t) => [[0.3, 0.86 + 0.06 * Math.sin(t * 10 + (sg > 0 ? 0 : 0.5)), sg * 0.19], [0.12, 1, sg * 0.05], [0.1, 0, -sg], [-0.2, -1, -sg * 0.25], 1.45], // (cotovelo para dentro: a porta está logo ali)
 };
-function passenger(v, K, t) {
-  const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0) * (1 - su);
+function passenger(v, K) {
+  const su = smooth(0, 1, K.susto || 0);
   for (let i = 0; i < 2; i++) {
-    const sg = SG(i), porta = K.alca || 0, a = MAO.coxa(sg), b = porta ? (sg === porta ? MAO.alca(sg) : MAO.painel(-sg)) : MAO.banco(sg), c = MAO.palma(sg, t), m = (k) => a[k].map((x, n) => x + (b[k][n] - x) * su + (c[k][n] - x) * pa), dobra = lerp(lerp(a[4], b[4], su), c[4], pa);
+    const sg = SG(i), porta = K.alca || 0, a = MAO.coxa(sg), b = porta ? (sg === porta ? MAO.alca(sg) : MAO.painel(-sg)) : MAO.banco(sg), m = (k) => a[k].map((x, n) => x + (b[k][n] - x) * su), dobra = lerp(a[4], b[4], su);
     aim(v, i, 1, v.root, m(0), m(1), m(2), m(3), dobra, dobra); S.sh[i] = 0.6 + 0.8 * su; S.el[i] = 1.1; S.ab[i] = 0.25;
   }
 }
 function driver(v, M) {
-  const C = RODA, K = v.p.menuKart || PARADO, g = M.gz, t = M.clock, fe = smooth(0, 1, K.festa), A = M.act && M.act.kind === 'kart' ? M.act : (M.act = { kind: 'kart', o: [{}, {}] });
-  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.15; S.lean += 0.27 - 0.09 * K.frente * (K.frente < 0 ? -1 : -0.5) - 0.12 * fe; S.roll += 0.13 * K.lado; S.twist += 0.10 * clamp(K.vira, -1, 1); S.tilt -= 0.16 * K.lado; S.nod -= 0.2 - 0.12 * fe;
+  const C = RODA, K = v.p.menuKart || PARADO, g = M.gz, A = M.act && M.act.kind === 'kart' ? M.act : (M.act = { kind: 'kart', o: [{}, {}] });
+  S.hip = C.quadril; S.hipW = 1; S.sway1 = 0.15; S.lean += 0.27 - 0.09 * K.frente * (K.frente < 0 ? -1 : -0.5); S.roll += 0.13 * K.lado; S.twist += 0.10 * clamp(K.vira, -1, 1); S.tilt -= 0.16 * K.lado; S.nod -= 0.2;
   // Os olhos vão na frente do kart, para onde a curva sai.
   g.ty = K.olha; g.tp = -0.05; g.next = 1; g.cam = false;
   for (let i = 0; i < 2; i++) {
     const sg = SG(i), o = A.o[i], pisa = i ? K.gas : K.freio; o.f = C.pe + 0.02 * pisa; o.s = sg * 0.15; o.y = C.alto + 0.012 * pisa; o.pitch = 0.98 - 0.34 * pisa; o.yaw = 0.06; S.over[i] = o;
     // As mãos vão com o aro até onde o braço alcança.
-    const q = clamp(sg * 1.38 + K.vira, i ? 0.1 : -2.35, i ? 2.35 : -0.1), c = Math.cos(q), s = Math.sin(q), r = C.r, [ax, ay] = C.a, [nx, ny] = C.n, up = fe * (i ? 1 : 0.25);
+    const q = clamp(sg * 1.38 + K.vira, i ? 0.1 : -2.35, i ? 2.35 : -0.1), c = Math.cos(q), s = Math.sin(q), r = C.r, [ax, ay] = C.a, [nx, ny] = C.n;
     if (K.carona) continue;
-    // Debaixo de teto a festa são os punhos na altura do rosto; no kart, o braço para o alto.
-    const w = K.teto ? 0 : up, P = [C.c[0] + ax * c * r + nx * 0.012, C.c[1] + ay * c * r + ny * 0.012, s * r]; set3(F3, -nx * 0.75 + ax * 0.35, -ny * 0.75 + ay * 0.35, sg * 0.08); set3(N3, -ax * c, -ay * c, -s); set3(E3, -0.35, -0.8, sg * 0.8);
-    if (K.teto && fe) { const p = MAO.punho(sg, t); [P, F3, N3, E3].forEach((a, k) => { for (let n = 0; n < 3; n++) a[n] += (p[k][n] - a[n]) * fe; }); }
-    aim(v, i, 1 - w, v.root, P, F3, N3, E3, K.teto ? lerp(0.92, 1.45, fe) : 0.92, 0.95);
-    S.sh[i] = lerp(0.75, 2.7 + 0.12 * Math.sin(t * 13), w); S.el[i] = lerp(1.35, 0.5 + 0.3 * Math.sin(t * 13), w); S.ab[i] = lerp(0.28, 0.35, w); S.fist[i] = 1;
+    const P = [C.c[0] + ax * c * r + nx * 0.012, C.c[1] + ay * c * r + ny * 0.012, s * r]; set3(F3, -nx * 0.75 + ax * 0.35, -ny * 0.75 + ay * 0.35, sg * 0.08); set3(N3, -ax * c, -ay * c, -s); set3(E3, -0.35, -0.8, sg * 0.8);
+    aim(v, i, 1, v.root, P, F3, N3, E3, 0.92, 0.95); S.sh[i] = 0.75; S.el[i] = 1.35; S.ab[i] = 0.28; S.fist[i] = 1;
   }
-  if (K.carona) { passenger(v, K, t); const su = smooth(0, 1, K.susto || 0), pa = smooth(0, 1, K.palmas || 0); M.expr.open = 0.55 * su + 0.2 * pa; M.expr.raise = 0.1 + 0.8 * su; M.expr.smile = 0.75 * pa * (1 - su); M.expr.frown = 0; return; }
-  M.expr.open = 0.5 * fe; M.expr.raise = 0.15 + 0.3 * fe; M.expr.smile = 0.05 + 0.8 * fe; M.expr.frown = 0.25 * (1 - fe);
+  if (K.carona) { passenger(v, K); const su = smooth(0, 1, K.susto || 0); M.expr.open = 0.55 * su; M.expr.raise = 0.1 + 0.8 * su; M.expr.smile = M.expr.frown = 0; return; }
+  M.expr.open = 0; M.expr.raise = 0.15; M.expr.smile = 0.05; M.expr.frown = 0.25;
 }
 
 // ---------- luvas (goleiro) ----------

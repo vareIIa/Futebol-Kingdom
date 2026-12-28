@@ -12,13 +12,14 @@
 //   depA  rumo da bola, no mundo · depF com que pé · depV0, depH velocidade e rumo dele no contato
 //   depB  de onde sai o passo de quem bateu parado: o embalo ou, se ele vinha de lado ou recuando, o corpo
 //   depR  tabela: rumo do lugar onde ele quer a bola de volta (tabela.js)
-import { BALL, PITCH, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER } from '../config.js';
+import { HL, ALCANCE } from './campo.js';
 import { attackDir } from './sides.js';
 import { balanceOf, pressureOn } from './execution.js';
-import { angleDiff, clamp, smoothstep, stepLength } from './util.js';
+import { angleDiff, clamp, passoDe, smoothstep } from './util.js';
 import { cair } from './queda.js';
 
-const HL = PITCH.halfLength;
 export const CHUTE = new Set(['shot', 'finesse', 'chip']);
 const EMBALO = 0.35;   // nos primeiros instantes o corpo só segue, mesmo que a bola tenha sobrado para ele (s)
 const CAI_EM = 0.07;   // do contato até o apoio falhar (s)
@@ -40,7 +41,7 @@ export function andaNoPasso(p, t0, t1, o) {
   o.x = o.z = o.fase = 0; o.rumo = r;
   for (let i = 0; i < n; i++) {
     const t = t0 + (i + 0.5) * h, s = passo(p, t), e = resto(p, t), vx = Math.cos(r) * s + Math.cos(p.depH) * e, vz = Math.sin(r) * s + Math.sin(p.depH) * e, v = Math.hypot(vx, vz);
-    o.x += vx * h; o.z += vz * h; o.fase += Math.PI * v * h / stepLength(v, false);
+    o.x += vx * h; o.z += vz * h; o.fase += Math.PI * v * h / passoDe(p, v, false);
   }
   return o;
 }
@@ -60,11 +61,11 @@ export function bateu(m, p, q, v) {
 
 // Chute correndo: quanto mais forte, embalado, torto e apertado, mais o corpo paga.
 function doChute(m, p, q, P, s, a) {
-  const corre = smoothstep(2.5, 6, s), torto = 1 - balanceOf(p, p.kickAng), aperto = pressureOn(m.players, p), forte = q.kind === 'shot' ? smoothstep(0.4, 1, P) : 0.3 * P;
+  const corre = smoothstep(2.2, 5.4, s), torto = 1 - balanceOf(p, p.kickAng), aperto = pressureOn(m.players, p), forte = q.kind === 'shot' ? smoothstep(0.4, 1, P) : 0.3 * P;
   const cai = corre * (0.015 + 0.05 * forte + 0.12 * torto * (0.4 + forte) + 0.07 * aperto * torto), trope = corre * (0.05 + 0.1 * forte + 0.2 * torto), r = a(3);
   if (r < cai) return 'cai';
   if (r < cai + trope) return 'tropeca';
-  return Math.hypot(attackDir(p.team) * HL - p.x, p.z) < 16 && a(5) < 0.55 ? 'rebote' : 'freia';
+  return Math.hypot(attackDir(p.team) * HL - p.x, p.z) < 16 * ALCANCE && a(5) < 0.55 ? 'rebote' : 'freia';
 }
 
 // Passe correndo: embalado ele segue; de lado ou para trás, abre o corpo e acompanha a
@@ -72,7 +73,7 @@ function doChute(m, p, q, P, s, a) {
 function doPasse(m, p, s, a) {
   const vira = Math.abs(angleDiff(p.depH, p.depA)), r = a(3);
   if (p.depK === 'cross') return r < 0.68 ? 'olha' : 'segue';
-  if (s > 6.2) return 'segue';
+  if (s > 5.4) return 'segue';
   const calmo = pressureOn(m.players, p) < 0.25 ? 1 : 0.4;
   if (p.depK === 'lob') return r < 0.6 * calmo ? 'freia' : r < 0.8 ? 'abre' : 'segue';
   if (vira > 1.9) return r < 0.35 * calmo ? 'freia' : 'abre';
@@ -111,14 +112,14 @@ export function depoisMove(m, p, dt) {
       m.faceAng(p, r, dt, 0.7);
       return true;
     }
-    case 'segue': case 'abre': vai(h + 0.3 * clamp(vira, -1.2, 1.2) * smoothstep(0, 1, u), Math.max(2.8, p.depV0 * (0.95 - 0.13 * u))); return true;
+    case 'segue': case 'abre': vai(h + 0.3 * clamp(vira, -1.2, 1.2) * smoothstep(0, 1, u), Math.max(2.2, p.depV0 * (0.95 - 0.13 * u))); return true;
     case 'freia': case 'olha': {
       const r = h + 0.25 * clamp(vira, -1.2, 1.2) * smoothstep(0, 0.6, t);
-      vai(r, Math.max(1.1, p.depV0 - (J === 'olha' ? 4.6 : CHUTE.has(p.depK) ? 6 : 5) * t));
-      olhando(r, J === 'olha' ? 1.7 : 1.15, 4.6);
+      vai(r, Math.max(1.1, p.depV0 - (J === 'olha' ? 3.4 : CHUTE.has(p.depK) ? 4.6 : 3.8) * t));
+      olhando(r, J === 'olha' ? 1.7 : 1.15, 3.9);
       return true;
     }
-    case 'rebote': m.steerTo(p, attackDir(p.team) * (HL - 5), 0.65 * p.z, Math.max(5, 0.92 * p.depV0), dt, 2.5); return true;
+    case 'rebote': m.steerTo(p, attackDir(p.team) * (HL - 5 * ALCANCE), 0.65 * p.z, Math.max(4.4, 0.92 * p.depV0), dt, 2.5); return true;
     case 'tropeca': vai(h + (p.depF ? -1 : 1) * 0.28 * Math.sin(7 * t) * (1 - u), Math.max(1.4, p.depV0 * (1 - 0.62 * smoothstep(0.05, 0.65, t)))); return true;
     default: m.coast(p, dt); return true; // 'cai': o apoio ainda vai falhar
   }

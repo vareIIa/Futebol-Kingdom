@@ -22,6 +22,7 @@
 // - A simulação nunca põe a bola nesses pontos: em cada toque ela a manda, só por
 //   velocidade, para onde o próximo toque vai ser (carry.js, skillBate).
 
+import { Math } from '../core/mat.js';
 import { PLAYER, SIM_DT } from '../config.js';
 import { avanca, gira } from './motion.js';
 
@@ -1318,7 +1319,7 @@ export function podeEmendar(idAtual, para, t) {
 // dist, vel, ladoLivre (-1, 0, 1), perto do gol: gol }. Teto de estrelas por
 // nível: o fácil só usa o simples; o difícil usa tudo o que o jogador sabe.
 export const TETO_IA = { easy: 2, normal: 4, hard: 5 };
-export function escolherDribleIA(sit, estrelas, dificuldade = 'normal', rng = Math.random, ultimo = null) {
+export function escolherDribleIA(sit, estrelas, dificuldade = 'normal', rng, ultimo = null) {
   if (!sit || !sit.marcador) return null;
   const teto = Math.min(estrelas, TETO_IA[dificuldade] || 4);
   const cands = [];

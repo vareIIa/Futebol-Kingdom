@@ -3,7 +3,7 @@
 
 /* ---------- cartaz e resultado ---------- */
 .tela-jogo { display: grid; grid-template-columns: 38rem; align-items: center; padding-block: 1.2rem; }
-.jogo-folha.folha { align-self: center; width: 100%; max-height: 100%; margin: 0; padding: 1.7rem 2rem 1.6rem; gap: .95rem; overflow-y: auto; box-shadow: 0 1rem 2.6rem rgba(10, 12, 16, .34); }
+.jogo-folha.folha { align-self: center; width: 100%; max-height: 100%; margin: 0; padding: 1.7rem 2rem 1.6rem; gap: .95rem; overflow: hidden auto; box-shadow: 0 1rem 2.6rem rgba(10, 12, 16, .34); }
 .jogo-folha h2 { font-size: 3.5rem; font-weight: 880; font-stretch: 62%; line-height: .92; text-transform: uppercase; word-spacing: .1em; }
 .jogo-folha .tempo { text-transform: none; } .jogo-folha > header { margin: 0; } .jogo-folha .aparte { margin: 0; font-size: 1.35rem; line-height: 1.32; }
 .jogo-fatos { display: flex; flex-wrap: wrap; gap: .45rem .55rem; } .jogo-fatos b { padding: .25rem .75rem .2rem; border: .14rem solid var(--tinta); font-size: 1.25rem; font-weight: 760; font-stretch: 82%; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -23,15 +23,16 @@
 .jogo-alvos .tem::after { content: "✓"; font-size: 1.6rem; font-weight: 900; color: var(--sobe); }
 .jogo-alvos .vai { background: var(--tinta); color: var(--papel); } .jogo-alvos .vai::after { content: "a próxima"; font-size: 1.1rem; font-weight: 600; }
 
-.jogo-comandos { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem 1.6rem; font-size: 1.25rem; } .jogo-comandos li { display: flex; align-items: center; gap: .55rem; min-width: 0; } .jogo-comandos span { line-height: 1.15; }
+.jogo-comandos { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem 1.6rem; font-size: 1.25rem; } .jogo-comandos li { display: flex; align-items: center; gap: .55rem; min-width: 0; } .jogo-comandos span { line-height: 1.15; } .jogo-comandos b { font-weight: 800; }
 .jogo-dica { font-size: 1.25rem; line-height: 1.32; padding: .5rem .8rem; background: var(--papel-2); }
-.jogo-pe { display: flex; flex-wrap: wrap; gap: .8rem; padding-top: 1rem; border-top: .2rem solid var(--tinta); }
+/* Papel mais alto que a tela: ele rola, e os botões ficam. */
+.jogo-pe { position: sticky; bottom: -1.6rem; display: flex; flex-wrap: wrap; gap: .8rem; margin-bottom: -1.6rem; padding: 1rem 0 1.6rem; border-top: .2rem solid var(--tinta); background: var(--papel); }
 .jogo-texto { font-size: 1.65rem; font-weight: 580; line-height: 1.32; text-wrap: pretty; }
 .jogo-efeitos { display: flex; flex-wrap: wrap; gap: .1rem 1.6rem; } .jogo-efeitos li { display: flex; gap: .5rem; font-size: 1.35rem; opacity: 0; transition: opacity .2s; } .jogo-efeitos li.ja { opacity: 1; } .jogo-efeitos b { font-weight: 780; }
 
 /* ---------- placar por cima do jogo ---------- */
-#screen:has(.jg):not(:has(#camada.aberta)) #comandos { display: none; }
-#screen:has(.jg) #screenBox { bottom: 0; }
+#screen:has(.jg) #comandos { display: none; }
+#screen:has(.jg) :is(#screenBox, #camada) { bottom: 0; }
 .jg { position: absolute; inset: 0; color: var(--papel); line-height: 1; pointer-events: none; }
 .jg > * { position: absolute; }
 .jg small { font-size: 1.15rem; font-weight: 600; }
@@ -80,7 +81,9 @@
 .jogo-passos .calcada { fill: var(--fio-forte); } .jogo-passos .vaga { fill: none; stroke: var(--tinta); stroke-width: .1; } .jogo-passos circle { fill: #e0561c; } .jogo-passos .seta { fill: none; stroke: var(--tinta); stroke-width: .2; }
 .jogo-exame { position: relative; } .jogo-exame dl { margin: 0; } .jogo-exame dl > div { display: flex; justify-content: space-between; align-items: center; min-height: 2.6rem; border-top: 1px solid var(--fio); font-size: 1.4rem; } .jogo-exame dl > div:last-child { border-bottom: 1px solid var(--fio); } .jogo-exame dd { margin: 0; font-weight: 760; }
 .jogo-exame .sum-carimbo { position: absolute; right: 17%; top: 50%; margin: 0; font-size: 3.4rem; transform: translateY(-50%) rotate(-9deg); animation: carimba .22s cubic-bezier(.3, 1.6, .5, 1) .35s backwards; } .jogo-exame .bom { color: var(--sobe); border-color: var(--sobe); }
-@keyframes carimba { from { opacity: 0; transform: translateY(-50%) rotate(-4deg) scale(1.9); } }
+/* A dois, os números tomam a linha toda: o carimbo tem a dele. */
+.jogo-exame.par .sum-carimbo { display: inline-block; position: static; font-size: 2.2rem; transform: rotate(-4deg); } .jogo-exame.par dl > div:last-child { min-height: 4.4rem; }
+@keyframes carimba { from { opacity: 0; scale: 1.9; } }
 .jg-regras { left: var(--margem); top: 2rem; display: flex; gap: .5rem; } .jg-regras div { padding: .8rem 1.2rem 1rem; background: var(--tinta); } .jg-regras p { display: flex; gap: .5rem; margin-top: .7rem; }
 .jg-regras i { width: 2.1rem; height: 2.1rem; box-sizing: border-box; border: .18rem solid rgba(243, 245, 244, .55); } .jg-regras .foi { background: var(--papel); border-color: var(--papel); } .jg-regras .foi:last-child { background: #ff9c92; border-color: #ff9c92; }
 .jg-tempo .acaba { color: #ff9c92; }
@@ -90,11 +93,13 @@
 @keyframes fala { from { opacity: 0; transform: translate(-50%, .7rem); } }
 .jg-veu { inset: 0; background: var(--tinta); opacity: 0; }
 
-/* Altinha: no papel, o corpo com o botão de cada parte e a conta de cada bola; no jogo, o anel que fecha
-   no toque, a frase que vem, quem pede a bola e as três bolas. */
+/* Altinha: no papel, o corpo com o desenho e o botão de cada parte e a conta de cada bola; no jogo, o anel que
+   fecha no toque, o desenho da parte na cor dela, a frase que vem, quem pede a bola e as três bolas. */
+[data-parte="pe"] { --parte: #ffd23f; } [data-parte="coxa"] { --parte: #62bcff; } [data-parte="peito"] { --parte: #ff8b3d; } [data-parte="testa"] { --parte: #d9b0ff; }
+.membro { flex: none; display: grid; place-items: center; width: 2.4em; height: 2.4em; border-radius: 50%; background: var(--parte); } .membro svg { width: 1.75em; height: 1.75em; fill: var(--tinta); } .membro .osso { fill: none; stroke: var(--tinta); stroke-linecap: round; stroke-linejoin: round; } .membro .vao { fill: var(--parte); }
 .jogo-corpo { display: grid; grid-template-columns: auto 1fr; height: 15.4rem; background: var(--papel-2); }
-.jogo-corpo svg { display: block; height: 15.4rem; } .jogo-corpo ul { display: grid; grid-template-rows: repeat(4, 1fr); padding-block: .42rem; list-style: none; margin: 0; } .jogo-corpo li { display: flex; align-items: center; gap: .8rem; padding-left: .5rem; font-size: 1.5rem; } .jogo-corpo li b { font-size: 1.7rem; font-weight: 760; font-stretch: 82%; }
-.jogo-corpo .gente { stroke: var(--tinta); stroke-linecap: round; stroke-linejoin: round; fill: none; } .jogo-corpo circle.gente { fill: var(--tinta); stroke: none; } .jogo-corpo .bola { fill: var(--papel); stroke: var(--tinta); stroke-width: .42; } .jogo-corpo .fio { fill: none; stroke: var(--tinta-2); stroke-width: .14; } .jogo-corpo .chao { stroke: var(--fio-forte); stroke-width: .3; }
+.jogo-corpo > svg { display: block; height: 15.4rem; } .jogo-corpo ul { display: grid; grid-template-rows: repeat(4, 1fr); padding-block: .42rem; list-style: none; margin: 0; } .jogo-corpo li { display: flex; align-items: center; gap: .6rem; padding-left: .3rem; font-size: 1.4rem; } .jogo-corpo .membro { font-size: 1.3rem; } .jogo-corpo li b { font-size: 1.6rem; font-weight: 760; font-stretch: 82%; }
+.jogo-corpo .gente { stroke: var(--tinta); stroke-linecap: round; stroke-linejoin: round; fill: none; } .jogo-corpo circle.gente { fill: var(--tinta); stroke: none; } .jogo-corpo .bola { fill: var(--parte); stroke: var(--tinta); stroke-width: .42; } .jogo-corpo .fio { fill: none; stroke: var(--tinta-2); stroke-width: .14; } .jogo-corpo .chao { stroke: var(--fio-forte); stroke-width: .3; }
 .jogo-series { list-style: none; margin: 0; padding: 0; } .jogo-series li { display: grid; grid-template-columns: 7rem 6rem 1fr; align-items: baseline; padding: .5rem .8rem .35rem; border-top: 1px solid var(--fio); font-size: 1.4rem; } .jogo-series b { font-size: 2.6rem; font-weight: 880; font-stretch: 68%; line-height: 1; } .jogo-series em { font-style: normal; color: var(--tinta-2); }
 .jogo-series .melhor { background: var(--tinta); color: var(--papel); border-color: var(--tinta); } .jogo-series .melhor em { color: inherit; }
 .jg-conta { left: var(--margem); top: 2rem; display: flex; gap: .5rem; } .jg-conta .jg-pos { width: auto; column-gap: .4rem; } .jg-conta .jg-pos b { min-width: 1.6ch; } .jg-conta .jg-pos span { grid-row: 2; padding-left: 0; }
@@ -102,24 +107,38 @@
 .jg-conta .jg-pos.pula b { animation: pulinho .24s cubic-bezier(.2, 1.2, .4, 1); transform-origin: 0 60%; } @keyframes pulinho { from { transform: scale(1.16); } }
 .jg-bolas { right: var(--margem); top: 2rem; display: flex; gap: .5rem; margin: 0; padding: .9rem 1.1rem; list-style: none; background: var(--tinta); } .jg-bolas li { position: relative; width: 4.6rem; height: 4.6rem; display: grid; place-items: center; }
 .jg-bolas i { position: absolute; inset: .3rem; border-radius: 50%; background: var(--papel); opacity: .4; } .jg-bolas .vai i { opacity: 1; } .jg-bolas .foi i { background: none; opacity: 1; box-shadow: inset 0 0 0 .16rem rgba(243, 245, 244, .5); } .jg-bolas b { position: relative; font-size: 2rem; font-weight: 860; font-stretch: 72%; }
-.jg-aneis { inset: 0; width: 100%; height: 100%; } .jg-aneis circle { fill: none; opacity: 0; } .jg-aneis .alvo, .jg-aneis .outra { stroke: rgba(243, 245, 244, .6); stroke-width: .18rem; } .jg-aneis .outra { stroke-dasharray: .5rem .4rem; } .jg-aneis .sombra { stroke: rgba(21, 24, 28, .5); stroke-width: .8rem; } .jg-aneis .anel { stroke: var(--papel); stroke-width: .42rem; } .jg-aneis .agora { stroke: #7be0a3; stroke-width: .6rem; }
-.jg :is(.jg-marcas, .jg-botao, .jg-frase, .jg-aqui) { left: 0; top: 0; }
+.jg-aneis { inset: 0; width: 100%; height: 100%; } .jg-aneis circle { fill: none; opacity: 0; } .jg-aneis .alvo, .jg-aneis .outra { stroke: rgba(243, 245, 244, .6); stroke-width: .18rem; } .jg-aneis .outra { stroke: var(--parte); stroke-dasharray: .5rem .4rem; } .jg-aneis .sombra { stroke: rgba(21, 24, 28, .5); stroke-width: .8rem; } .jg-aneis .anel { stroke: var(--parte); stroke-width: .46rem; } .jg-aneis .agora { stroke: #7be0a3; stroke-width: .6rem; }
+.jg :is(.jg-marcas, .jg-parte, .jg-frase, .jg-aqui) { left: 0; top: 0; }
 .jg-marcas b { position: absolute; left: 0; top: 0; margin: -4.4rem 0 0 -5rem; font-size: 2.8rem; font-weight: 900; font-stretch: 72%; opacity: 0; text-shadow: 0 .1rem .5rem rgba(0, 0, 0, .6); } .jg-marcas .bom { color: #7be0a3; } .jg-marcas :is(.bom, .foi) { animation: mais .6s ease-out; }
 .jg-marcas b::after { content: ""; position: absolute; left: 5rem; top: 4.4rem; width: 6rem; height: 6rem; margin: -3rem 0 0 -3rem; border: .34rem solid currentColor; border-radius: 50%; } .jg-marcas .ruim { color: #ff9c92; animation: mais .6s ease-out; }
 @keyframes mais { 0% { opacity: 1; } 55% { opacity: .9; } 100% { opacity: 0; } }
 .jg-marcas b:is(.bom, .foi, .ruim)::after { animation: onda .42s ease-out forwards; } @keyframes onda { from { scale: .7; opacity: 1; } to { scale: 1.9; opacity: 0; } }
-.jg-botao { opacity: 0; font-size: 2.1rem; } .jg-botao .tecla { background: var(--papel); color: var(--tinta); box-shadow: 0 .2rem .8rem rgba(0, 0, 0, .45); } .jg-botao.agora .tecla { background: #7be0a3; }
-.jg-frase { display: flex; gap: .5rem; font-size: 1.35rem; opacity: .85; } .jg-frase:empty { display: none; } .jg-frase .tecla { background: rgba(21, 24, 28, .8); color: var(--papel); } .jg-frase .tecla:first-child { background: var(--papel); color: var(--tinta); }
-.jg-aqui { display: flex; align-items: center; gap: .7rem; padding: .45rem .9rem; background: var(--papel); color: var(--tinta); font-size: 1.5rem; opacity: 0; transition: opacity .12s; } .jg-aqui.show { opacity: 1; } .jg-aqui b { font-size: 1.9rem; font-weight: 860; font-stretch: 72%; }
+.jg-parte { opacity: 0; font-size: 2rem; } .jg-parte .membro { box-shadow: 0 .2rem .8rem rgba(0, 0, 0, .45); } .jg-parte.agora .membro { box-shadow: 0 0 0 .45rem #7be0a3; }
+.jg-frase { display: flex; align-items: center; gap: .5rem; font-size: 1.15rem; } .jg-frase:empty { display: none; } .jg-frase .membro { opacity: .78; } .jg-frase .membro:first-child { opacity: 1; font-size: 1.5rem; }
+.jg-aqui { padding: .45rem .9rem; background: var(--papel); color: var(--tinta); opacity: 0; transition: opacity .12s; } .jg-aqui.show { opacity: 1; } .jg-aqui b { font-size: 1.9rem; font-weight: 860; font-stretch: 72%; }
 
-/* Acabou: a faixa de cartaz atravessa a tela, como a do gol. */
-.jg-grito { left: 0; right: 0; bottom: 16vh; height: 11rem; display: none; align-items: center; padding: 0 var(--margem); color: var(--letra); overflow: hidden; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); clip-path: polygon(0 3%, 12% 0, 31% 2.5%, 48% .5%, 66% 3%, 83% 0, 100% 2%, 100% 98%, 88% 100%, 70% 97.5%, 52% 100%, 33% 97%, 15% 100%, 0 98%); }
-.jg-grito.show { display: flex; animation: rola .26s cubic-bezier(.2, .7, .3, 1); } .jg-grito b { font-size: 9.6rem; font-weight: 900; font-stretch: 78%; line-height: .8; text-transform: uppercase; word-spacing: .08em; white-space: nowrap; animation: bate .34s cubic-bezier(.2, 1.3, .4, 1) .1s backwards; }
-.jg:has(.jg-grito.show) :is(.jg-mapa, .jg-vel, .jg-aviso, .jg-cambio, .jg-fala, .jg-frase, .jg-aqui) { visibility: hidden; }
+/* ---------- a dois ---------- */
+/* Com quem se joga (no papel), quem está na pausa, o nome por cima do outro e a disputa da volta. */
+.jogo-dois { display: flex; align-items: center; gap: .7rem; padding: .55rem .9rem; background: var(--tinta); color: var(--papel); font-size: 1.35rem; } .jogo-dois b { font-size: 1.6rem; font-weight: 820; font-stretch: 78%; } .jogo-dois span { font-weight: 560; }
+:is(.jogo-dois, .jogo-gente) i { flex: none; width: 1.25rem; height: 1.25rem; background: var(--cor); box-shadow: 0 0 0 .12rem currentColor; }
+.jogo-gente { list-style: none; margin: 1.2rem 0 0; padding: 0; } .jogo-gente li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .9rem; min-height: 3.1rem; border-top: 1px solid var(--fio); font-size: 1.4rem; } .jogo-gente li:last-child { border-bottom: 1px solid var(--fio); } .jogo-gente b { font-size: 1.6rem; font-weight: 780; font-stretch: 82%; } .jogo-gente .quer small { font-weight: 800; color: var(--sobe); }
+.jogo-grade .par { background: var(--papel-2); } .jogo-grade .par b { font-weight: 820; } .jg-ordem .par { background: rgba(21, 24, 28, .92); box-shadow: inset .35rem 0 0 var(--papel); } .jg-ordem .par b { font-weight: 860; }
+.jg .jg-nome { left: 0; top: 0; padding: .3rem .7rem .28rem; background: rgba(21, 24, 28, .82); border-bottom: .3rem solid var(--cor); font-size: 1.35rem; white-space: nowrap; visibility: hidden; } .jg .jg-nome.show { visibility: visible; } .jg-nome b { font-weight: 800; font-stretch: 84%; }
+.jg-disputa { left: 50%; top: 7.4rem; transform: translateX(-50%); display: flex; align-items: center; gap: .8rem; padding: .5rem 1.2rem; background: rgba(21, 24, 28, .82); font-size: 1.35rem; white-space: nowrap; } .jg-disputa b { min-width: 4.6em; font-size: 1.5rem; font-weight: 800; } .jg-disputa b.bom { color: #7be0a3; } .jg-disputa span:nth-of-type(2) { padding-left: .8rem; border-left: 1px solid rgba(243, 245, 244, .35); }
+.jg:has(.jg-disputa) .jg-aviso { top: 10.6rem; }
+/* Baliza: o balão sai de quem orienta. Quem dirige não tem mapa nem fala. */
+.jg .jg-balao { left: 0; top: 0; padding: .7rem 1.4rem .55rem; background: var(--papel); color: var(--tinta); white-space: nowrap; visibility: hidden; } .jg .jg-balao.show { visibility: visible; } .jg-balao b { font-size: 2.8rem; font-weight: 880; font-stretch: 72%; } .jg-balao::after { content: ""; position: absolute; left: 50%; bottom: -1rem; border: .55rem solid transparent; border-top-color: var(--papel); transform: translateX(-50%); } .jg-balao.embaixo::after { bottom: 100%; border-color: transparent transparent var(--papel); }
+.jg[data-papel="dirige"] :is(.jg-mapa, .jg-fala) { display: none; }
 
+/* Tela baixa: a letra para de encolher (tokens.css), então cede o que não ensina a jogar. */
+@media (max-height: 850px) {
+  .jogo-folha:not(.jogo-fim) > .aparte { display: none; }
+  .jogo-folha:not(.jogo-fim) { gap: .6rem; padding-top: 1.2rem; }
+  .jogo-corpo, .jogo-corpo > svg { height: 13rem; }
+  .jogo-pe { padding-top: .7rem; } .jogo-pe .botao { min-height: 2.7rem; padding: .3rem 1rem; font-size: 1.45rem; }
+}
 @media (max-aspect-ratio: 3/2) {
   .tela-jogo { grid-template-columns: min(34rem, 56%); }
   .jg-ordem { width: 15.5rem; }
   .jg-aviso { top: 9.6rem; }
-  .jg-grito b { font-size: 7.4rem; }
 }

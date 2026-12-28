@@ -1,12 +1,13 @@
 // A vida fora de campo: folgas da semana, cidade, casa, garagem, celular, guarda-roupa, gente
 // e contas. Só regra: os dados estão em src/data/{bens,roupas}.js, passeios.js, recados.js e
 // fios.js; as cenas, em cenas.js; as telas, em src/ui/screens/carreira/vida/. Guia: docs/vida.md.
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { CASAS, CARROS, CELULARES, casa, carro, celular } from '../data/bens.js';
 import { ROUPAS, PARTES, ROUPA_INICIAL, roupa, roupaDe, estiloDe } from '../data/roupas.js';
 import { LUGARES, ATOS, PASSEIO } from './passeios.js';
 import { RECADOS } from './recados.js';
 import { FIOS, CENAS_DOS_FIOS } from './fios.js';
-import { CAPITULOS, PRINCIPAL } from './historia.js';
+import { capitulosDe, PRINCIPAL } from './historia.js';
 import { POSTS, COMENTARIOS, FEED } from './resenha.js';
 import { sceneStop, sceneById } from './cenas.js';
 import { gameStop } from './jogos.js';
@@ -16,7 +17,7 @@ import { rngOf, rngFrom, hash, clamp, round, weighted, pick, real } from './rng.
 import { ageOf, nice, money } from './players.js';
 import { PRESS, SPONSORS } from './names.js';
 import { squadOf } from './world.js';
-import { WEEKS, dateOf } from './calendar.js';
+import { WEEKS, dateOf, weekOf } from './calendar.js';
 import { FOCUS } from './growth.js';
 import { completeLook, DYED } from '../data/looks.js';
 import { teamById } from '../data/teams.js';
@@ -24,6 +25,7 @@ import { myFixture } from './agenda.js';
 import { fill, cap, plural } from './text.js';
 import { lanca } from './conta.js';
 import { tell } from './news.js';
+import { ehGente, eVista, outro } from './duo.js';
 
 // ---------- estado ----------
 
@@ -34,7 +36,7 @@ const VANTAGEM = { mae: { calm: 1 }, duda: { love: 0.15 }, nonato: { gain: 0.02 
 const POR_LACO = { mae: 'Fase ruim passa mais rápido', duda: 'A torcida perdoa mais', nonato: 'O treino rende 2% mais', binho: 'Seus vídeos alcançam mais gente' };
 
 // O Menino de Ouro: o jovem de maior futuro da primeira divisão.
-const ouro = (c) => Object.values(c.players).filter((q) => q.club && c.clubs[q.club].div === 1 && q.pos !== 'GOL' && ageOf(q, c.year) <= 20 && q.id !== c.me.id).sort((a, b) => b.pot - a.pot || (a.id < b.id ? -1 : 1))[0];
+const ouro = (c) => Object.values(c.players).filter((q) => q.club && c.clubs[q.club].div === 1 && q.pos !== 'GOL' && ageOf(q, c.year) <= 20 && !ehGente(c, q.id)).sort((a, b) => b.pot - a.pot || (a.id < b.id ? -1 : 1))[0];
 export function createLife(c) {
   c.me.life = {
     free: 0, start: 0, club: null, moved: 0, home: 'fundos', homes: [], car: null, cars: {}, phone: 'tijolao', phones: ['tijolao'], licence: false,
@@ -71,7 +73,7 @@ export function lifeContext(c) {
     bond: (k) => L.bonds[k] || 0, passo: (f) => L.thread[f] || 0, viu: (id) => id in L.seen, desde: (id) => now - (L.seen[id] ?? now),
     oficial: !!x.last && ['D1', 'D2', 'CUP'].includes(x.last.k), caiu: !!c.season.summary && c.season.summary.down.some((t) => t.id === c.clubId),
     joia: c.players[L.joia] || null, quarto: !!nat && nat.ids.includes(L.joia), perto: PERTO.slice().sort((a, b) => L.bonds[b] - L.bonds[a])[0],
-    garoto: c.clubId ? squadOf(c, c.clubId).filter((q) => q.id !== c.me.id && ageOf(q, c.year) <= 19 && q.pos !== 'GOL').sort((a, b) => a.born - b.born || (a.id < b.id ? -1 : 1)).pop() || null : null,
+    garoto: c.clubId ? squadOf(c, c.clubId).filter((q) => !ehGente(c, q.id) && ageOf(q, c.year) <= 19 && q.pos !== 'GOL').sort((a, b) => a.born - b.born || (a.id < b.id ? -1 : 1)).pop() || null : null,
     finais: pathsOf(c).slice(0, 2).map((p) => p.id).sort().join(' '),
   });
   return x;
@@ -80,19 +82,21 @@ export function lifeContext(c) {
 export const pathsOf = (c) => ['raiz', 'casa', 'suor', 'vitrine'].map((id) => ({ id, forca: round((c.me.life.thread[id] || 0) * 4 + c.me.persona[FIOS[id].soma], 1) })).sort((a, b) => b.forca - a.forca);
 
 const ERRADOS = ['Valdomiro', 'Claudionor', 'Adamastor', 'Juvenal', 'Anacleto', 'Deodato', 'Osvaldir', 'Epitácio'];
-export const folLabel = (n) => (n < 10000 ? n.toLocaleString('pt-BR') : n < 999500 ? `${Math.round(n / 1000)} mil` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace('.', ',').replace(',0', '')} mi`);
+export const folLabel = (n) => (n < 10000 ? String(n).replace(/(\d)(\d{3})$/, '$1.$2') : n < 999500 ? `${Math.round(n / 1000)} mil` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace('.', ',').replace(',0', '')} mi`);
 export const cityOf = (c) => { const t = c.clubId && teamById(c.clubId); return t ? { nome: t.city, paisagem: t.paisagem } : { nome: 'Bairro Novo', paisagem: 'cidade' }; };
 // Valores dos marcadores de texto, sorteados uma vez por cena, ato ou recado.
 export function voices(c, x = lifeContext(c)) {
   const r = rngOf(c), p = x.p, me = c.me, k = x.club, cid = c.clubId ? c.players[k.captain] : null, idade = (q) => ageOf(q, c.year), gols = (q) => q.lg[3] + q.cp[3];
-  const mates = c.clubId ? squadOf(c, c.clubId).filter((q) => q !== p && !q.inj) : [], mate = mates.length ? pick(r, mates) : null, cap_ = cid && cid !== p ? cid : mates.slice().sort((a, b) => a.born - b.born)[0] || null;
-  const quarto = x.quarto ? x.joia : c.season.nat ? c.season.nat.ids.map((id) => c.players[id]).filter((q) => q && q !== p).sort((a, b) => a.born - b.born)[0] : null, errado = ERRADOS[hash(c.seed, 'errado') % ERRADOS.length];
-  const nome = (q, alt) => (q ? q.name : alt), up = (s) => s.toLocaleUpperCase('pt-BR');
+  const mates = c.clubId ? squadOf(c, c.clubId).filter((q) => !ehGente(c, q.id) && !q.inj) : [], mate = mates.length ? pick(r, mates) : null, cap_ = cid && !ehGente(c, cid.id) ? cid : mates.slice().sort((a, b) => a.born - b.born)[0] || null;
+  const quarto = x.quarto ? x.joia : c.season.nat ? c.season.nat.ids.map((id) => c.players[id]).filter((q) => q && !ehGente(c, q.id)).sort((a, b) => a.born - b.born)[0] : null, errado = ERRADOS[hash(c.seed, 'errado') % ERRADOS.length];
+  const teste = !!(me.tryout ? me.tryout.club : me.rua && me.rua.testes); // o dia decisivo foi no clube do olheiro, e não na peneira aberta
+  const nome = (q, alt) => (q ? q.name : alt), up = (s) => s.toUpperCase();
   return {
     eu: p.name, EU: up(p.name), errado, ERRADO: up(errado), cidade: cityOf(c).nome, agent: me.agent.name, coach: k ? k.coach.name : 'o técnico', capitao: nome(cap_, 'o capitão'), idade: cap_ ? idade(cap_) : 34, mate: nome(mate, 'um companheiro'),
     press: pick(r, PRESS), sponsor: pick(r, SPONSORS), joia: nome(x.joia, 'o Menino de Ouro'), clubeJoia: x.joia ? x.joia.club : null, golsJoia: x.joia ? plural(gols(x.joia), 'gol', 'gols').replace(/^0 gols/, 'Nenhum gol') : '', golsEu: plural(gols(p), 'gol', 'gols').replace(/^0 gols/, 'Nenhum'),
     lesao: p.inj ? p.inj.name : '', semanas: p.inj ? p.inj.weeks : 0, mais: p.inj ? p.inj.weeks + 3 : 0, perto: { mae: 'sua mãe', duda: 'a Duda', binho: 'o Binho', nonato: 'seu Nonato' }[x.perto], colega: nome(quarto, 'um veterano'), garoto: nome(x.garoto, 'um garoto'), fol: folLabel(x.L.fol),
-    passeio: PASSEIO[cityOf(c).paisagem][2], t: c.clubId, ids: { mate: mate && mate.id, capitao: cap_ && cap_.id, joia: x.joia && x.joia.id, colega: quarto && quarto.id, garoto: x.garoto && x.garoto.id },
+    passeio: PASSEIO[cityOf(c).paisagem][2], t: c.clubId, coracao: me.coracao, num: p.num,
+    PROVA: teste ? 'O TESTE' : 'A PENEIRA', daProva: teste ? 'do teste' : 'da peneira', naProva: teste ? 'no teste' : 'na peneira', deProva: teste ? 'de teste' : 'de peneira', ids: { mate: mate && mate.id, capitao: cap_ && cap_.id, joia: x.joia && x.joia.id, colega: quarto && quarto.id, garoto: x.garoto && x.garoto.id },
   };
 }
 
@@ -119,7 +123,7 @@ export function crowd(c, q, f, derby) {
   const L = c.me.life, k = (f.k === 'NAT' ? 3 : f.k === 'CUP' ? 1.3 : f.k === 'FRI' ? 0.4 : 1) * (derby ? 1.5 : 1);
   L.fol += Math.round(publico(c) * k * (0.5 + Math.max(0, q.rating - 6) * 1.5 + q.full.goals * 3 + q.full.assists * 1.2) * clamp(q.minutes / 70, 0.3, 1) + L.fol * 0.002 * q.full.goals * folgaDePublico(c));
 }
-export const fee = (c) => nice((700 + 0.8 * c.me.life.fol ** 0.78) * (1 + styleOf(c) / 120));
+export const fee = (c) => nice((700 + 0.8 * Math.pow(c.me.life.fol, 0.78)) * (1 + styleOf(c) / 120));
 
 // ---------- efeitos ----------
 
@@ -134,6 +138,7 @@ export function lifeFx(c, fx, note) {
   if (fx.cura && p.inj && p.inj.weeks > 1) { p.inj.weeks -= fx.cura; note('cura', 'Recuperação', 1, plural(p.inj.weeks, 'semana de molho', 'semanas de molho')); }
   if (fx.licence) { L.licence = true; note('ganha', 'Carteira de motorista', 1, 'na mão'); }
   if (fx.casa) L.home = fx.casa;
+  if (fx.fama && c.me.rua) { const R = c.me.rua; R.fama = clamp(R.fama + fx.fama, 0, 100); note('fama', 'Fama no bairro', fx.fama); }
   if (fx.ganha) { const [tipo, id] = fx.ganha, it = LOJA[tipo].find((q) => q.id === id); own(c, tipo, it, 0); note('ganha', it.nome, 1, tipo === 'roupa' ? 'no guarda-roupa' : 'seu'); }
 }
 const focusAttrs = (c) => { const f = FOCUS[c.me.plan.focus]; return f.attrs.length ? f.attrs : ['stamina']; };
@@ -154,7 +159,7 @@ const GENTE = {
   capitao: ['', 'Capitão. Responde com uma palavra, quando responde.'], agente: ['', 'Seu empresário. É o número de cima.'], tecnico: ['', 'Técnico. Se fosse bronca, ligava.'], marlene: ['Marlene Couto', 'Rádio Barranco. Grita até por escrito.'], joia: ['', 'O Menino de Ouro.'],
   banco: ['Banco Cofrinho', 'Recado automático'], oficina: ['Assombro Motores', 'Carros com história'], imobiliaria: ['Chave Virada', 'Imobiliária'], loja: ['Galeria Central', 'Roupa e celular'], fa: ['Número novo', 'Não está nos contatos'], prefeitura: ['Prefeitura', 'Recado oficial'],
 };
-export const nameOf = (c, k) => GENTE[k][0] || { capitao: () => { const q = c.clubId && c.players[c.clubs[c.clubId].captain]; return q && q.id !== c.me.id ? q.name : 'Vestiário'; }, agente: () => c.me.agent.name, tecnico: () => (c.clubId ? c.clubs[c.clubId].coach.name : 'Técnico'), joia: () => (c.players[c.me.life.joia] || { name: 'Menino de Ouro' }).name }[k]();
+export const nameOf = (c, k) => GENTE[k][0] || { capitao: () => { const q = c.clubId && c.players[c.clubs[c.clubId].captain]; return q && !ehGente(c, q.id) ? q.name : 'Vestiário'; }, agente: () => c.me.agent.name, tecnico: () => (c.clubId ? c.clubs[c.clubId].coach.name : 'Técnico'), joia: () => (c.players[c.me.life.joia] || { name: 'Menino de Ouro' }).name }[k]();
 
 // ---------- semana ----------
 
@@ -209,7 +214,7 @@ export function closeLife(c) {
 const prosa = (de) => de !== 'binho'; // o Binho escreve tudo em minúsculas, e o texto respeita
 function envia(c, de, t, re = null, cena = null, id = null) {
   const L = c.me.life;
-  L.msgs.unshift({ n: L.nextMsg++, id, de, y: c.year, w: c.week, t, re, esc: null, r: null, new: true, cena });
+  L.msgs.unshift({ n: L.nextMsg++, id, de, y: c.year, w: weekOf(c), t, re, esc: null, r: null, new: true, cena });
   if (L.msgs.length > 60) L.msgs.length = 60;
 }
 function mail(c, x) {
@@ -235,9 +240,10 @@ export function reply(c, n, i) {
 const nextSteps = (x) => Object.keys(FIOS).map((fio) => CENAS_DOS_FIOS.find((q) => q.fio === fio && q.passo === x.passo(fio) + 1)).filter((q) => q && absWeek(x.c) - (x.L.since[q.fio] ?? x.L.start) >= q.espera && (!q.quando || q.quando(x)));
 // Cenas que já chamaram e esperam a visita, por ordem de chegada.
 export const waiting = (c) => { const L = c.me.life; return Object.keys(L.called).filter((id) => !(id in L.seen)).map(sceneById); };
+const naSemana = (c) => !!c.queue[0] && c.queue[0].type === 'week'; // em dupla, a fila de quem espera o outro pode estar vazia
 export function visit(c, id) {
   const L = c.me.life, s = waiting(c).find((q) => q.id === id);
-  if (!s || c.queue[0].type !== 'week') return { ok: false, message: 'Ninguém está esperando você agora.' };
+  if (!s || !naSemana(c)) return { ok: false, message: 'Ninguém está esperando você agora.' };
   if (L.free < 1) return { ok: false, message: 'Acabaram as folgas da semana. Eles esperam.' };
   L.free--; if (s.lugar === 'bairro') trip(c);
   c.queue.unshift(sceneStop(c, id));
@@ -276,9 +282,11 @@ function average(x, m) {
   for (const k in fx) if (typeof fx[k] === 'number' && Math.abs(fx[k]) < (min[k] ?? 0.5)) delete fx[k];
   return fx;
 }
+// Em dupla, junto: o que impede o outro de ir também (null: pode vir). O que é de um só fica sem.
+export const SO_UM = new Set(['dormir', 'receita', 'turma', 'autoescola', 'exame', 'refazer', 'cafe', 'campanha', 'papeis', 'dois']);
 function actView(x, a, v) {
   const no = blocked(x, a), cost = costOf(x, a);
-  return { id: a.id, t: fill(a.t, v), d: fill(a.d, v), cost, folga: a.folga ?? 1, can: !no, why: no, cena: !!a.cena, jogo: !!a.jogo, ganha: a.fx && a.fx.cache ? fee(x.c) : 0, hints: hints(x.c, average(x, a), v), modos: a.modos ? a.modos.map((m, index) => ({ index, t: m.t, hints: hints(x.c, average(x, m), v) })) : null };
+  return { id: a.id, ...(eVista(x.c) && !SO_UM.has(a.id) ? { junto: porQueNao(outro(x.c), a.id) } : null), t: fill(a.t, v), d: fill(a.d, v), cost, folga: a.folga ?? 1, can: !no, why: no, cena: !!a.cena, jogo: !!a.jogo, ganha: a.fx && a.fx.cache ? fee(x.c) : 0, hints: hints(x.c, average(x, a), v), modos: a.modos ? a.modos.map((m, index) => ({ index, t: m.t, hints: hints(x.c, average(x, m), v) })) : null };
 }
 const labels = (c) => ({ agent: c.me.agent.name, mate: 'o elenco', coach: c.clubId ? c.clubs[c.clubId].coach.name : 'o técnico' });
 export function cityView(c) {
@@ -300,10 +308,13 @@ export function placeView(c, id) {
     atos: ATOS.filter((a) => a.lugar === id && (!a.quando || a.quando(x))).map((a) => actView(x, a, v)),
   };
 }
+// Por que um ato não dá agora, ou null.
+export function porQueNao(c, id) {
+  const x = lifeContext(c), a = ATOS.find((q) => q.id === id);
+  return !a || (a.quando && !a.quando(x)) || !naSemana(c) ? 'Isso não está aberto agora.' : blocked(x, a);
+}
 export function doAct(c, id, modo = 0) {
-  const x = lifeContext(c), a = ATOS.find((q) => q.id === id), L = x.L;
-  if (!a || (a.quando && !a.quando(x)) || c.queue[0].type !== 'week') return { ok: false, message: 'Isso não está aberto agora.' };
-  const no = blocked(x, a);
+  const no = porQueNao(c, id), x = lifeContext(c), a = ATOS.find((q) => q.id === id), L = x.L;
   if (no) return { ok: false, message: no };
   L.free -= a.folga ?? 1; L.used[id] = absWeek(c);
   if (a.custo) lanca(c, fill(a.t, labels(c)), -(costOf(x, a) - (a.fx && a.fx.viagem && !drives(c) ? TRIP : 0)));
@@ -357,7 +368,7 @@ export function buy(c, kind, id, color = 0) {
   if (no) return { ok: false, message: no };
   lanca(c, q.nome, -cost); own(c, kind, q, color);
   // Coisa nova anima, e anima mais quanto mais custou.
-  p.morale = clamp(p.morale + clamp(Math.log10(Math.max(10, q.preco)) * 1.6 - 3, 1, 9), 5, 99);
+  p.morale = clamp(p.morale + clamp((Math.log(Math.max(10, q.preco)) / 2.302585092994046) * 1.6 - 3, 1, 9), 5, 99);
   if (kind === 'casa' || (kind === 'carro' && q.preco > 4e4)) tell(c, 'voce', kind === 'casa' ? `${p.name} de casa nova` : `${p.name} de carro novo`, kind === 'casa' ? `${q.nome}. ${q.desc}` : `Foi visto num ${q.nome}. ${q.desc}`);
   return { ok: true, message: `${q.nome}: ${BOUGHT[kind](q)}` };
 }
@@ -431,12 +442,12 @@ export function phoneView(c) {
 export const markRead = (c, de) => { for (const m of c.me.life.msgs) if (m.de === de) m.new = false; };
 export function chatView(c, de) {
   const L = c.me.life;
-  return { id: de, nome: nameOf(c, de), sub: GENTE[de][1], bond: de in LACOS ? Math.round(L.bonds[de]) : null, msgs: L.msgs.filter((m) => m.de === de).slice(0, 12).reverse().map((m) => ({ ...m, date: dateOf(m.y, Math.max(1, m.w), 0).short, lugar: m.cena && !(m.cena in L.seen) ? LUGARES.find((q) => q.id === sceneById(m.cena).lugar).id : null })) };
+  return { id: de, nome: nameOf(c, de), sub: GENTE[de][1], bond: de in LACOS ? Math.round(L.bonds[de]) : null, msgs: L.msgs.filter((m) => m.de === de).slice(0, 12).reverse().map((m) => ({ ...m, date: dateOf(m.y, m.w || 1, 0).short, lugar: m.cena && !(m.cena in L.seen) ? LUGARES.find((q) => q.id === sceneById(m.cena).lugar).id : null })) };
 }
 // Extrato e o que sai por mês, com ou sem ele olhar.
 export function bankView(c) {
   const L = c.me.life, p = mine(c), bills = [...upkeep(c), ...Object.keys(c.me.hires).map((id) => ({ id, label: HIRES[id].label, mes: hireCost(c, id) }))];
-  return { cash: c.me.cash, income: Math.round(p.wage * 0.9), bills, out: bills.reduce((s, b) => s + b.mes, 0), lines: L.bank.map((b) => ({ ...b, date: dateOf(b.y, Math.max(1, b.w), 0).short })) };
+  return { cash: c.me.cash, income: Math.round(p.wage * 0.9), bills, out: bills.reduce((s, b) => s + b.mes, 0), lines: L.bank.map((b) => ({ ...b, date: dateOf(b.y, b.w || 1, 0).short })) };
 }
 export function feedView(c) {
   const x = lifeContext(c), L = x.L, now = absWeek(c), r = rngFrom(hash(c.seed, now, 'feed')), v = { ...labels(c), joia: nameOf(c, 'joia'), eu: x.p.name, cidade: cityOf(c).nome, t: c.clubId, sponsor: SPONSORS[hash(c.seed, now) % SPONSORS.length] };
@@ -453,7 +464,7 @@ export function post(c, id) {
   L.posted = absWeek(c);
   const changes = applyFx(c, r, postFx(x, id), v, 'Resenha'), pool = COMENTARIOS.filter((k) => !k.so || k.so === id), coms = [];
   while (coms.length < 3) coms.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-  L.posts.unshift({ y: c.year, w: c.week, id, t: fill(pick(r, q.legendas), v), likes: Math.max(9, Math.round(L.fol * real(r, 0.05, 0.13))), coms: coms.map((k) => [k.de, fill(k.t, v, false)]) });
+  L.posts.unshift({ y: c.year, w: weekOf(c), id, t: fill(pick(r, q.legendas), v), likes: Math.max(9, Math.round(L.fol * real(r, 0.05, 0.13))), coms: coms.map((k) => [k.de, fill(k.t, v, false)]) });
   if (L.posts.length > 8) L.posts.length = 8;
   return { ok: true, post: L.posts[0], changes };
 }
@@ -461,7 +472,7 @@ export function post(c, id) {
 export function storyView(c) {
   const L = c.me.life, paths = pathsOf(c), w = waiting(c);
   return {
-    chapter: CAPITULOS[L.chapter], chapters: CAPITULOS.map((q, n) => ({ n, ...q, open: n <= L.chapter || L.story.some((s) => s.cap === n), scenes: L.story.filter((s) => s.cap === n).map((s) => ({ ...s, titulo: s.titulo || sceneById(s.id).titulo, date: s.w ? dateOf(s.y, s.w, 0).short : '' })) })),
+    chapter: capitulosDe(c)[L.chapter], chapters: capitulosDe(c).map((q, n) => ({ n, ...q, open: n <= L.chapter || L.story.some((s) => s.cap === n), scenes: L.story.filter((s) => s.cap === n).map((s) => ({ ...s, titulo: s.titulo || sceneById(s.id).titulo, date: s.w ? dateOf(s.y, s.w, 0).short : '' })) })),
     threads: Object.keys(FIOS).map((id) => { const total = CENAS_DOS_FIOS.filter((q) => q.fio === id).length, step = L.thread[id] || 0, call = w.find((q) => q.fio === id); return { id, ...FIOS[id], quem: nameOf(c, FIOS[id].com), step, total, call: call ? { id: call.id, titulo: call.titulo, lugar: call.lugar, onde: placeInfo(c, LUGARES.find((q) => q.id === call.lugar)).nome } : null, first: paths[0].id === id && paths[0].forca > 0 }; }),
   };
 }
@@ -471,7 +482,7 @@ export function storyView(c) {
 // O que as telas mostram o tempo todo.
 export function lifeView(c) {
   const L = c.me.life, e = styleOf(c), h = casa(L.home), k = carro(L.car);
-  return { free: L.free, home: h, car: k ? { ...k, color: L.cars[L.car] } : null, cars: Object.entries(L.cars).map(([id, color]) => ({ ...carro(id), color, use: id === L.car })), phone: celular(L.phone), licence: L.licence, estilo: { value: e, label: styleLabel(e) }, fol: folLabel(L.fol), unread: unread(c), waiting: waiting(c).map((s) => ({ id: s.id, titulo: s.titulo, lugar: s.lugar, nome: nameOf(c, s.chama[0]) })), chapter: CAPITULOS[L.chapter], paisagem: cityOf(c).paisagem, cidade: cityOf(c).nome, best: pathsOf(c)[0] };
+  return { free: L.free, home: h, car: k ? { ...k, color: L.cars[L.car] } : null, cars: Object.entries(L.cars).map(([id, color]) => ({ ...carro(id), color, use: id === L.car })), phone: celular(L.phone), licence: L.licence, estilo: { value: e, label: styleLabel(e) }, fol: folLabel(L.fol), unread: unread(c), waiting: waiting(c).map((s) => ({ id: s.id, titulo: s.titulo, lugar: s.lugar, nome: nameOf(c, s.chama[0]) })), chapter: capitulosDe(c)[L.chapter], paisagem: cityOf(c).paisagem, cidade: cityOf(c).nome, best: pathsOf(c)[0] };
 }
 // Como ficou a vida fora de campo, para a última página da carreira.
 export const lifeRecap = (c) => { const L = c.me.life, k = carro(L.car); return { home: { id: L.home, nome: casa(L.home).nome }, car: k ? { id: k.id, nome: k.nome, cor: L.cars[k.id] } : null, cars: Object.keys(L.cars).length, fol: folLabel(L.fol), scenes: [Object.keys(L.seen).length, PRINCIPAL.length + CENAS_DOS_FIOS.length] }; };

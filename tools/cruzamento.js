@@ -131,11 +131,11 @@ export async function humano(raiz = '/src', { n = 60, k0 = 0, seed0 = 900, bruto
     }
     if (!W) continue;
     const lado = Math.sign(W.z);
-    m.demo = false; m.controlled = W;
+    if (m.chegam) m.chegam([{ team: W.team }]); else m.demo = false; m.controlled = W;
     for (const q of m.players) if (q.team === 1 && q.role !== 'GK' && Math.hypot(q.x - W.x, q.z - W.z) < 6) { q.z -= lado * 6; q.x -= 3; q.savePrev(); }
     const fim = HL - (4 + 14 * rng()), H = hold[0] + (hold[1] - hold[0]) * rng();
     let C = null, press = -1, seguro = 0;
-    for (let i = 0; i < 60 * 7; i++) {
+    for (let i = 0; i < 60 * 11; i++) {
       const inp = { ...IDLE_INPUT, moveX: 1, sprint: W.x < fim - 6 };
       if (!C && m.owner === W && m.controlled === W) {
         if (press < 0 && W.x > fim) press = i;

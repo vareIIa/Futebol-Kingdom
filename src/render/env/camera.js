@@ -2,14 +2,17 @@
 //   'tv'       transmissão: lateral, acompanha a bola
 //   'perto'    transmissão aproximada no jogador, com a bola sempre no quadro
 //   'jogador'  atrás e acima do jogador, olhando para o gol que ele ataca
+// Na quadra (campos.js) a transmissão já mostra quase tudo: ela anda pouco. A do jogador não
+// cabe entre ele e o muro: ali vale a de perto.
 import * as THREE from 'three';
+import { ESTADIO } from '../../data/campos.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const PITCH_X = 52.5, PITCH_Z = 34;
 const FAR = 57;                             // distância da transmissão ao gramado (m)
 const HEIGHT = (back) => 5.4 + back * 0.13; // câmera do jogador: altura pelo recuo (m)
 const VAI = 0.36;    // quanto dura a ida da câmera até o jogador novo, na troca (s)
-const TELEPORT = 25; // a bola pulou isto num quadro (saída de bola no meio): é outro plano, corta
+const TELEPORT = 25, TELEPORT_QUADRA = 5; // a bola pulou isto num quadro (saída de bola no meio): é outro plano, corta
 export const CAMERA_MODES = ['tv', 'perto', 'jogador'];
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -56,7 +59,15 @@ export class BroadcastCamera {
     this.kick = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 0, fy: 0, fz: 0 }; // toque de peso: desvio, velocidade e força
     this.override = null;   // { pos, look } na repetição e na entrada em campo
     this.cut = false;       // próximo update sem suavização (corte de câmera)
+    this.campo = ESTADIO;
   }
+
+  usaCampo(c) { if (c !== this.campo) { this.campo = c; this.cut = true; } }
+  get modo() { return this.campo.pequeno && this.mode === 'jogador' ? 'perto' : this.mode; }
+  // Meia largura visível por metro de distância, e a distância da transmissão: na quadra, a que
+  // a mostra quase inteira na largura desta tela.
+  get abre() { return Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect; }
+  get longe() { return this.campo.pequeno ? clamp((this.campo.halfLength + 1.5) / this.abre, 17, 29) : FAR; }
 
   // Toque de peso: o quadro cede um pouco na direção (x, z) da pancada e volta.
   shake(amount, x = 0, z = 0) {
@@ -78,8 +89,8 @@ export class BroadcastCamera {
       this.lastX = bx;
       return;
     }
-    const F = opt.focus, mode = F ? this.mode : 'tv';
-    if (mode !== this.lastMode || (F && F.dir !== this.lastDir) || Math.abs(bx - this.lastX) > TELEPORT) this.cut = true;
+    const F = opt.focus, mode = F ? this.modo : 'tv';
+    if (mode !== this.lastMode || (F && F.dir !== this.lastDir) || Math.abs(bx - this.lastX) > (this.campo.pequeno ? TELEPORT_QUADRA : TELEPORT)) this.cut = true;
     this.lastMode = mode; this.lastDir = F ? F.dir : 0; this.lastX = bx;
 
     // Antecipação: olha para onde a jogada vai. Com a bola solta (passe, chute) sai
@@ -106,28 +117,31 @@ export class BroadcastCamera {
   // Transmissão. Com F ('perto'), centra entre o jogador e a bola e fecha o
   // quadro até onde os dois ainda cabem.
   lateral(bx, by, bz, dt, zoom, F) {
-    const L = this.look, lx = this.lead.x, lz = this.lead.y;
-    let tx = clamp(bx * 0.9 + lx, -44, 44), tz = bz * 0.55 + lz, f = 1;
+    const L = this.look, C = this.campo, q = C.pequeno, D = this.longe, lx = this.lead.x * D / FAR, lz = this.lead.y * D / FAR;
+    // Até onde o olhar anda: no campo, quase até a linha de fundo; na quadra, o que falta para ela caber.
+    const sobra = Math.max(1.2, C.halfLength + 1.5 - D * this.abre), px = q ? sobra : 44, qx = q ? sobra + 2 : 48, pz = q ? C.halfWidth * 0.4 : 20;
+    let tx = clamp(bx * 0.9 + lx, -px, px), tz = q ? clamp(bz * 0.4 + lz, -pz, pz) : bz * 0.55 + lz, f = 1;
     if (F) {
       // Distância em que os dois cabem: meia largura visível = distância × wide.
-      const wide = Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect * 0.8;
+      const wide = this.abre * 0.8, perto = q ? 0.76 : 0.56;
       bx += lx * 0.5; bz += lz; // a bola rápida é esperada, não perseguida
       const fx = F.x + F.vx * 0.2, fz = F.z + F.vz * 0.2;
-      f = clamp((Math.max(Math.abs(fx - bx) / 2 / wide, Math.abs(fz - bz) * 1.35, by * 2.4) + 4) / FAR, 0.56, 1.3);
+      f = clamp((Math.max(Math.abs(fx - bx) / 2 / wide, Math.abs(fz - bz) * 1.35, by * 2.4) + 4) / D, perto, q ? 1.1 : 1.3);
       // De perto manda o jogador; aberto, o meio dos dois. Longe demais para os
       // dois, fica a bola (o rótulo na borda da tela diz onde ele está).
-      const wb = 0.36 + 0.14 * clamp((f - 0.56) / 0.3, 0, 1), half = L.far.x * wide * 0.85;
-      tx = clamp(clamp(fx * (1 - wb) + bx * wb + lx * 0.3, bx - half, bx + half), -48, 48);
-      tz = clamp((fz + bz) / 2 * 0.85, -20, 20);
+      const wb = 0.36 + 0.14 * clamp((f - perto) / 0.3, 0, 1), half = L.far.x * wide * 0.85;
+      tx = clamp(clamp(fx * (1 - wb) + bx * wb + lx * 0.3, bx - half, bx + half), -qx, qx);
+      tz = clamp((fz + bz) / 2 * 0.85, -pz, pz);
     }
     // No máximo 20% mais perto: o campo continua jogável. Abre depressa, fecha sem pressa.
-    const far = FAR * f * (1 - 0.2 * clamp(zoom, 0, 1) * (F ? 0.4 : 1)) * this.dist, opens = far > L.far.x;
+    const far = D * f * (1 - 0.2 * clamp(zoom, 0, 1) * (F ? 0.4 : 1)) * this.dist, opens = far > L.far.x;
     this.go(L.far, far, opens ? (F ? 13 : 7) : 3.5, opens ? (F ? 18 : 14) : 9, dt, F && opens ? VAI : 0);
     this.go(L.x, tx, F ? 13 : 9, F ? 30 : 25, dt, F ? VAI : 0);
     this.go(L.z, tz, F ? 12 : 8, F ? 17 : 15, dt, F ? VAI : 0);
     this.go(L.y, 0.5 + clamp(by - 1.5, 0, 14) * 0.25, 6, 12, dt); // a bola alta puxa o olhar para cima
     const k = L.far.x / FAR;
-    this.pos.set(L.x.x * 0.92, 27 * k, L.z.x + 50 * k);
+    // (Na quadra, mais do alto: o muro da frente não pode esconder a linha.)
+    this.pos.set(L.x.x * 0.92, (q ? 31 : 27) * k, L.z.x + (q ? 47.8 : 50) * k);
     this.target.set(L.x.x, L.y.x, L.z.x);
   }
 

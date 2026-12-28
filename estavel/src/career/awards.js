@@ -7,6 +7,7 @@ import { available } from './lineup.js';
 import { RIVAL_NATIONS } from './nations.js';
 import { tell } from './news.js';
 import { teamName, listOf } from './text.js';
+import { cada, ehGente, meDe } from './duo.js';
 
 const card = (c, p, extra = {}) => ({ id: p.id, name: p.name, club: p.club, clubName: p.club ? c.clubs[p.club].name : '', pos: p.pos, age: ageOf(p, c.year), ovr: p.ovr, me: !!(c.me && c.me.id === p.id), ...extra });
 const inDiv = (c, div) => Object.values(c.players).filter((p) => p.club && c.clubs[p.club].div === div);
@@ -54,19 +55,19 @@ export function awardsOf(aw, div, id) {
 // ---------- seleção ----------
 
 const QUOTA = { GOL: 3, ZAG: 4, LD: 2, LE: 2, VOL: 2, MC: 3, MEI: 2, PD: 1, PE: 1, ATA: 3 };
-const natMark = (c) => (p) => p.ovr + (p.form - 6.5) * 2.4 + (c.me && c.me.id === p.id ? c.me.fans / 40 : 0);
+const natMark = (c) => (p) => { const me = meDe(c, p.id); return p.ovr + (p.form - 6.5) * 2.4 + (me ? me.fans / 40 : 0); };
 // Convoca os 23 e marca o jogo da data. Devolve a lista de nomes do clube do usuário.
 export function callUp(c, week) {
   const r = rngOf(c), n = WEEKS[week].nat, ids = [], mark = natMark(c);
   const pool = Object.values(c.players).filter((p) => p.club && available(p));
   for (const pos in QUOTA) ids.push(...pool.filter((p) => p.pos === pos).sort(by(mark)).slice(0, QUOTA[pos]).map((p) => p.id));
   const foe = pick(r, RIVAL_NATIONS.filter((x) => x.id !== (c.season.nat && c.season.nat.foe)));
-  const me = !!(c.me && ids.includes(c.me.id));
+  const me = ids.some((id) => ehGente(c, id)); // em dupla, basta um: o outro vai junto para assistir
   c.season.nat = { n, ids, foe: foe.id, me };
   addFixture(c, { k: 'NAT', rd: n, w: week, d: 6, h: 'sel', a: foe.id, n: 1 });
   const mine = ids.map((id) => c.players[id]).filter((p) => p.club === c.clubId);
-  if (me) tell(c, 'selecao', 'Você foi convocado', `A seleção de Pindorama enfrenta ${teamName(foe.id)} no domingo. Leve o documento e a chuteira.`);
-  else if (mine.length) tell(c, 'selecao', 'Convocados do seu time', `${listOf(mine.map((p) => p.name))} ${mine.length > 1 ? 'estão' : 'está'} na lista da seleção contra ${teamName(foe.id)}.`);
+  cada(c, (c) => { if (c.me && ids.includes(c.me.id)) tell(c, 'selecao', 'Você foi convocado', `A seleção de Pindorama enfrenta ${teamName(foe.id)} no domingo. Leve o documento e a chuteira.`);
+  else if (mine.length) tell(c, 'selecao', 'Convocados do seu time', `${listOf(mine.map((p) => p.name))} ${mine.length > 1 ? 'estão' : 'está'} na lista da seleção contra ${teamName(foe.id)}.`); });
   return { me, foe: foe.id, mine: mine.map((p) => p.id) };
 }
 // Distância do personagem até a seleção: quantos da posição estão na frente.

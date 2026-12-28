@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Goleiro — tiras e medidas</title>
+  <style>body { margin: 0; background: #1b1f27; color: #fff; font: 12px system-ui, sans-serif; } canvas { display: block; }</style>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body>
+  <!--
+    Ferramenta de desenvolvimento do goleiro (docs/goleiro.md). Roda um lance na simulação e
+    desenha uma tira de quadros dele.
+      await G.filma('canto', { n: 30, cada: 2, col: 10, w: 150, vista: 'frente' })
+    Lances: ver LANCES. Vistas: frente (do campo para o gol) · lado · tras · q34.
+      G.mede('canto', opções) devolve, sem desenhar a tira, o que o corpo fez: patinação dos pés,
+      altura do quadril, trancos das juntas e distância das mãos à bola.
+  -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { Match, IDLE_INPUT } from '../src/sim/match.js';
+    import { attackDir } from '../src/sim/sides.js';
+    import { PlayerView, BallView } from '../src/render/actors.js';
+    import { OFF_MAX } from '../src/render/anim/ball.js';
+    import { HL, GHW, GH } from '../src/sim/campo.js';
+
+    const DT = 1 / 60;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    let cena, camera;
+    function montaCena() {
+      const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fcbe8);
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 1.6));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(-3, 8, 6); scene.add(sun);
+      const chao = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshLambertMaterial({ color: 0x3a8f3c }));
+      chao.rotation.x = -Math.PI / 2; scene.add(chao);
+      const grade = new THREE.GridHelper(300, 300, 0x2f7d32, 0x2c7a30); grade.position.set(HL % 1, 0.005, 0); scene.add(grade);
+      const br = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      for (const s of [-1, 1]) {
+        for (const z of [-GHW, GHW]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, GH, 10), br); t.position.set(s * HL, GH / 2, z); scene.add(t); }
+        const v = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2 * GHW, 10), br); v.rotation.x = Math.PI / 2; v.position.set(s * HL, GH, 0); scene.add(v);
+        const li = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 60), br); li.rotation.x = -Math.PI / 2; li.position.set(s * HL, 0.006, 0); scene.add(li);
+      }
+      cena = scene; camera = new THREE.PerspectiveCamera(28, 1, 0.1, 200);
+    }
+
+    // Um chute de (x m do gol, z) que passa em (alvoZ, alvoY) na linha do goleiro, a v m/s.
+    function chute(m, gk, { x = 16, z = 0, alvoZ = 2.6, alvoY = 0.4, v = 24 }) {
+      const dir = attackDir(gk.team), b = m.ball, bx = -dir * HL + dir * x, tx = -dir * (HL - 0.6);
+      const d = Math.hypot(tx - bx, alvoZ - z), t = d / (v * 0.95), q = m.players.find((p) => p.team !== gk.team && p.role === 'FW');
+      q.x = bx + dir * 0.6; q.z = z; q.facing = q.pFacing = dir > 0 ? Math.PI : 0; q.savePrev();
+      b.place(bx, z); m.owner = null; m.lastTouch = q; m.lastHow = 'foot'; m.kickSeq++; m.kickTick = m.tick; m.noPickupId = q.id; m.noPickupT = 0.8; m.tiroAte = m.time + 1;
+      b.vx = (tx - bx) / t; b.vz = (alvoZ - z) / t; b.vy = (alvoY - 0.11) / t + 4.905 * t; b.spinY = 0; b.topSpin = 0;
+    }
+    const solta = (m, gk) => { m.owner = null; m.ball.place(-attackDir(gk.team) * HL + attackDir(gk.team) * 18, 0); m.lastTouch = m.players.find((p) => p.team !== gk.team && p.role === 'FW'); };
+    // Atacante parado com a bola no pé antes do chute: o goleiro se arma de verdade.
+    const espera = (m, gk, o) => { const dir = attackDir(gk.team), q = m.players.find((p) => p.team !== gk.team && p.role === 'FW'); q.x = -dir * HL + dir * (o.x + 0.5); q.z = o.z || 0; q.vx = q.vz = 0; m.ball.place(q.x - dir * 0.45, q.z); m.owner = q; m.lastTouch = q; q.kick = null; q.kickT = 0; q.action = 'none'; q.savePrev(); m.ball.vx = m.ball.vz = 0; m.protectT = 0.5; };
+    const CH = (o) => ({ antes: 130, prep: (m, gk) => espera(m, gk, { x: 16, z: 0, ...o }), segura: (m, gk) => espera(m, gk, { x: 16, z: 0, ...o }), acao: (m, gk) => chute(m, gk, o) });
+    const maos = { antes: 30, prep: (m, gk) => { m.ball.place(gk.x + 0.3 * attackDir(gk.team), gk.z, 1.05); m.setOwner(gk); } };
+    export const LANCES = {
+      canto: CH({ alvoZ: 2.7, alvoY: 0.35, v: 23 }), cantoE: CH({ alvoZ: -2.7, alvoY: 0.35, v: 23 }),
+      meia: CH({ alvoZ: 2.6, alvoY: 1.1, v: 24 }), angulo: CH({ alvoZ: 2.7, alvoY: 2.05, v: 24 }), anguloE: CH({ alvoZ: -2.7, alvoY: 2.05, v: 24 }),
+      perto: CH({ alvoZ: 1.3, alvoY: 0.9, v: 22 }), rasteiraPerto: CH({ alvoZ: 1.0, alvoY: 0.12, v: 22 }), corpo: CH({ alvoZ: 0.1, alvoY: 1.1, v: 22 }), fraca: CH({ alvoZ: 0.3, alvoY: 0.11, v: 11 }),
+      cabeca: CH({ alvoZ: 0.2, alvoY: 2.2, v: 20 }), longe: CH({ x: 26, z: 5, alvoZ: 2.9, alvoY: 1.2, v: 27 }), queima: CH({ x: 9, alvoZ: 1.5, alvoY: 0.6, v: 22 }),
+      curta: CH({ x: 11, alvoZ: 1.15, alvoY: 0.15, v: 23 }), curtaMeia: CH({ x: 11, alvoZ: 1.5, alvoY: 1.1, v: 23 }), curtaAlta: CH({ x: 11, alvoZ: -1.3, alvoY: 1.8, v: 23 }),
+      penal: { antes: 60, prep: (m, gk) => espera(m, gk, { x: 11 }), segura: (m, gk) => espera(m, gk, { x: 11 }), acao: (m, gk) => { m.penaltyDive(gk.team); chute(m, gk, { x: 11, alvoZ: 2.2, alvoY: 0.5, v: 25 }); } },
+      // Bola andando de um lado para o outro na entrada da área: a passada lateral.
+      lado: { antes: 0, prep: (m, gk) => { solta(m, gk); m.ball.z = -9; }, cada: (m, gk, i) => { const b = m.ball, t = i * DT; b.x = -attackDir(gk.team) * (HL - 14); b.z = 9 * Math.sin(t * 1.1 - 1.57); b.y = 0.11; b.vx = 0; b.vz = 9.9 * Math.cos(t * 1.1 - 1.57); b.vy = 0; } },
+      parado: { antes: 60, prep: (m, gk) => espera(m, gk, { x: 18 }), segura: (m, gk) => espera(m, gk, { x: 18 }), acao: () => {} , cada: (m, gk) => espera(m, gk, { x: 18 }) },
+      segura: { ...maos, acao: () => {} },
+      // Reposição na mão do jogador: um companheiro à frente e o botão apertado em t = 0.25 s.
+      // (dir: o direcional para a frente do campo.)
+      toca: { ...maos, acao: () => {}, amigo: 14, inp: (i) => ({ passHeld: i >= 15 && i < 19, passPressed: i === 15, passReleased: i === 19 }) },
+      lanca: { ...maos, acao: () => {}, amigo: 32, inp: (i) => ({ passHeld: i >= 15 && i < 45, passPressed: i === 15, passReleased: i === 45 }) },
+      bate: { ...maos, acao: () => {}, amigo: 38, inp: (i) => ({ lobHeld: i >= 15 && i < 35, lobPressed: i === 15, lobReleased: i === 35 }) },
+      chutao: { ...maos, acao: () => {}, amigo: 38, inp: (i) => ({ shootHeld: i >= 15 && i < 18, shootPressed: i === 15, shootReleased: i === 18 }) },
+      chao: { ...maos, acao: () => {}, amigo: 20, inp: (i, m, gk) => ({ throughPressed: i === 15, moveX: i > 75 ? attackDir(gk.team) * 0.7 : 0, moveZ: i > 75 ? 0.3 : 0 }) },
+      anda: { ...maos, acao: () => {}, amigo: 38, inp: (i, m, gk) => ({ moveX: attackDir(gk.team) * Math.cos(i / 40), moveZ: Math.sin(i / 40), sprint: i > 60 }) },
+    };
+
+    // Joga o lance; por(i, pv, m, gk) a cada passo, já desenhado (i < 0: antes da ação).
+    export async function roda(nome, { T = 90, seed = 7, sub = 1, team = 0, inp = null, notas = null, prep = null } = {}, por) {
+      if (!cena) montaCena();
+      const L = typeof nome === 'string' ? LANCES[nome] : nome; inp = inp || L.inp || null; const m = new Match({ seed, users: inp ? [{ team }] : [], demo: !inp });
+      for (let i = 0; i < 70; i++) m.step(DT, IDLE_INPUT);
+      m.phase = 'play'; m.phaseT = 0; m.deadBall = null; m.deadBallT = 0; m.endSetPiece(); m.saida = null;
+      for (const p of m.players) p.mood = '';
+      const gk = m.keeper(team), am = L.amigo ? m.players.find((p) => p.team === team && p !== gk) : null;
+      const guarda = (p) => { p.x = p === am ? gk.x + attackDir(team) * L.amigo : attackDir(team) * (4 + p.slot); p.z = p === am ? 3 : p.team ? 30 : -30; p.vx = p.vz = 0; };
+      const park = () => { if (L.livre) return; for (const p of m.players) if (p !== gk) guarda(p); };
+      if (notas) gk.attrs = { ...gk.attrs, ...notas };
+      gk.x = -attackDir(team) * (HL - 2); gk.z = 0; gk.vx = gk.vz = 0; gk.facing = gk.pFacing = attackDir(team) > 0 ? 0 : Math.PI; gk.savePrev();
+      park(); L.prep(m, gk); if (prep) prep(m, gk);
+      const antes = new Set(cena.children), pv = new PlayerView(cena, gk), bv = new BallView(cena, m.ball); // (direto na cena: a chuteira só acompanha quem é filho dela)
+      for (let i = -(L.antes || 0); i < T; i++) {
+        if (i < 0 && L.segura) { park(); L.segura(m, gk); }
+        if (i === 0 && L.acao) L.acao(m, gk);
+        if (L.cada) L.cada(m, gk, i);
+        m.step(DT, { ...IDLE_INPUT, ...(inp ? inp(i, m, gk) : null) }); const ev = m.events.slice(); m.events.length = 0;
+        if (!L.livre) for (const p of m.players) if (p !== gk && !(p === m.controlled) && !(i < 0 && L.segura && p === m.lastTouch)) guarda(p);
+        for (let s = 1; s <= sub; s++) pv.update(s / sub, DT / sub, false, m.owner === gk, m.ball);
+        bv.update(1, DT);
+        if (m.owner === gk && !gk.gkPes && m.deadBall !== 'goalkick' && !(gk.gkCatchFly > 0)) {
+          const P = bv.mesh.position, b = m.ball; pv.handsPos(P);
+          const ox = P.x - b.x, oy = P.y - b.y, oz = P.z - b.z, ol = Math.hypot(ox, oy, oz), k = ol > OFF_MAX ? OFF_MAX / ol : 1;
+          P.set(b.x + ox * k, b.y + oy * k, b.z + oz * k);
+        }
+        pv.root.updateMatrixWorld(true);
+        if (por(i, pv, m, gk, ev, bv) === false) break;
+      }
+      for (const o of [...cena.children]) if (!antes.has(o) && !/^chuteiras/.test(o.name)) cena.remove(o);
+      return m;
+    }
+
+    async function filma(nome, { n = 30, cada = 2, de = 0, col = 10, w = 150, h = 190, vista = 'frente', dist = 7.5, look = 0.95, fixa = false, ...o } = {}) {
+      const W = w * 2, H = h * 2; renderer.setSize(W, H); if (!cena) montaCena(); camera.aspect = w / h; camera.fov = 24; camera.updateProjectionMatrix();
+      const out = document.createElement('canvas'); out.width = w * col; out.height = h * Math.ceil(n / col); const g = out.getContext('2d'); g.font = '10px sans-serif';
+      let k = 0, x0 = null, z0 = 0; const evs = [];
+      await roda(nome, { T: de + n * cada + 1, ...o }, (i, pv, m, gk, ev) => {
+        for (const e of ev) if (i >= 0) evs.push(`t${i} ${e.type}${e.how ? ':' + e.how : ''}`);
+        if (i < de || (i - de) % cada || k >= n) return true;
+        let x = pv.root.position.x, z = pv.root.position.z; if (fixa) { if (x0 === null) { x0 = x; z0 = z; } x = x0; z = z0; }
+        const f = -pv.root.rotation.y, dir = attackDir(gk.team), D = dist, r = (a, s, y) => [x + dir * a, y, z + s];
+        const P = vista === 'frente' ? r(D, 0, look + 0.5) : vista === 'tras' ? r(-D, 0, look + 0.5) : vista === 'lado' ? r(0.3, D, look + 0.2) : r(D * 0.72, D * 0.62, look + 0.9);
+        camera.position.set(...P); camera.lookAt(x, look, z); renderer.render(cena, camera);
+        const cx = (k % col) * w, cy = Math.floor(k / col) * h; g.drawImage(renderer.domElement, cx, cy, w, h);
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(cx, cy, w, 13); g.fillStyle = '#fff';
+        g.fillText(`${(i / 60).toFixed(2)} ${gk.action === 'none' ? gk.gkMode : gk.action} v${gk.speed.toFixed(1)} ${gk.gkSaveAt > 0 && m.time - gk.gkSaveAt < 0.5 ? gk.gkSave : ''}${m.owner === gk ? ' •' : ''}`, cx + 3, cy + 10); k++;
+        return true;
+      });
+      document.body.innerHTML = ''; document.body.appendChild(out); return `${nome}: ${evs.join(' ')}`;
+    }
+
+    // Medidas de um lance: patinação (cm que o pé de apoio andou com a sola no chão), quadril, o maior
+    // tranco de cada grupo de juntas (graus num quadro) e quando, e NaN.
+    const JN = ['corpo', 'coluna', 'cabeça', 'quadE', 'joelE', 'quadD', 'joelD', 'ombE', 'cotE', 'ombD', 'cotD'];
+    async function mede(nome, o = {}) {
+      let pq = null, pa = null; const R = { patina: 0, patinaEm: 0, hip: [9, 0], tranco: {}, nan: 0, sola: 9, ev: [], maoBola: 9 }, Q = JN.map(() => new THREE.Quaternion()), A = [new THREE.Vector3(), new THREE.Vector3()], v3 = new THREE.Vector3();
+      await roda(nome, o, (i, pv, m, gk, ev) => {
+        for (const e of ev) if (i >= 0) R.ev.push(`t${i} ${e.type}${e.how ? ':' + e.how : ''}`);
+        const J = [pv.body, pv.spine, pv.head, pv.legL.hip, pv.legL.knee, pv.legR.hip, pv.legR.knee, pv.armL.shoulder, pv.armL.elbow, pv.armR.shoulder, pv.armR.elbow];
+        const q = J.map((j) => j.quaternion.clone());
+        if (pq && i > -20) q.forEach((x, k) => { const a = 2 * Math.acos(Math.min(1, Math.abs(x.dot(pq[k])))) * 180 / Math.PI; if (!(a >= 0)) R.nan++; if (a > (R.tranco[JN[k]]?.[0] || 0)) R.tranco[JN[k]] = [+a.toFixed(1), i]; });
+        pq = q;
+        const an = [pv.legL.ankle, pv.legR.ankle].map((a) => a.getWorldPosition(new THREE.Vector3()));
+        if (pa && i > -20) an.forEach((a, k) => { if (a.y < 0.065 && pa[k].y < 0.065) { const d = Math.hypot(a.x - pa[k].x, a.z - pa[k].z) * 100; R.patina += d; if (d > R.patinaEm) { R.patinaEm = +d.toFixed(1); R.patinaT = i; } } R.sola = Math.min(R.sola, a.y); });
+        pa = an;
+        if (i > -20) { const y = pv.body.position.y; R.hip[0] = Math.min(R.hip[0], +y.toFixed(2)); R.hip[1] = Math.max(R.hip[1], +y.toFixed(2)); }
+        return true;
+      });
+      R.patina = +R.patina.toFixed(0); R.sola = +R.sola.toFixed(3); return R;
+    }
+    window.G = { filma, mede, roda, LANCES, THREE, Match, IDLE_INPUT, attackDir, HL };
+    window.pronto = true;
+  </script>
+</body>
+</html>

@@ -4,16 +4,16 @@
 // e para os abraços da comemoração.
 //
 // Referencial da coluna (v.spine): x à frente, y para cima, z para a direita.
-// O ombro fica em (0, 0.46, ±ARM_Z). O braço é: ombro → cotovelo (0,28 m) →
+// O ombro fica em (0, OMBRO_Y, ±ARM_Z). O braço é: ombro → cotovelo (0,28 m) →
 // centro da mão (HAND, no referencial do cotovelo; a palma fica para dentro).
 import * as THREE from 'three';
 import { clamp } from '../../../sim/util.js';
-import { ARM_Z, TORSO } from '../body/shape.js';
+import { ARM_Z, CABECA, OMBRO_Y, TORSO, baixa } from '../body/shape.js';
 import { BALL } from '../../../config.js';
 
 export const UPPER = 0.28;
 export const HAND = [0.005, -0.36, 0];
-export const SH_Y = 0.46, SH_Z = ARM_Z;
+export const SH_Y = OMBRO_Y, SH_Z = ARM_Z;
 const FORE = Math.hypot(HAND[0], HAND[1]), PHI = Math.atan2(HAND[0], -HAND[1]);
 const MAXD = UPPER + FORE - 0.004;
 
@@ -71,7 +71,8 @@ export function toSpine(v, x, y, z, out) {
 // e a inércia ainda mexem no corpo depois dos gestos, e a bola desenhada não sai de
 // perto da simulação (OFF_MAX). As palmas encostam na bola dos dois lados e um pouco
 // atrás dela (entre ela e o corpo), dedos no rumo do braço: goleiro e lateral.
-// H: { w (peso), x, y, z (centro da bola no mundo) }.
+// H: { w (peso), x, y, z (centro da bola no mundo), l, r (quanto de cada mão vai: a que
+// fica sozinha espalma por trás da bola) }.
 const LS = [0, 0, 0], CP = [0, 0, 0], CF = [0, 0, 0], CN = [0, 0, 0], CE = [0, 0, 0];
 export function gripBall(v, H) {
   if (!(H.w > 0)) return;
@@ -79,7 +80,7 @@ export function gripBall(v, H) {
   toSpine(v, H.x, H.y, H.z, LS);
   let ux = LS[0], uy = LS[1] - SH_Y, uz = LS[2]; const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
   for (let i = 0; i < 2; i++) {
-    const sg = i ? 1 : -1, one = i ? 1 - H.l : 0; // one: a direita sozinha, por trás e por baixo
+    const sg = i ? 1 : -1, one = 1 - (i ? H.l : H.r); // one: sozinha, por trás e por baixo
     // q: do centro da bola à palma. Dedos: para longe do ombro e para cima, tangentes à bola.
     let qx = -0.5 * ux - 0.9 * one, qy = -0.5 * uy - 0.4 * one, qz = -0.5 * uz + sg * (1 - 0.7 * one); const q = Math.hypot(qx, qy, qz); qx /= q; qy /= q; qz /= q;
     const fx = 0.9 * ux, fy = 0.9 * uy + 0.5, fz = 0.9 * uz, d = fx * qx + fy * qy + fz * qz;
@@ -88,7 +89,7 @@ export function gripBall(v, H) {
     // Cotovelo para fora; deitado de lado, o de baixo vem para a frente do corpo (não entra no chão).
     const chao = Math.max(0, -sg * v.spine.matrixWorld.elements[9]);
     CE[0] = -0.3 + 1.1 * chao; CE[1] = -0.7; CE[2] = sg * (1 - 1.4 * chao);
-    aim(v, i, i ? H.w : H.w * H.l, v.spine, CP, CF, CN, CE, 0.3, 0.35, 1);
+    aim(v, i, H.w * (i ? H.r : H.l), v.spine, CP, CF, CN, CE, 0.3, 0.35, 1);
   }
 }
 // ---------------------------------------------------------------------------
@@ -99,22 +100,25 @@ export function gripBall(v, H) {
 // ARM_Z, body/shape.js), depois de tudo o que ainda mexe no tronco (mistura, inércia).
 //
 // Os gestos pedem com aim() durante o solve, a cada quadro; view.js aplica em
-// applyHands() depois de poseRig. Há duas camadas: a base (0) e uma por cima (1), para
-// a mão sair de onde está (na cintura), fazer outra coisa e voltar.
+// applyHands() depois de poseRig. Há camadas, cada uma por cima da de baixo com o peso
+// dela: a mão sai de onde está (0, na cintura), faz outra coisa (1) e volta, sem que um
+// destino tome de uma vez o lugar do outro. A comemoração usa as cinco (celebrate.js).
 const WR = 0.275, PALM = 0.085; // cotovelo ao pulso, pulso ao meio da palma
 const mkGoal = () => ({ w: 0, on: null, p: new THREE.Vector3(), f: new THREE.Vector3(), n: new THREE.Vector3(), e: new THREE.Vector3(), c0: 0.1, c1: 0.1 });
-export const makeHands = () => ({ goal: [[mkGoal(), mkGoal()], [mkGoal(), mkGoal()]], fist: [0, 0], c: [[0, 0], [0, 0]], err: [0, 0], pr: [0, 0], last: [0, 1].map(() => [0, 1, 2].map(() => new THREE.Quaternion())), had: false, late: [false, false] });
+const CAMADAS = 5;
+export const makeHands = () => ({ goal: [0, 1].map(() => Array.from({ length: CAMADAS }, mkGoal)), fist: [0, 0], c: [[0, 0], [0, 0]], err: [0, 0], pr: [0, 0], last: [0, 1].map(() => [0, 1, 2].map(() => new THREE.Quaternion())), had: false, late: [false, false], tinha: [false, false], sobra: [0, 1].map(() => [0, 1, 2].map(() => ({ q: new THREE.Quaternion(), a: new THREE.Quaternion(), p: 0, k: 0, u: 0, t: -9 }))) });
 
 // Pede a mão i (0 esquerda, 1 direita) com peso w. on: peça do esqueleto que dá o
 // referencial (v.body, v.spine, v.head, um osso) ou null (mundo). p: ponto da
 // superfície onde a palma encosta; f: direção dos dedos; n: para onde a palma
 // olha; e: para onde o cotovelo aponta (sempre no referencial da coluna).
 // c0, c1: dobra dos dedos (base e ponta; 0 = mão solta, 1,2 = punho).
+// (v.hands.sobe: a camada de quem está sendo desenhado por cima de outro, celebrate.js; layer conta a partir dela.)
 export function aim(v, i, w, on, p, f, n, e, c0 = 0.1, c1 = 0.1, layer = 0) {
-  const G = v.hands.goal[i][layer];
+  const G = v.hands.goal[i][Math.min(CAMADAS - 1, layer + (v.hands.sobe || 0))];
   if (!(w > 0.002)) return;
   G.w = Math.max(G.w, Math.min(1, w)); G.on = on;
-  G.p.set(p[0], p[1], p[2]); G.f.set(f[0], f[1], f[2]); G.n.set(n[0], n[1], n[2]); G.e.set(e[0], e[1], e[2]);
+  G.p.set(p[0], p[1], p[2]); if (on === v.head) G.p.multiplyScalar(CABECA); G.f.set(f[0], f[1], f[2]); G.n.set(n[0], n[1], n[2]); G.e.set(e[0], e[1], e[2]);
   G.c0 = c0; G.c1 = c1;
 }
 
@@ -133,7 +137,7 @@ function solveArm(v, i, G) {
     _P.copy(G.p).applyMatrix4(_rel); _F.copy(G.f).transformDirection(_rel); _N.copy(G.n).transformDirection(_rel);
   }
   _F.normalize(); _N.addScaledVector(_F, -_N.dot(_F)).normalize();
-  _S.set(0, arm.shoulder.position.y, sg * ARM_Z);
+  _S.set(arm.shoulder.position.x, arm.shoulder.position.y, sg * ARM_Z);
   // O pulso tem limite: passando dele, os dedos apontam para onde dá e o braço se
   // resolve de novo, para a palma continuar encostada no ponto.
   let miss = 0;
@@ -182,37 +186,62 @@ const WMAX = 1.3; // até onde o pulso dobra (rad)
 const TURN = 22;  // o mais depressa que uma junta do braço gira indo a um destino (rad/s)
 const mix1 = (a, b, t) => a + (b - a) * t;
 
+// Um gesto toma o braço do outro a qualquer hora. O salto do destino de um quadro para o outro vira
+// uma sobra, que some como numa mola (uns 0,2 s, saindo e chegando devagar): o braço faz o gesto novo
+// desde já, com o resto do antigo por cima. (Mãos na bola, do goleiro e do lateral, têm hora marcada:
+// só o limite de velocidade.)
+const SALTO = 13, MOLA = 17; // o que conta como salto (rad/s a mais que no quadro anterior) e a rapidez com que a sobra some (rad/s)
+function semSalto(S, o, foi, agora, dt) {
+  // (foi: como a junta foi desenhada no quadro anterior. Sem destino até ali, ela seguia a pose.)
+  if (!(agora - S.t < 1.5 * dt)) { S.a.copy(foi); S.k = S.p = 0; }
+  S.t = agora;
+  const alvo = _qe.copy(o.quaternion), passo = S.a.angleTo(alvo);
+  if (passo > S.p * 1.3 + SALTO * dt) { S.q.copy(foi).multiply(_qt.copy(alvo).invert()); S.k = 1; S.u = S.p = 0; } else S.p = passo;
+  S.a.copy(alvo);
+  if (S.k <= 0) return;
+  const q = S.u + MOLA * S.k, e = Math.exp(-MOLA * dt);
+  S.k = (S.k + q * dt) * e; S.u = (S.u - MOLA * q * dt) * e;
+  if (S.k < 0.004) { S.k = 0; return; }
+  o.quaternion.premultiply(_qt.identity().slerp(S.q, S.k));
+}
+
 // Depois de poseRig: pulso e dedos soltos (fist: 0 solta, 1 punho, -1 aberta) e
 // as mãos com destino. A esquerda primeiro (a direita pode encostar nela).
 export function applyHands(v, dt) {
-  const H = v.hands, k = dt > 0 ? 1 - Math.exp(-14 * dt) : 1;
+  const H = v.hands, k = dt > 0 ? 1 - Math.exp(-14 * dt) : 1, macio = H.had && dt > 0 && !(v.hl.w > 0) && (!!v.p.celeb || v.p.role !== 'GK');
   let any = false;
   for (let i = 0; i < 2; i++) {
-    const arm = i ? v.armR : v.armL, h = arm.hand, [A, B] = H.goal[i], sg = i ? 1 : -1, C = H.c[i];
+    const arm = i ? v.armR : v.armL, h = arm.hand, L = H.goal[i], sg = i ? 1 : -1, C = H.c[i];
     // (Sem isto o antebraço ficava virado como a última mão com destino o deixou.)
     arm.elbow.rotation.x = arm.elbow.rotation.y = 0;
     const fi = H.fist[i], gl = v.bodyState && v.bodyState.gk ? 1.3 : 1; // (dedo de luva é mais comprido: fecha mais)
     const f0 = fi >= 0 ? 0.08 + 1.15 * gl * fi : 0.25 * fi, f1 = fi >= 0 ? 0.1 + gl * fi : 0.75 * fi;
-    C[0] += (mix1(mix1(f0, A.c0, A.w), B.c0, B.w) - C[0]) * k; C[1] += (mix1(mix1(f1, A.c1, A.w), B.c1, B.w) - C[1]) * k;
+    let c0 = f0, c1 = f1, tem = false, de = 0; // (de: a mais alta com peso inteiro; as de baixo dela não aparecem)
+    for (let j = 0; j < CAMADAS; j++) { const G = L[j]; if (!(G.w > 0.002)) continue; tem = true; c0 = mix1(c0, G.c0, G.w); c1 = mix1(c1, G.c1, G.w); if (G.w >= 0.999) de = j; }
+    C[0] += (c0 - C[0]) * k; C[1] += (c1 - C[1]) * k;
     h[0].rotation.set(sg * 0.08, 0, 0.06);
     h[1].rotation.x = sg * C[0]; h[2].rotation.x = sg * C[1];
     H.err[i] = 0;
-    // (late: soltou o destino ainda atrasado pelo limite de velocidade; segue limitado até alcançar a pose.)
-    if (!(A.w > 0.002 || B.w > 0.002) && !H.late[i]) continue;
+    // (late: soltou o destino ainda atrasado pelo limite de velocidade; segue limitado até alcançar a pose.
+    // tinha: acabou de soltar; se ele sumiu de uma vez, o braço também não salta.)
+    const tinha = H.tinha[i];
+    H.tinha[i] = tem;
+    const sobra = H.sobra[i];
+    if (!tem && !tinha && !H.late[i] && !(macio && (sobra[0].k > 0 || sobra[1].k > 0 || sobra[2].k > 0))) continue;
     if (!any) { any = true; v.root.updateMatrixWorld(true); _inv.copy(v.spine.matrixWorld).invert(); }
-    if (A.w > 0.002 && B.w < 0.999) solveArm(v, i, A);
-    if (B.w > 0.002) solveArm(v, i, B);
+    if (tem) for (let j = de; j < CAMADAS; j++) if (L[j].w > 0.002) solveArm(v, i, L[j]);
     H.late[i] = false;
-    if (H.had && dt > 0) {
+    if (macio) for (let j = 0; j < 3; j++) semSalto(sobra[j], j === 0 ? arm.shoulder : j === 1 ? arm.elbow : h[0], H.last[i][j], v.clock, dt);
+    else if (H.had && dt > 0) {
       [arm.shoulder, arm.elbow, h[0]].forEach((o, j) => {
-        const L = H.last[i][j], an = L.angleTo(o.quaternion), top = TURN * dt;
-        if (an > top) { o.quaternion.copy(_qi.copy(L).slerp(o.quaternion, top / an)); H.late[i] = true; }
+        const Q = H.last[i][j], an = Q.angleTo(o.quaternion), top = TURN * dt;
+        if (an > top) { o.quaternion.copy(_qi.copy(Q).slerp(o.quaternion, top / an)); H.late[i] = true; }
       });
     }
     // Braço da malha já no lugar, para a outra mão poder encostar nele.
     arm.skin[0].quaternion.copy(arm.shoulder.quaternion); arm.skin[1].quaternion.copy(arm.elbow.quaternion);
     arm.skin[0].updateMatrixWorld(true);
-    A.w = B.w = 0;
+    for (let j = 0; j < CAMADAS; j++) L[j].w = 0;
   }
   for (let i = 0; i < 2; i++) {
     const arm = i ? v.armR : v.armL, L = H.last[i];
@@ -232,7 +261,7 @@ export function torsoPt(v, y, a, sg, o) {
   const x = Math.sign(c) * Math.pow(Math.abs(c), e) * rx, z = Math.pow(Math.abs(s), e) * rz;
   const low = y <= 1.04;
   o.on = low ? v.body : v.spine;
-  o.p[0] = x + m(4); o.p[1] = low ? y - 0.93 : (y - 1.03) * L.hs; o.p[2] = sg * z;
+  o.p[0] = x + m(4); o.p[1] = low ? y - 0.93 : (baixa(y) - 1.03) * L.hs; o.p[2] = sg * z;
   const nx = c / rx, nz = s / rz, l = Math.hypot(nx, nz) || 1;
   o.n[0] = nx / l; o.n[1] = 0; o.n[2] = sg * nz / l;
   return o;

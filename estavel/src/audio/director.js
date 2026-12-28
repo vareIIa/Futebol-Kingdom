@@ -1,9 +1,9 @@
 // Liga a partida ao som: decide o que tocar a partir dos eventos da simulação
 // (gol, trave, falta...) e dos lances detectados pelo Watch (chute, toque, quique),
-// e regula a empolgação da torcida conforme a bola se aproxima do gol.
-import { PITCH } from '../config.js';
+// e regula a empolgação da torcida conforme a bola se aproxima do gol. Na quadra, o chão, a
+// beira e a gente em volta são os do lugar (quadra.js).
+import { LUGAR_SOM } from './quadra.js';
 
-const HL = PITCH.halfLength;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 export class SoundDirector {
@@ -16,7 +16,15 @@ export class SoundDirector {
     this.turnGap = 0;    // e cortes, freadas e arranques dos outros
     this.hear = null;    // (x, z) → { pan, near }: lado da tela e perto do lance (session.js)
     this.ball = null;
+    this.campo = null; this.L = null; this.bichoT = 4;
   }
+
+  usaCampo(campo, hora) {
+    this.campo = campo; this.L = LUGAR_SOM[campo.lugar] || null; this.noite = hora === 'noite';
+    this.s.usaLugar(this.L);
+  }
+  // Futsal e campo têm juiz; na rua, alguém da beira assobia no começo.
+  get apita() { return !this.campo.pequeno || this.campo.modo === 'futsal'; }
 
   // De que lado da tela saem os próximos sons (sem ponto: do meio).
   at(o) { this.s.from(o && this.hear ? this.hear(o.x, o.z).pan : 0); }
@@ -30,8 +38,9 @@ export class SoundDirector {
     // Dos outros, só o corte ou a freada forte, um de cada vez: senão vira chiado.
     else if (!own && (kind === 'cut' || kind === 'brake' || kind === 'go')) { if (this.turnGap > 0 || e < 0.5 || kind === 'go') return; this.turnGap = 0.35; }
     s.from(pan);
-    if (kind === 'step') s.step(k, e);
-    else if (kind === 'cut' || kind === 'brake') s.scrape(k, e);
+    const piso = this.L ? this.L.piso : 'grama', seco = piso === 'taco' || piso === 'duro';
+    if (kind === 'step') s.step(k, e, seco);
+    else if (kind === 'cut' || kind === 'brake') { if (piso === 'taco') s.tenis(k, e); else s.scrape(k, e, seco); }
     else if (kind === 'go') s.dig(k, e);
     else if (kind === 'slide') s.slide(k);
     else s.shoulder(k, e); // ombro a ombro e queda
@@ -54,9 +63,7 @@ export class SoundDirector {
       } else if (d.type === 'trap') {
         s.trap();
       } else if (d.type === 'bounce') {
-        s.bounce(d.vy);
-      } else if (d.type === 'phase' && d.from === 'kickoff' && d.to === 'play') {
-        s.whistleKickoff();
+        s.bounce(d.vy, this.L ? this.L.piso : 'grama');
       }
     }
     s.from();
@@ -77,10 +84,16 @@ export class SoundDirector {
         break;
       }
       case 'goal': s.net(26); s.roar(); this.hype = 1; break;
+      case 'wall': s.muro(this.L.muro, clamp01((e.speed - 2) / 18)); break;
+      case 'lance': if (e.team === match.U.team) { s.lance(match.rua.moral[e.team]); if (e.nome === 'caneta') { s.ooh(0.7); s.cheer(); } } break;
+      case 'moral': if (e.team === match.U.team) s.moralCheia(); break;
+      case 'quente': s.esquenta(); s.cheer(); this.hype = Math.max(this.hype, 0.8); break;
+      case 'ouro': s.ouro(); this.hype = Math.max(this.hype, 0.7); break;
       case 'post': s.post(); s.ooh(1); this.hype = Math.max(this.hype, 0.8); break;
       case 'save': s.ooh(0.8); this.hype = Math.max(this.hype, 0.6); break;
       case 'tackle': s.tackle(e.kind); break;
       case 'beaten': s.cheer(); break;
+      case 'apito': if (this.apita) s.whistleKickoff(); else if (match.saidas === 1) s.assobio(); break;
       case 'whistle': s.whistleEnd(e.half); if (e.half === 2) this.hype = Math.max(this.hype, 0.8); break;
       case 'out':
         if (e.kind === 'foul' || e.kind === 'offside' || e.kind === 'penalty') s.whistleShort();
@@ -98,8 +111,9 @@ export class SoundDirector {
     this.lastShotT += dt;
     this.touchGap -= dt; this.stepGap -= dt; this.turnGap -= dt;
     this.hype *= Math.exp(-0.35 * dt);
-    const b = this.ball = match.ball;
-    const near = clamp01(1 - (HL - Math.abs(b.x)) / 32); // 0 no meio-campo, 1 na linha de fundo
+    const b = this.ball = match.ball, C = match.campo;
+    const near = clamp01(1 - (C.halfLength - Math.abs(b.x)) / (C.pequeno ? C.halfLength * 0.7 : 32)); // 0 no meio-campo, 1 na linha de fundo
+    if (this.L && this.L.bicho && !paused && (this.bichoT -= dt) <= 0) { this.bichoT = 2.5 + Math.random() * 7; this.s.bicho(this.noite); }
     const base = match.phase === 'play' ? 0.15 + 0.55 * near * near : 0.2;
     const level = paused ? 0.1 : Math.max(base, this.hype);
     this.s.setCrowd(level);

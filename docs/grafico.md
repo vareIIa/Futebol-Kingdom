@@ -121,7 +121,7 @@ O plano prometia que o nível baixo não custaria mais que o antigo, e isso não
 Com o servidor ligado:
 
 ```
-http://localhost:5173/tools/grafico.html?tema=rede&cena=direto
+http://localhost:5184/tools/grafico.html?tema=rede&cena=direto
 ```
 
 | Tema | Cenas |

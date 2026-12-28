@@ -23,7 +23,7 @@
 //                             e de cima (F e R no teclado), só enquanto fizerem sentido;
 //                             zoom: {...} é o clique do analógico direito (T no teclado)
 //   hints(params, el, base) → muda a barra de comandos (base = a lista padrão)
-//   turn(rad, params)       analógico direito ou arrastar; sem ele, gira o boneco da vitrine
+//   turn(rad, params)       analógico direito ou arrastar; sem ele, gira o boneco da vitrine (false: não gira)
 //   zoom(v, params)         analógico direito na vertical (-1..1); sem ele, rola a tela
 //   page(dir, params)       gatilhos fora de tabela; devolve true se mudou algo
 //   mount(params, el)       depois de cada desenho, com o HTML já na página
@@ -56,6 +56,8 @@ export class Flow {
   // root: elemento das telas · palco: fundo (palco.js) · sound: audio/ui.js
   constructor({ root, palco = null, sound = null }) {
     this.root = root; this.palco = palco; this.sound = sound;
+    // A cena é pensada para a proporção da janela: mudou de tamanho, ela se arruma de novo.
+    window.addEventListener('resize', () => { clearTimeout(this.janela); this.janela = setTimeout(() => { if (!this.wipe || this.wipe.done) this.dress(); }, 60); });
     this.veil = make(root, 'veu');
     this.box = make(root, 'screenBox');
     const layer = make(root, 'camada');
@@ -250,7 +252,7 @@ export class Flow {
     const x = def.extra ? def.extra(params, el) || {} : {};
     for (const b of ['west', 'north', 'zoom']) if (x[b]) list.push({ btn: b, label: x[b].label, act: `__${b}`, off: x[b].off });
     if (el && el.closest('[data-table]')) list.push({ btn: 'pageDown', label: 'Pular página', act: '__page' });
-    if (!this.modals.length && this.palco && this.palco.scene && this.palco.scene.models && !this.field && !this.vista && !this.overMatch()) list.push({ btn: 'turn', label: 'Girar', plain: true });
+    if (!this.modals.length && this.palco && this.palco.scene && this.palco.scene.models && !this.field && !this.vista && def.turn !== false && !this.overMatch()) list.push({ btn: 'turn', label: 'Girar', plain: true });
     // Start só aparece se faz algo que o confirmar não faz agora. No teclado os dois são
     // Enter: ele só chega ao Start com o foco num item que não responde.
     const say = (label) => (typeof label === 'function' ? label(params) : label), start = say(def.startLabel);
@@ -317,7 +319,7 @@ export class Flow {
     const a = this.active;
     if (!a || this.modals.length) return;
     if (a.def.turn) a.def.turn(rad, a.params);
-    else if (this.palco && this.palco.scene && this.palco.scene.models) this.palco.showcase.turn(rad);
+    else if (a.def.turn !== false && this.palco && this.palco.scene && this.palco.scene.models) this.palco.showcase.turn(rad);
   }
 
   any() { const { def, params } = this.active; if (this.wipe) return; this.play('start'); def.any(params); }

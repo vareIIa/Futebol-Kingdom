@@ -23,7 +23,8 @@ export const rngOf = (c) => () => { c.rng = (c.rng + 0x6d2b79f5) >>> 0; return m
 export const rngFrom = (seed) => rngOf({ rng: seed >>> 0 });
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const round = (v, d = 0) => { const k = 10 ** d; return Math.round(v * k) / k; };
+export const round = (v, d = 0) => { const k = [1, 10, 100, 1000, 10000][d]; return Math.round(v * k) / k; };
+export const sq = (x) => x * x;
 export const int = (r, a, b) => a + Math.floor(r() * (b - a + 1));
 export const real = (r, a, b) => a + r() * (b - a);
 // Barra que sobe devagar lá em cima (confiança, torcida): nada fica garantido.

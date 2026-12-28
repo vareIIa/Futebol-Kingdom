@@ -18,9 +18,9 @@
 //   X, Z    onde vai pisar, em relação ao quadril dessa hora (wx, wz: no mundo); Y: com que rumo, em
 //           relação ao dele; pl: inclinação ao pisar
 import { MOVE, SIM_DT } from '../../config.js';
-import { PESO, avanca, gira, rumoDe } from '../../sim/motion.js';
-import { angleDiff, clamp, stepLength } from '../../sim/util.js';
-import { FOOT, FS, LMAX, TAU, TOE, lerp, mod1, smooth } from './rig.js';
+import { PESO, avanca, comPressa, gira, rumoDe } from '../../sim/motion.js';
+import { angleDiff, clamp, naMao, passoDe } from '../../sim/util.js';
+import { FOOT, FS, TAU, TOE, lerp, mod1, smooth } from './rig.js';
 
 const VOA = 0.13;     // o mais depressa que um pé dá um passo inteiro (s)
 const PASSINHO = 0.21; // passo de ajuste de quem está parado (s)
@@ -34,12 +34,22 @@ const BEIRA = 0.185;  // do meio da chuteira ao centro da bola, passando rente (
 const ASSENTA = 0.08; // de pisar de calcanhar até a sola assentar (s)
 const PIV = 0.12;     // do tornozelo à planta do pé (pivô do giro com o pé no chão)
 const VIRA = 0.55;    // quanto o corpo gira sobre o pé plantado antes de ele girar também (rad)
-const PONTA = 0.95;   // o mais que o calcanhar sobe no empurrão (rad)
+const PONTA = 1.05;   // o mais que o calcanhar sobe no empurrão (rad)
+const SOBE = 14;      // e o mais depressa (rad/s)
 
 // Altura a mais do tornozelo com o pé apoiado só na ponta, inclinado de p (rad), e
 // quanto ele anda para a frente com isso (é a ponta que fica parada).
 export const tipY = (p) => TOE * Math.sin(p) - 0.045 * (1 - Math.cos(p));
 const tipF = (p) => TOE * (1 - Math.cos(p)) + 0.045 * Math.sin(p);
+// O mesmo com ele apoiado só no calcanhar, a ponta erguida de p.
+const calcY = (p) => 0.06 * Math.sin(p) - 0.045 * (1 - Math.cos(p)), calcF = (p) => -0.06 * (1 - Math.cos(p)) - 0.045 * Math.sin(p);
+// E o inverso de tipY: a inclinação que deixa o tornozelo y mais alto.
+export const naPonta = (y) => { let p = 0; for (let k = 0; k < 4; k++) p = Math.asin(clamp((y + 0.045 * (1 - Math.cos(p))) / TOE, 0, 0.98)); return p; };
+
+// Comprimento da perna (do quadril ao tornozelo) enquanto o corpo passa à frente do pé, com a (0 a 1) do
+// apoio: é ela que levanta o calcanhar. Correndo, o joelho que cedeu ao pisar estica até sair do chão;
+// andando, vem quase reto e cede no fim, já com o peso na outra perna.
+const estica = (a, rs) => lerp(0.8765 - 0.046 * smooth(0.66, 1.06, a), 0.835 + 0.034 * smooth(0.45, 1, a), rs);
 
 // Um passo dt do canal j (posição x, velocidade u) na cúbica que chega a X com
 // velocidade V em T s.
@@ -52,7 +62,7 @@ export function curva(x, u, j, X, V, T, dt) {
 
 // ---------- previsão do corpo ----------
 const HP = 1 / 30, NP = 15; // passo e alcance (0,5 s)
-const E = { x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, facing: 0, w: 0 };
+const E = { x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, facing: 0, w: 0 }, KP = {};
 function preve(v, p, hasBall) {
   const P = v.prev || (v.prev = { x: new Float64Array(NP + 1), z: new Float64Array(NP + 1), vx: new Float64Array(NP + 1), vz: new Float64Array(NP + 1), yaw: new Float64Array(NP + 1), segue: 1, w1: 0, k: NaN, reta: true });
   const k = p.x + 3 * p.z + 7 * p.vx + 11 * p.vz + 13 * p.tvx + 17 * p.tvz + 19 * p.facing;
@@ -61,7 +71,7 @@ function preve(v, p, hasBall) {
   // O corpo gira para onde a simulação o está virando (p.mira: de olho na bola, cercando), ou
   // segue a corrida (rumoDe); se nem isso, o giro previsto para este passo contra o que ele teve diz.
   P.segue += ((Math.abs(p.w - P.w1) < 1.2 ? 1 : 0) - P.segue) * 0.3;
-  const K = p.role === 'GK' ? MOVE.keeper : hasBall ? (p.close || p.shield ? MOVE.close : MOVE.ball) : p.jockey ? MOVE.jockey : PESO;
+  const K = comPressa(p.role === 'GK' && (naMao(p) || !hasBall) ? MOVE.keeper : hasBall ? (p.close || p.shield ? MOVE.close : MOVE.ball) : p.jockey ? MOVE.jockey : PESO, p.pressa, KP);
   const livre = p.busy || p.kickT > 0;
   E.x = p.x; E.z = p.z; E.vx = p.vx; E.vz = p.vz; E.ax = p.ax; E.az = p.az; E.facing = p.facing; E.w = p.w;
   if (!livre) { gira(E, rumoDe(E, p.tvx, p.tvz), K.yaw, SIM_DT); P.w1 = E.w; E.facing = p.facing; E.w = p.w; } else P.w1 = p.w;
@@ -132,6 +142,12 @@ function alvo(v, i, T, Ts, q) {
   // Em relação ao quadril na hora de pisar, no alcance da perna e sem cruzar demais.
   const X = M.x - A.x + f * c - sg * e * s, Z = M.z - A.z + f * s + sg * e * c;
   let f1 = X * c + Z * s, e1 = clamp(sg * (c * Z - s * X), -q.cruza, 0.5);
+  // Virando: no fim do apoio o corpo já girou por cima dele, e o pé também não pode ter ficado do outro lado.
+  const rb = B.yaw - M.yaw;
+  if (Math.abs(rb) > 0.15) {
+    const cb = Math.cos(B.yaw), sb = Math.sin(B.yaw), xb = A.x + f1 * c - sg * e1 * s - B.x, zb = A.z + f1 * s + sg * e1 * c - B.z, eb = sg * (cb * zb - sb * xb), k = -q.cruza - 0.05 - eb;
+    if (k > 0) { const m = Math.min(k, 0.2) / Math.max(0.5, Math.cos(rb)); e1 = Math.min(0.5, e1 + m); }
+  }
   const oj = e1 - 0.1, h = Math.hypot(f1, oj);
   if (h > q.alcance) { f1 *= q.alcance / h; e1 = 0.1 + oj * q.alcance / h; }
   // Longe do outro pé, se ele ainda vai estar no chão.
@@ -143,7 +159,9 @@ function alvo(v, i, T, Ts, q) {
   if (q.hasBall && v.ballRef) longeDaBola(v, q, T, Ts, c, s);
   AL.yaw = clamp(angleDiff(A.yaw, em(v, q, T + 0.6 * Ts, B).yaw), -0.5, 0.5);
   // Pisa de calcanhar andando e freando; de costas, de ponta.
-  AL.pl = lerp(Math.max(0.22 * (1 - q.run), 0.3 * smooth(0.2, 0.45, f1)) - 0.05 * q.run * (1 - q.muda), -0.18, q.back);
+  AL.pl = lerp(Math.max(0.3 * (1 - q.run) * (1 - q.lat), 0.3 * smooth(0.27, 0.5, f1), 0.08 * (1 - q.spr)) - 0.04 * q.spr, -0.18, q.back);
+  // (Arrancando, o pé que pisa atrás do corpo pisa de ponta.)
+  if (f1 < 0) AL.pl -= 0.45 * smooth(0, 0.3, -f1);
   return AL;
 }
 
@@ -175,14 +193,15 @@ function decola(v, i, q, x, z, y, pit) {
   const o = v.plant[i], p = v.p;
   o.ar = true; o.novo = 1; o.a = o.t = 0;
   o.r[0] = x - q.rx; o.r[1] = z - q.rz; o.r[2] = angleDiff(q.yaw, v.plantYaw[i]); o.r[3] = y; o.r[4] = pit;
-  o.u[0] = -p.vx; o.u[1] = -p.vz; o.u[2] = -q.giro; o.u[3] = o.u[4] = 0;
+  o.u[0] = -p.vx; o.u[1] = -p.vz; o.u[2] = -q.giro; o.u[3] = o.u[4] = 0; o.y0 = y;
 }
 
 // O pé que estava no chão sai de onde a perna o tem, com o embalo do calcanhar que subia.
 function larga(v, i, q) {
   const o = v.plant[i], g = v.gaitTmp[i], a = v.plantYaw[i];
   decola(v, i, q, o.x + g.pv * Math.cos(a), o.z + g.pv * Math.sin(a), g.y, g.pitch);
-  o.u[3] = clamp(g.vy || 0, 1.2 * (1 - smooth(0.05, 0.35, -g.pitch)), 2); o.u[4] = clamp(g.vp || 0, -4, 0);
+  o.u[3] = clamp(g.vy || 0, 1.2 * (1 - smooth(0.05, 0.35, -g.pitch)), 2); o.u[4] = clamp(g.vp || 0, -12, 0);
+  const vf = clamp(g.vf || 0, 0, 3); o.u[0] += vf * Math.cos(a); o.u[1] += vf * Math.sin(a); // (rodando na ponta, o tornozelo já vem para a frente)
 }
 
 // ---------- a cada quadro ----------
@@ -214,7 +233,7 @@ export function passos(v, dt, q) {
       // Perna no fim do alcance: com o pé para trás ela vai mais longe, na ponta.
       const h = Math.hypot(f, s - sg * 0.1), ap = angleDiff(yaw, PY[i]), tras = h > 0.1 ? -(f * Math.cos(ap) + (s - sg * 0.1) * Math.sin(ap)) / h : 0;
       // (E o que já ficou do outro lado do corpo, que passou de lado por cima dele, também sai.)
-      const longe = h > lerp(q.solto, q.ponta, smooth(-0.1, 0.5, tras)) || (!q.hasBall && !q.parado && -sg * s > CRUZOU && o.t > PISA_MIN && (q.voa || !o2.ar));
+      const longe = o.tarde || h > lerp(q.solto, q.ponta, smooth(-0.1, 0.5, tras)) || (!q.hasBall && !q.parado && -sg * s > CRUZOU && o.t > PISA_MIN && (q.voa || !o2.ar));
       const puxa = tq < 0.1 || (rw > 0.05 && !(v.tq && v.tq[i].m === 3)); // (contact.js está levando o pé à bola; voltando dela, não)
       if (dt > 0 && !q.preso && !(apoia > 0 && apoia < 9) && (apoia <= 0 || puxa || (!q.parado && ((o.t > PISA_MIN && (vai || lp >= sai) && (q.voa || !o2.ar)) || longe || bate)))) {
         let fim = sai + (1 - q.duty) * TAU;
@@ -235,10 +254,13 @@ export function passos(v, dt, q) {
       let T = (1 - o.a) * (q.parado ? PASSINHO : VOA);
       if (!q.parado) T = Math.max(T, Math.min((o.fase - lp) / taxa, 1.2 * (1 - q.duty) * TAU / taxa, (1 - o.a) * DEMORA));
       // Primeiro o toque, depois pisa (a não ser que dê para pisar e sair de novo).
-      const Tq = rw > 0.9 ? 0.05 : tq < T + 0.13 ? tq + 0.05 : 0;
+      // (E o que voltou de cima da bola não pisa enquanto ela está debaixo dele.)
+      const Tq = rw > 0.9 || (q.hasBall && emCima(v, AW, PY[i])) ? 0.05 : tq < T + 0.13 ? tq + 0.05 : 0;
       if (Tq > T) { T = Tq; o.a = Math.min(o.a, DESCE); }
       // (E não passa do ponto para voltar: com embalo de sobra para o que falta, pisa antes.)
-      const kv = q.parado ? 0 : -lerp(0.69 * q.solta, 1, q.muda);
+      // (Andando de frente o pé também já vem voltando quando pisa: é o corpo que passa por cima dele.)
+      // (De lado, não: ele abre o passo e planta. Voltando, a perna passava meio metro do ponto e abria como num espacate.)
+      const kv = q.parado ? 0 : -lerp(0.69 * q.solta + 0.8 * (1 - q.solta) * q.frente, 1, q.muda) * (1 - 0.7 * q.lat);
       const desce = o.a > DESCE && !o.novo;
       if (!Tq && !o.novo && (desce || q.parado)) {
         const X = o.wx - o.x, Z = o.wz - o.z, vem = (o.u[0] + (2 + kv) * p.vx) * X + (o.u[1] + (2 + kv) * p.vz) * Z;
@@ -262,7 +284,7 @@ export function passos(v, dt, q) {
         o.X = D.x; o.Z = D.z; o.Y = D.yaw;
         // (Andando, o pé sai logo para a frente; correndo, demora atrás.)
         // (Com a sola ainda no chão ele descola antes de ir; empurrando, já sai andando.)
-        const w = 1.57 * (1 - q.solta) / T, k = -0.4 * q.solta, solta = Math.max(1 - q.solta, 1 - smooth(0.05, 0.35, -o.r[4]));
+        const w = lerp(1.57, 0.4, q.frente) * (1 - q.solta) / T, k = -0.4 * q.solta, solta = Math.max(1 - q.solta, 1 - smooth(0.05, 0.35, -o.r[4]));
         for (let j = 0; j < 2; j++) o.e[j] = o.novo === 1 ? solta * (o.u[j] - k * (j ? p.vz : p.vx) - w * ((j ? D.z : D.x) - o.r[j])) : 0;
         if (o.novo === 1) for (let j = 0; j < 2; j++) o.u[j] = k * (j ? p.vz : p.vx) + w * ((j ? D.z : D.x) - o.r[j]) + o.e[j];
         o.novo = 0;
@@ -283,11 +305,15 @@ export function passos(v, dt, q) {
       for (let j = 0; j < 2; j++) { o.u[j] -= o.e[j] * ke; o.e[j] *= 1 - ke; }
       curva(o.r, o.u, 0, o.X, kv * A.vx, T, dt); curva(o.r, o.u, 1, o.Z, kv * A.vz, T, dt);
       curva(o.r, o.u, 2, o.Y, 0, T, dt);
-      // Sobe até passar e desce no ponto; correndo, o calcanhar fica alto até mais tarde.
-      const alto = lerp(0.38, 0.46, q.rs), sobe = (alto - o.a) / (1 - o.a) * T;
-      if (sobe > 0.01) curva(o.r, o.u, 3, FOOT + (q.parado ? 0.07 : q.lift), 0, sobe, dt);
+      // Altura, em três tempos: o calcanhar sobe atrás do corpo com o joelho dobrando; a perna passa
+      // dobrada por baixo do quadril, já descendo; e estica à frente para pisar.
+      const todo = T / Math.max(1e-3, 1 - o.a), a1 = q.parado ? 0.38 : q.a1, a2 = q.parado ? a1 : q.a2, chao = FOOT + tipY(Math.max(0, -o.pl)) + calcY(Math.max(0, o.pl));
+      // (E não sobe mais do que dá tempo: no passo curto e rápido o pé vai baixo.)
+      const h1 = q.parado ? FOOT + 0.07 : Math.max(chao + 0.02, Math.min(FOOT + q.lift, (o.y0 || FOOT) + 2.6 * a1 * todo));
+      if ((a1 - o.a) * todo > 0.008) curva(o.r, o.u, 3, h1, 0, (a1 - o.a) * todo, dt);
+      else if ((a2 - o.a) * todo > 0.008) curva(o.r, o.u, 3, chao + q.h2 * (h1 - chao), -q.v2 * (h1 - chao) / todo, (a2 - o.a) * todo, dt);
       else {
-        curva(o.r, o.u, 3, FOOT + tipY(Math.max(0, -o.pl)), 0, T, dt);
+        curva(o.r, o.u, 3, chao, 0, T, dt);
         // (Vindo de um drible, o pé já desce depressa: não chega à grama antes da hora de pisar.)
         const min = FOOT + 0.03 * smooth(0, 0.08, T - dt);
         if (o.r[3] < min) { o.r[3] = min; o.u[3] = Math.max(o.u[3], 0); }
@@ -309,6 +335,14 @@ export function passos(v, dt, q) {
   }
 }
 
+// O pé desenhado (tornozelo em AW, virado de psi) está por cima da bola?
+function emCima(v, AW, psi) {
+  const b = v.ballRef;
+  if (!AW || !b || AW.y < b.y + 0.08) return false;
+  const c = Math.cos(psi), s = Math.sin(psi), dx = b.x - AW.x, dz = b.z - AW.z, f = dx * c + dz * s, l = dz * c - dx * s;
+  return Math.hypot(f - clamp(f, -0.06, 0.2), l - clamp(l, -0.055, 0.055)) < 0.11;
+}
+
 // O pé pisa onde está. (Vindo de um toque na bola ou desviado dela, onde a perna o
 // tem de verdade: contact.js.)
 function pousa(v, i, q) {
@@ -317,8 +351,13 @@ function pousa(v, i, q) {
   o.x += bf * cy - bs * sy; o.z += bf * sy + bs * cy;
   const dm = v.tq && v.tq[i].m ? 0.9 : v.ballOut && v.ballOut[i] > 0 ? 0.12 : 0;
   if (AW && dm > Math.hypot(AW.x - o.x, AW.z - o.z)) { o.x = AW.x; o.z = AW.z; }
-  if (o.pl < 0) { const pv = tipF(-o.pl); o.x -= pv * Math.cos(v.plantYaw[i]); o.z -= pv * Math.sin(v.plantYaw[i]); }
-  o.ar = false; o.a = 0; o.t = 0; o.falta = 0; o.gz = o.pt = 0;
+  if (o.pl) { const pv = o.pl < 0 ? tipF(-o.pl) : calcF(o.pl); o.x -= pv * Math.cos(v.plantYaw[i]); o.z -= pv * Math.sin(v.plantYaw[i]); }
+  o.ar = o.tarde = false; o.a = 0; o.t = 0; o.falta = 0; o.gz = o.pt = 0;
+  // (Pisou antes da hora, num passo de mudança: a passada segue dali, com o corpo no ritmo deste pé.)
+  if (!q.hasBall && !q.kk && !q.parado) {
+    const d = clamp(angleDiff(q.lp, o.fase), -0.2, 1.3);
+    if (Math.abs(d) > 0.03) { v.lph += d; if (v.lpPrev !== undefined) v.lpPrev += d; }
+  }
   if (v.stepI === i) { v.lastStep = i; v.stepI = -1; }
 }
 
@@ -339,29 +378,29 @@ function apoio(v, i, dt, g, q) {
   const dx = o.x - q.rx, dz = o.z - q.rz, a = o.a, jx = dx + sg * 0.1 * sy, jz = dz - sg * 0.1 * cy;
   // Quanto o pé ficou para trás do quadril, no rumo da ponta.
   const cp = Math.cos(PY[i]), sp = Math.sin(PY[i]), tras = -(jx * cp + jz * sp);
-  const s55 = smooth(0.55, 1, a);
-  let ponta = q.parado ? 0 : q.toeOff * (s55 + (smooth(0.62, 1.12, a) / OFF1 - s55) * q.rs) * smooth(-0.1, 0.12, tras);
-  if (q.back > 0) ponta = lerp(ponta, q.toeOff * smooth(0.6, 1, a), q.back);
-  ponta = Math.max(ponta, o.gz);
+  // Quem levanta o calcanhar é a perna: com o corpo já à frente, o pé roda na ponta o quanto falta
+  // para ela ter o comprimento da hora. (De costas e de lado ela fica comprida, sem empurrão.)
+  let ponta = o.gz;
   const h2 = jx * jx + jz * jz, sobe = PONTA * smooth(-0.05, 0.15, tras); // (com o pé à frente quem desce é o quadril)
-  let falta = ponta;
-  for (let it = 0; it < 4; it++) {
+  const D = q.parado ? 0.8765 : lerp(estica(a, q.rs), 0.868, Math.max(q.back, q.lat));
+  let falta = 0;
+  for (let it = 0; it < 6; it++) {
     // (Subindo na ponta o tornozelo vai à frente dela: encurta a distância.)
-    const pv = tipF(falta), d2 = Math.max(0, h2 - 2 * pv * tras + pv * pv), y = q.H - Math.sqrt(Math.max(0.05, ALC * ALC - d2)) - FOOT;
-    falta += (Math.asin(clamp(y / 0.19, 0, 0.82)) - falta) * (it ? 0.6 : 1);
+    const pv = tipF(falta), d2 = Math.max(0, h2 - 2 * pv * tras + pv * pv), y = q.H - Math.sqrt(Math.max(0.05, D * D - d2)) - FOOT;
+    falta += (Math.asin(clamp((y + 0.045 * (1 - Math.cos(falta))) / TOE, 0, 0.95)) - falta) * (it ? 0.7 : 1);
   }
   ponta = Math.max(ponta, Math.min(sobe, falta));
   // (Parou com o calcanhar no alto: ele assenta aos poucos.)
   if (q.parado) ponta = Math.max(ponta, (o.pt || 0) - 5 * dt);
+  // (E sobe no ritmo de um tornozelo: se a perna já não chega, o pé sai do chão.)
+  else if (dt > 0) { const m = (o.pt || 0) + (SOBE + 8 * q.spr) * dt; o.tarde = ponta > m + 0.15; ponta = Math.min(ponta, m); }
   o.pt = ponta;
-  const pit = o.pl * (1 - smooth(0, ASSENTA, o.t)) - ponta, pp = Math.max(0, -pit), y = FOOT + tipY(pp);
-  if (dt > 0) { g.vy = g.st ? (y - g.y) / dt : 0; g.vp = g.st ? (pit - g.pitch) / dt : 0; }
+  const pit = o.pl * (1 - smooth(0, ASSENTA, o.t)) - ponta, pp = Math.max(0, -pit), pc = Math.max(0, pit), y = FOOT + tipY(pp) + calcY(pc), pv = tipF(pp) + calcF(pc);
+  if (dt > 0) { g.vy = g.st ? (y - g.y) / dt : 0; g.vp = g.st ? (pit - g.pitch) / dt : 0; g.vf = g.st ? (pv - g.pv) / dt : 0; }
   g.st = 1; g.a = a; g.mix = 0;
-  g.pitch = pit; g.pv = tipF(pp); g.y = y;
+  g.pitch = pit; g.pv = pv; g.y = y;
   g.wc = 1;
 }
-const OFF1 = smooth(0.62, 1.12, 1); // (a ponta termina de empurrar já saindo do chão)
-const ALC = LMAX - 0.012;
 
 // Pé no ar.
 function balanco(o, g, q) {
@@ -375,8 +414,8 @@ function balanco(o, g, q) {
   }
   // Enquanto ainda falta chão para andar ele não raspa no gramado.
   const resta = q.parado ? Math.hypot(o.X - o.r[0], o.Z - o.r[1]) : Math.hypot(o.wx - o.x, o.wz - o.z);
-  g.y = Math.max(g.y, FOOT + Math.min(0.07, 0.45 * resta) * smooth(0, 0.25, a) * (1 - smooth(0.7, 0.95, a)) * (1 - q.solta), FOOT + tipY(Math.max(0, -g.pitch)) * smooth(0.75, 1, a));
-  g.mix = q.parado ? 0 : Math.sin(Math.PI * a) * (0.4 + 0.5 * q.run);
+  g.y = Math.max(g.y, FOOT + Math.min(lerp(0.07, 0.045, q.frente), 0.45 * resta) * smooth(0, 0.25, a) * (1 - smooth(0.7, 0.95, a)) * (1 - q.solta), FOOT + tipY(Math.max(0, -g.pitch)) * smooth(0.75, 1, a));
+  g.mix = 0; // (o pé no ar segue a canela: locomotion.js)
   g.wc = smooth(0.7, 1, a);
 }
 
@@ -444,7 +483,7 @@ export function pousaChute(v, lp) {
 // De volta ao chão depois de um salto (acro.js): a passada recomeça com o pé i pisando, no ritmo da
 // corrida (daqui a pouco, se ele ainda não chegou ao gramado). Quem pisou segura a queda antes de sair.
 export function pousaSalto(v, i) {
-  const n = v.lph + (v.kickPh || 0) + (v.skPh || 0), s = Math.max(1, v.sp), r = Math.PI * s / stepLength(s, false);
+  const n = v.lph + (v.kickPh || 0) + (v.skPh || 0), s = Math.max(1, v.sp), r = Math.PI * s / passoDe(v.p, s, false);
   const d = angleDiff(n, FS - i * Math.PI + 0.01 - r * clamp((v.ankW[i].y - FOOT) / 2, 0, 0.06));
   v.lph = n + d; v.kickPh = v.skPh = 0; v.phRate = r;
   if (v.lpPrev !== undefined) v.lpPrev += d; // (só mudou a conta, não o ritmo)

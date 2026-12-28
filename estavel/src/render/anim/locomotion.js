@@ -169,7 +169,7 @@ export function locomotion(v, dt, alpha, ph, hasBall) {
   const wantShift = v.standing && !low ? (v.idleMode === 1 ? -0.045 : v.idleMode === 2 ? 0.045 : 0) : 0;
   v.idleShift += (wantShift - v.idleShift) * k(2.2);
   const free = v.idleShift < -0.015 ? 1 : v.idleShift > 0.015 ? 0 : -1; // perna sem peso
-  const freeW = clamp(Math.abs(v.idleShift) / 0.045, 0, 1);
+  const freeW = clamp((Math.abs(v.idleShift) - 0.015) / 0.03, 0, 1);
   const wide = (gk ? 0.2 : p.shield ? 0.2 : low ? 0.17 : 0.13) + st.width;
   const I = v.idleTmp || (v.idleTmp = [{}, {}]);
   for (let i = 0; i < 2; i++) {
@@ -213,7 +213,7 @@ export function locomotion(v, dt, alpha, ph, hasBall) {
   q.solto = Math.sqrt(LMAX * LMAX - (H - 0.05 - FOOT) ** 2); q.ponta = Math.sqrt(LMAX * LMAX - (H - 0.02 - FOOT - tipY(0.85)) ** 2) + 0.08;
   q.tp = hasBall && p.tp && !busy ? p.tp : null; q.tpT = q.tp ? (q.tp.n - alpha) * SIM_DT : 0;
   q.kk = pousou ? null : kk;
-  pesDeGesto(v, q);
+  pesDeGesto(v, q, dt);
   if (v.standing && dt > 0 && !q.preso) ajusta(v, q);
   passos(v, dt, q);
   // Pé de um gesto que está no ar (o do chute, à frente) não sustenta: contado como apoio, o corpo sentava.
@@ -264,9 +264,10 @@ export function locomotion(v, dt, alpha, ph, hasBall) {
       g.s += BP[i]; g.f -= BH[i];
     }
     // Pé final. Parado, a perna sem peso solta o calcanhar (a ponta fica onde está).
-    const fr = free === i && g.st ? freeW * (1 - wg) : 0, sp0 = -0.25 * fr;
+    const fr = free === i && g.st ? freeW * (1 - wg) * smooth(0, 0.4, L[i].t) : 0, sp0 = -0.25 * fr; // (acabando de pisar, aos poucos)
     F[i].f = g.f + (TOE * (1 - Math.cos(sp0)) - 0.045 * Math.sin(sp0)); F[i].s = g.s;
     F[i].y = Math.max(g.y, FOOT + tipY(-sp0)); F[i].pitch = Math.min(g.pitch, g.pitch + sp0); F[i].mix = g.mix; F[i].wc = g.wc * (1 - 0.7 * fr);
+    if (fr > 0) { g.pv = F[i].f - g.f; g.y = F[i].y; g.pitch = F[i].pitch; } // (se ele der um passinho agora, sai dali)
   }
   // Onde cada pé está no mundo (o goleiro usa: gestures/keeper.js).
   const FW = v.footW || (v.footW = [{ x: 0, z: 0 }, { x: 0, z: 0 }]);
@@ -357,7 +358,7 @@ const chuteTem = (v) => !!(v.p.kickT > 0 && v.kk && v.kk.on && v.kickOn);
 
 // Pés que um gesto tem agora: os da passada passam a ser onde a perna está desenhada, e a
 // corrida segue dali quando ele acaba. (reachW e ankW: quadro anterior.)
-function pesDeGesto(v, q) {
+function pesDeGesto(v, q, dt) {
   const RW = v.reachW, AW = v.ankW, L = v.plant, PY = v.plantYaw;
   q.preso = false;
   if (!RW || !AW) return;
@@ -365,15 +366,17 @@ function pesDeGesto(v, q) {
   // Drible parado com os pés no comando (parada, proteção...): os plantados são os pés
   // dele, e o passinho de ajuste só vem depois que ele devolve as pernas.
   const drible = v.standing && v.sk && v.sk.on && v.sk.cheio && !(v.sk.wOut >= 0.999);
+  const aq = !!v.aq; // aquecimento antes do apito (gestures/aquece.js)
   // (Correndo, a passada segue por baixo do chute: é ela que dá a altura do quadril, passos.js.)
   // (Batido parado, os pés são dele até o fim, mesmo que o corpo já comece a sair.)
-  q.preso = !!(chute && !v.kk.anda && (v.standing || v.kk.run < 0.15) || drible);
-  if (v.pePreso && !chute && !drible) pesDaqui(v); // (o gesto acabou: o pé que ficou no ar desce de onde está)
-  v.pePreso = !!(chute && !v.chutePousou || drible);
+  q.preso = !!(chute && !v.kk.anda && (v.standing || v.kk.run < 0.15) || drible || aq);
+  if (v.pePreso && !chute && !drible && !aq) pesDaqui(v); // (o gesto acabou: o pé que ficou no ar desce de onde está)
+  v.pePreso = !!(chute && !v.chutePousou || drible || aq);
   if (!q.preso) return;
   for (let i = 0; i < 2; i++) {
     const o = L[i];
-    o.x = AW[i].x; o.z = AW[i].z; o.ar = false; o.a = 0; o.fase = pisouEm(q.lp, i); PY[i] = q.yaw;
+    o.x = AW[i].x; o.z = AW[i].z; o.ar = false; o.a = 0; o.fase = pisouEm(q.lp, i);
+    PY[i] = aq ? q.yaw - angleDiff(PY[i], q.yaw) * Math.exp(-10 * dt) : q.yaw; // (parado, a ponta do pé vira aos poucos para o rumo do corpo)
     if (v.stepI === i) v.stepI = -1;
   }
 }
@@ -512,9 +515,12 @@ function baseMin(v, K, hipY, rw, wt) {
   if (wt <= 0.01 || Math.abs(F[0].wc - F[1].wc) < 0.2) return; // os dois no chão: plantados
   const sw = F[0].wc < F[1].wc ? 0 : 1;
   if (rw[sw] > 0.2) return;
+  // (No passinho de quem parou com as pernas cruzadas, o pé abre no caminho, e não de uma vez.)
+  if (v.standing && v.plant[sw].ar) wt *= smooth(0, 0.5, v.plant[sw].a);
   const A0 = K.ankleAt(0, ANK_T), A1 = K.ankleAt(1, ANK_U);
-  const need = Math.min(0.12, BASE_MIN - (A1.s - A0.s));
-  if (need <= 0 || Math.abs(A1.f - A0.f) > 0.35) return;
+  const need = Math.min(0.12, BASE_MIN - (A1.s - A0.s)), df = Math.abs(A1.f - A0.f);
+  if (need <= 0 || df > 0.35) return;
+  wt *= smooth(0.35, 0.22, df);
   const A = sw ? A1 : A0, th0 = K.th[sw], kn0 = K.kn[sw], hx0 = K.hx[sw];
   K.exact(sw, A.f, A.s + (sw ? need : -need), Math.max(hipY + A.y, FOOT), hipY);
   const w = wt * (1 - clamp(F[sw].wc, 0, 1));
@@ -532,7 +538,7 @@ function legsFix(v, K, p, d, hipY, rw) {
     const g = Math.abs(dth) + Math.abs(dkn) + Math.abs(dhx);
     const w = (1 - smooth(0.45, 0.9, g)) * (1 - clamp(rw[i], 0, 1));
     if (w <= 0.01) continue;
-    const ko = 1 - clamp(F.wc, 0, 1);
+    const ko = (1 - clamp(F.wc, 0, 1)) * (v.standing && v.plant[i].ar ? smooth(0, 0.3, v.plant[i].a) : 1); // (no passinho, aos poucos)
     const th0 = K.th[i], kn0 = K.kn[i], hx0 = K.hx[i];
     // (No ar a perna amacia bem antes do fim: a de trás, travada, dobrava 60 graus num quadro.)
     K.exact(i, F.f, F.s, F.y, hipY, 0.015 + 0.07 * ko);

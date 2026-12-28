@@ -102,10 +102,10 @@ function lado(v, t, T, s, w, Q) {
 // de quem se levanta (sentado, ou com um pé à frente).
 function deitado(v, t, T, e, s, w) {
   const p = v.p, C = p.quedaK === 'costas', M = C ? COSTAS : PEITO, k = (p.quedaS - BATE) / 0.5, S = (n) => sample(M[n], e / k), x = clamp((T - p.quedaS) / (p.quedaF - p.quedaS), 0, 1);
-  const junta = C ? smooth(0.3 * k, 0.56 * k, e) : smooth(0, 0.36, x), pes = s > 0 ? ['L', 'R'] : ['R', 'L'], vira = t.head; // (K, S)
+  const junta = C ? smooth(0.3 * k, 0.56 * k, e) : smooth(0, 0.58, x), pes = s > 0 ? ['L', 'R'] : ['R', 'L'], vira = t.head; // (K, S)
   for (const q of CHAVES) A[q] = t[q];
   if (junta > 0) {
-    if (C) cai(v, t, x > 0 ? 1.5 + x : 1.25 + 0.25 * clamp(e / (0.5 * k), 0, 1), s > 0 ? 1 : 0, 0); else levanta(v, t, 0.58 + 0.42 * clamp((x - 0.12) / 0.88, 0, 1), s);
+    if (C) cai(v, t, x > 0 ? 1.5 + x : 1.25 + 0.25 * clamp(e / (0.5 * k), 0, 1), s > 0 ? 1 : 0, 0); else levanta(v, t, 0.58 + 0.42 * clamp((x - 0.3) / 0.7, 0, 1), s);
     for (const q of CHAVES) B[q] = t[q];
     B.fly = t.fly; t.head = lerp(vira, t.head, junta);
   }
@@ -116,8 +116,8 @@ function deitado(v, t, T, e, s, w) {
   ['K', 'S'].forEach((X, i) => { a['th' + pes[i]] = S('th' + X); a['kn' + pes[i]] = S('kn' + X); a['hx' + pes[i]] = 0.12; });
   a.shL = a.shR = C ? -0.5 : 1.7; a.elL = a.elR = C ? 0.4 : 1; a.abd = C ? 0.8 : 0.4;
   // (De peito, o joelho da frente dobra primeiro e passa por baixo do corpo: junto com o resto, o
-  // quadril tinha de subir para a perna esticada caber.)
-  const frente = pes[0], cedo = C ? junta : smooth(0, 0.24, x);
+  // quadril tinha de subir para a perna esticada caber. Empurrar o chão leva mais tempo do que endireitar.)
+  const frente = pes[0], cedo = C ? junta : smooth(0, 0.42, x);
   for (const q of CHAVES) { a[q] = lerp(A[q], a[q], w); if (junta > 0) a[q] = lerp(a[q], B[q], q === 'th' + frente || q === 'kn' + frente ? cedo : junta); }
   if (!C && junta > 0) { a['kn' + frente] -= 1.7 * bell(cedo); a['kn' + pes[1]] -= 0.9 * bell(junta); }
   const h = rente(t);

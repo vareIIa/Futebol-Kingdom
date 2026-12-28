@@ -8,18 +8,17 @@
 //
 // this.parada: null, ou { team, x, z, kind, taker, victim, t, dur, corte }. Enquanto
 // dura, phase é 'restart', a bola não tem dono e o relógio do jogo não anda.
-import { PITCH, BALL, MATCH } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, MATCH, RUA } from '../config.js';
+import { CAMPO, HL, HW, GHW, GH, GD, PAREDE, QUADRA } from './campo.js';
 import { corpos } from './bodies.js';
 import { collideGoalFrame } from './collide.js';
 import { settle } from './moods.js';
 import { esquece } from './after.js';
+import { parede } from './rua.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, GHW = PITCH.goalHalfWidth, GH = PITCH.goalHeight, R = BALL.radius;
-const REDE = HL + PITCH.goalDepth;
+const R = BALL.radius;
 const CORTE = 3; // passos entre o aviso do corte e a troca de lugar (a tela precisa desenhar o último quadro)
-// Em volta do campo (medidas de render/env/stadium.js): placas (altura, linha lateral,
-// linha de fundo e o vão atrás do gol) e o começo da arquibancada.
-const PLACA = 0.9 + R, LADO = HW + 3.9 - R, FUNDO = HL + 5.4 - R, VAO = 6.5, DEGRAU_L = HW + 7.4, DEGRAU_F = HL + 8.4;
 
 function bate(b, eixo, lim, volta) {
   const v = 'v' + eixo, t = eixo === 'x' ? 'vz' : 'vx', s = Math.sign(b[eixo]);
@@ -29,9 +28,11 @@ function bate(b, eixo, lim, volta) {
 }
 
 // A bola fora do campo: bate na placa (ou passa por cima dela), para na arquibancada,
-// na rede (por fora, por cima ou por dentro, se entrou depois do apito).
+// na rede (por fora, por cima ou por dentro, se entrou depois do apito). O que há em volta
+// vem do campo (campos.js, volta).
 function fora(b) {
   const ax = Math.abs(b.x), az = Math.abs(b.z), ax0 = Math.abs(b.px), az0 = Math.abs(b.pz);
+  const V = CAMPO.volta, REDE = HL + GD, LADO = HW + V.lado - R, FUNDO = HL + V.fundo - R, DEGRAU_L = HW + V.degrauL, DEGRAU_F = HL + V.degrauF;
   if (ax > HL && ax < REDE + R && az < GHW + R && b.y < GH + R) {
     if (b.py >= GH) { b.y = GH + R; b.vy = 0; b.vx *= 0.9; b.vz *= 0.9; }
     else if (az0 >= GHW) { b.z = Math.sign(b.pz) * (GHW + R); b.vz *= -0.15; b.vx *= 0.8; }
@@ -41,15 +42,18 @@ function fora(b) {
       if (az > GHW - R) { b.z = Math.sign(b.z) * (GHW - R); b.vz *= -0.1; b.vx *= 0.6; }
     }
   }
-  if (b.y < PLACA) {
+  if (PAREDE) { parede(b); return; }
+  if (b.y < V.altura + R) {
     if (az > LADO && az0 <= LADO) bate(b, 'z', LADO, 0.35);
-    if (ax > FUNDO && ax0 <= FUNDO && az > VAO) bate(b, 'x', FUNDO, 0.35);
+    if (ax > FUNDO && ax0 <= FUNDO && az > V.vao) bate(b, 'x', FUNDO, 0.35);
   }
   if (az > DEGRAU_L) bate(b, 'z', DEGRAU_L, 0.1);
   if (ax > DEGRAU_F) bate(b, 'x', DEGRAU_F, 0.1);
 }
 
 export const paradaMethods = {
+  acaba() { this.phase = 'fulltime'; this.events.push({ type: 'fulltime' }); },
+
   // S: { team, x, z, kind, taker, victim }, o que restart() vai receber (com victim, cobra
   // o companheiro mais perto, que não seja ela). pausa: qual dos tempos de MATCH.beat vale.
   stopPlay(S, pausa = S.kind) {
@@ -61,13 +65,14 @@ export const paradaMethods = {
       p.jockey = false; p.shield = false; p.wall = false; p.call = false;
     }
     this.owner = null; this.passTarget = null; this.crossAim = null; this.offside = null; this.advantage = null;
-    this.buf = null; this.charge = 0; this.deadBall = null; this.deadBallT = 0; this.endSetPiece();
+    for (const u of this.users) { u.buf = null; u.charge = 0; }
+    this.deadBall = null; this.deadBallT = 0; this.endSetPiece(); this.saida = null;
     this.phase = 'restart'; this.phaseT = MATCH.beatAfter;
-    this.parada = { taker: null, victim: null, ...S, t: 0, dur: MATCH.beat[pausa] ?? 0.9, corte: 0 };
+    this.parada = { taker: null, victim: null, ...S, t: 0, dur: (MATCH.beat[pausa] ?? 0.9) * (QUADRA ? RUA.pausa : 1), corte: 0 };
     while (this.cardsDue.length) this.giveCard(...this.cardsDue.shift()); // cartão que esperava a bola parar
   },
 
-  stepParada(dt, input) {
+  stepParada(dt) {
     const S = this.parada, b = this.ball;
     S.t += dt;
     for (const p of this.players) {
@@ -85,7 +90,7 @@ export const paradaMethods = {
     this.animFields(dt);
     if (S.corte) { if (--S.corte === 0) this.endParada(); return; }
     // Quem joga pode adiantar: qualquer botão de passe ou chute.
-    const pressa = !this.demo && S.t > MATCH.beatSkip && (input.passPressed || input.shootPressed || input.throughPressed || input.lobPressed);
+    const pressa = S.t > MATCH.beatSkip && this.users.some(({ input: i }) => i.passPressed || i.shootPressed || i.throughPressed || i.lobPressed);
     if (S.t >= S.dur || pressa) { S.corte = CORTE; this.events.push({ type: 'cut' }); }
   },
 
@@ -94,8 +99,7 @@ export const paradaMethods = {
     this.parada = null;
     for (const p of this.players) { esquece(p); if (p.mood === 'caiu') { p.mood = ''; p.action = 'none'; p.actionT = 0; } }
     if (S.kind === 'end') {
-      if (this.half === 1) this.halftime();
-      else { this.phase = 'fulltime'; this.events.push({ type: 'fulltime' }); }
+      if (this.half === 1 && !QUADRA) this.halftime(); else this.acaba();
       return;
     }
     this.restart(S.team, S.x, S.z, S.kind, S.victim ? this.nearestOutfield(S.team, S.x, S.z, S.victim) : S.taker);

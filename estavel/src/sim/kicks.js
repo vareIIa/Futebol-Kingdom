@@ -9,7 +9,9 @@
 // Sem companheiro na direção, ou com LT, a bola vai para o espaço apontado
 // (mira livre). RB: passe forte rasteiro (e profundidade rasteira forte); LB: tabela no passe
 // (tabela.js), profundidade por cima e cruzamento tenso no primeiro pau (crosses.js).
-import { PITCH, BALL, PLAYER, AI_PLAY } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER, AI_PLAY } from '../config.js';
+import { HL, HW, GHW, GH, BOXW, SIX, PAREDE, QUADRA, CHUTE, ALCANCE } from './campo.js';
 import { clamp, angleDiff, distPointSeg, smoothstep } from './util.js';
 import { attackDir } from './sides.js';
 import { chooseFoot } from './attributes.js';
@@ -21,14 +23,15 @@ import { comecaTabela } from './tabela.js';
 import { atacaArea } from './tactics-attack.js';
 import { onBounce } from './collide.js';
 import { FAMILIAS, RETO, efeitoDe, escolhePasse, tempoDeVirar } from './passes.js';
+import { peloMuro } from './rua.js';
+import { alvoPelaParede, janela } from './quadra.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, GHW = PITCH.goalHalfWidth;
 const DT = 1 / 60;
 const ARMANDO = 10, LA = { f: 0, s: 0 }; // quanto a perna leva para chegar à bola, em média (passos), e onde ela vai estar
 const AJEITA = 18;                       // quanto ele espera pelo toque que ajeita a bola (passos)
 const FURA = 0.6;                        // a partir de que parte do preparo a perna não volta mais
 const lerp = (a, b, t) => a + (b - a) * t;
-const SHOTS = new Set(['shot', 'finesse', 'chip']);
+export const SHOTS = new Set(['shot', 'finesse', 'chip']);
 const PASSES = new Set(['pass', 'through', 'lob']);
 
 export const kickMethods = {
@@ -50,7 +53,7 @@ export const kickMethods = {
     let v = plan(b.x, b.z);
     // Chute parado (ou bola parada): o corpo não segue correndo, a continuação
     // dura mais e quem chutou fica no lugar até ela quase acabar (kickLock).
-    const still = !!this.deadBall || p.speed < PLAYER.kickStillSpeed, fora = this.demo || p !== this.controlled;
+    const still = !!this.deadBall || p.speed < PLAYER.kickStillSpeed, fora = !p.hum;
     const T = fora && !still && !this.deadBall && p.role !== 'GK' ? p.tp : null;
     // Passe: a parte do pé, o efeito e o tempo (passes.js). Com o alvo atrás do corpo, ele
     // primeiro se vira com a bola (gira) e só então arma.
@@ -104,7 +107,7 @@ export const kickMethods = {
 
   // Preparo do gesto K: quem não está no controle não tem botão para esperar e arma no tempo
   // de uma batida de verdade; apertado, encurta.
-  preparo(p, K) { return K.windIA && (this.demo || p !== this.controlled) ? K.wind + (K.windIA - K.wind) * this.folga(p) : K.wind; },
+  preparo(p, K) { return K.windIA && !p.hum ? K.wind + (K.windIA - K.wind) * this.folga(p) : K.wind; },
 
   // Quanto tempo ele tem para preparar: 0 com alguém em cima, 1 livre.
   folga(p) {
@@ -169,7 +172,7 @@ export const kickMethods = {
     const b = this.ball, dx = b.x - p.x, dz = b.z - p.z, c = Math.cos(p.facing), s = Math.sin(p.facing);
     LA.f = dx * c + dz * s; LA.s = c * dz - s * dx;
     if (this.deadBall || p.role === 'GK' || b.y > 0.5) return LA;
-    if (this.demo || p !== this.controlled) { p.tvx = p.vx; p.tvz = p.vz; } // (a IA segue na velocidade em que está)
+    if (!p.hum) { p.tvx = p.vx; p.tvz = p.vz; } // (a IA segue na velocidade em que está)
     prever(p, this.pesoDe(p)); rolar(b);
     return noPasso(ARMANDO, LA);
   },
@@ -192,10 +195,10 @@ export const kickMethods = {
     if (dead || p.speed < 0.6) return dead ? 0 : this.reachWait(p, w0, PLAYER.kickReachWait);
     const n0 = Math.ceil(w0 / DT - 1e-6), T = p.tp;
     // (A IA segue na velocidade em que está até a bola sair: ai.js.)
-    if (this.demo || p !== this.controlled) { p.tvx = p.vx; p.tvz = p.vz; }
+    if (!p.hum) { p.tvx = p.vx; p.tvz = p.vz; }
     prever(p, this.pesoDe(p)); rolar(this.ball);
     const arma = p.kickFam && FAMILIAS[p.kickFam].arma;
-    const espera = p !== this.controlled || this.demo ? Math.round(PLAYER.kickReachWait / DT) : arma ? PLAYER.kickFootStrong : passe ? PLAYER.kickFootPass : PLAYER.kickFootShot;
+    const espera = !p.hum ? Math.round(PLAYER.kickReachWait / DT) : arma ? PLAYER.kickFootStrong : passe ? PLAYER.kickFootPass : PLAYER.kickFootShot;
     // (Só o toque simples troca de pé: enroscada, três dedos e fatiada pedem o que escolheram.)
     const simples = passe && !p.kickWeak && (!p.kickFam || p.kickFam === 'chapa' || p.kickFam === 'tapa');
     const G = golpe(p, p.kickFoot, n0, n0 + espera, simples ? 0.25 : 0, T && T.n < 9 ? T.foot : -1, arma ? 0.45 : 0);
@@ -442,6 +445,7 @@ export const kickMethods = {
     this.lastTouch = p; this.passTarget = null; this.lastHow = 'foot'; this.lastShot = null; this.tiroAte = 0;
     this.kickSeq = (this.kickSeq || 0) + 1; // o goleiro reage de novo a cada contato
     this.kickTick = this.tick; // neste passo ninguém mais toca nela (checkPickup)
+    if (this.rua) this.saiuDoPe(p);
   },
 
   // Curva natural do pé: bola batida com a parte de dentro do pé direito gira e
@@ -449,7 +453,7 @@ export const kickMethods = {
   // o giro em rad/s (cerca de 20 é uma curva leve, 40 uma bola bem "enroscada").
   // Segurando o modificador de colocado ao lançar ou cruzar, o humano carrega no efeito.
   curlOf(p, amount, more = 0) {
-    const human = !this.demo && p === this.controlled && this.input && this.input.finesseHeld;
+    const human = p.hum && p.hum.input.finesseHeld;
     return (p.kickFoot === 1 ? -1 : 1) * (human ? amount + more : amount);
   },
 
@@ -555,14 +559,14 @@ export const kickMethods = {
 
   // pref: distância preferida (m). Toque curto prefere o mais perto na direção;
   // segurando, o mais longe. Sem pref, só a direção e um pouco a distância.
+  // (Daqui até os lançamentos as distâncias são as do campo grande; na quadra, ALCANCE encolhe todas.)
   pickPassTarget(p, dx, dz, minDist, maxDist, pref = -1) {
     let best = null, bs = -Infinity;
     for (const m of this.players) {
       if (m.team !== p.team || m === p || m.sentOff) continue;
-      const tx = m.x - p.x, tz = m.z - p.z;
-      const d = Math.hypot(tx, tz);
+      const tx = m.x - p.x, tz = m.z - p.z, l = Math.hypot(tx, tz), d = l / ALCANCE;
       if (d < minDist || d > maxDist) continue;
-      const cos = (tx * dx + tz * dz) / d;
+      const cos = (tx * dx + tz * dz) / l;
       if (cos < 0.55) continue;
       // A direção apontada pesa mais que a distância: quem está na mira ganha
       // de quem está só perto. Linha de passe com marcador em cima perde pontos.
@@ -583,7 +587,7 @@ export const kickMethods = {
   // Erro de mira do passe (rad): nível da IA e nota de passe. O humano não tem
   // erro de nível (a mira dele é o direcional).
   passError(p) {
-    const human = !this.demo && p === this.controlled;
+    const human = !!p.hum;
     const s = (human ? 0 : this.levelOf(p.team).passErr) + Math.max(0, 0.5 - this.attr(p, 'passing')) * 0.08;
     return s > 0 ? (this.rng() - 0.5) * 2 * s : 0;
   },
@@ -594,7 +598,7 @@ export const kickMethods = {
     const mate = this.pickPassTarget(p, dx, dz, 3, 45, PLAYER.pasPrefNear);
     if (mate) { this.passTo(p, mate); return; }
     if (this.throwInBy(p)) { this.throwToPoint(p, p.x + dx * 12, p.z + dz * 12); return; }
-    const P = this.inPitch(p.x + dx * PLAYER.pasFreeMin * 1.5, p.z + dz * PLAYER.pasFreeMin * 1.5);
+    const L = PLAYER.pasFreeMin * 1.5 * ALCANCE, P = this.inPitch(p.x + dx * L, p.z + dz * L);
     this.queueKick(p, 'pass', (ox, oz) => this.groundToPoint(p, ox, oz, P.x, P.z, PLAYER.pasFreeArrive));
   },
 
@@ -634,16 +638,16 @@ export const kickMethods = {
     if (ms > 2 && mate.vx * dir > -0.3 * ms) cands.push([mate.vx / ms, mate.vz / ms]);
     cands.push([dir, 0]);
     { const ax = gx - mate.x, az = -mate.z * 0.6, l = Math.hypot(ax, az) || 1; cands.push([ax / l, az / l]); }
-    const lmax = PLAYER.pasThroughLeadMax * (0.55 + 0.45 * power);
+    const lmax = PLAYER.pasThroughLeadMax * (0.55 + 0.45 * power) * ALCANCE;
     const sp = PLAYER.sprintSpeed * (0.92 + 0.16 * (this.attr(mate, 'pace') - 0.5));
     let best = null;
     for (const [ux, uz] of cands) {
-      let L = 5 + 6 * power, P = null, Tm = 0;
+      let L = (5 + 6 * power) * ALCANCE, P = null, Tm = 0;
       for (let it = 0; it < 3; it++) {
         P = this.throughClamp(mate.x + ux * L, mate.z + uz * L, dir);
         const Tb = this.rollTime(Math.hypot(P.x - ox, P.z - oz), va);
         Tm = 0.1 + tempoAte(mate, P.x, P.z, sp);
-        L = clamp(L + (Tb - Tm) * sp * 0.8, 2, lmax);
+        L = clamp(L + (Tb - Tm) * sp * 0.8, 2 * ALCANCE, lmax);
       }
       P = this.throughClamp(mate.x + ux * L, mate.z + uz * L, dir);
       Tm = 0.1 + tempoAte(mate, P.x, P.z, sp);
@@ -663,7 +667,7 @@ export const kickMethods = {
 
   // A bola em profundidade não entra na pequena área (é do goleiro) nem sai do campo.
   throughClamp(x, z, dir) {
-    const lim = HL - PITCH.sixDepth - 1;
+    const lim = HL - SIX - 1;
     return { x: dir > 0 ? Math.min(x, lim) : Math.max(x, -lim), z: clamp(z, -HW + 1.5, HW - 1.5) };
   },
 
@@ -675,9 +679,9 @@ export const kickMethods = {
     let best = null;
     for (const m of this.players) {
       if (m.team !== p.team || m === p || m.role === 'GK' || m.sentOff) continue;
-      const tx = m.x - p.x, tz = m.z - p.z, d = Math.hypot(tx, tz);
+      const tx = m.x - p.x, tz = m.z - p.z, l = Math.hypot(tx, tz), d = l / ALCANCE;
       if (d < 5 || d > 50) continue;
-      const cos = (tx * dx + tz * dz) / d;
+      const cos = (tx * dx + tz * dz) / l;
       if (cos < 0.35) continue;
       if (m.x * dir > line + 0.3) continue; // impedido agora: não serve
       const pt = this.throughPoint(p, m, p.x, p.z, power, va);
@@ -700,14 +704,13 @@ export const kickMethods = {
 
   lob(p, dx, dz) {
     // Da ponta para a área, o lançamento vira cruzamento (chega na cabeça).
-    const wide = Math.abs(p.z) > PITCH.boxHalfWidth - 6 && p.x * attackDir(p.team) > HL - 32;
-    const box = wide ? this.pickPassTarget(p, dx, dz, 6, 45) : null;
+    const box = this.posicaoDeCruzar(p) ? this.pickPassTarget(p, dx, dz, 6, 45) : null;
     if (box && this.inAttackBox(box)) { this.crossTo(p, box); return; }
     const mate = this.pickPassTarget(p, dx, dz, 12, 55);
     if (mate) this.lobTo(p, mate);
     else if (this.throwInBy(p)) this.throwToPoint(p, p.x + dx * 20, p.z + dz * 20);
     else {
-      const P = this.inPitch(p.x + dx * 25, p.z + dz * 25);
+      const P = this.inPitch(p.x + dx * 25 * ALCANCE, p.z + dz * 25 * ALCANCE);
       this.queueKick(p, 'lob', (ox, oz) => this.lobToPoint(p, ox, oz, P.x, P.z, PLAYER.pasLobElev));
     }
   },
@@ -721,7 +724,7 @@ export const kickMethods = {
   // A saída é resolvida pela própria física (arrasto e curva): antes a conta
   // ignorava o ar e o lançamento caía uns 5 metros antes do companheiro.
   lobToPoint(p, ox, oz, tx, tz, elev) {
-    const dx = tx - ox, dz = tz - oz, d = Math.max(8, Math.hypot(dx, dz)), F = FAMILIAS[p.kickFam], baixa = elev < 25;
+    const dx = tx - ox, dz = tz - oz, d = Math.max(8 * ALCANCE, Math.hypot(dx, dz)), F = FAMILIAS[p.kickFam], baixa = elev < 25;
     this.mirou(tx, tz);
     const v = this.solveLob(ox, oz, dx / d, dz / d, d, elev, this.curlOf(p, F ? -F.giro : baixa ? 16 : 26, 16));
     v[4] = F ? F.top : baixa ? -4 : -8;
@@ -732,7 +735,7 @@ export const kickMethods = {
   porCima(p, ox, oz, tx, tz) {
     const dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz) || 1, F = FAMILIAS[p.kickFam];
     this.mirou(tx, tz);
-    const v = this.solveLob(ox, oz, dx / d, dz / d, Math.max(8, d - 3), 38, F ? efeitoDe(p).giro : 0);
+    const v = this.solveLob(ox, oz, dx / d, dz / d, Math.max(8 * ALCANCE, d - 3 * ALCANCE), 38, F ? efeitoDe(p).giro : 0);
     v[4] = F ? F.top : -6;
     return v;
   },
@@ -740,7 +743,8 @@ export const kickMethods = {
   // (q: o chute que saiu; numa cabeçada não há.)
   afterPass(p, mate, q = null) {
     this.passTarget = mate;
-    if (p.team === 1) this.autoSwitchPending = true; // passe do adversário: reavalia quem defende
+    for (const u of this.hum[1 - p.team]) u.autoSwitchPending = true; // passe do adversário: reavalia quem defende
+    if (this.rua) { this.tocou(p, mate, q); this.takeControl(mate); return; }
     // Tabela (tabela.js): o humano pede com LB no passe; o meia ou atacante da IA, de vez em quando.
     const dir = attackDir(p.team), rx = p.x * dir;
     if (q && q.kind === 'pass' && (q.hold ? q.hold.loft : (p.role === 'MF' || p.role === 'FW') && rx > -15 && rx < HL - 12
@@ -789,6 +793,8 @@ export const kickMethods = {
     if (h.kind === 'throw') return this.humanThrow(p, h, ox, oz);
     if (h.kind === 'pass') {
       const mate = h.free ? null : this.pickPassTarget(p, dx, dz, 3, 45, this.prefDist(pw));
+      const M = PAREDE && !h.free ? this.miraNaParede(p, dx, dz, mate) : null;
+      if (M) { h.mate = M.mate; h.point = M.muro; h.variant = 'parede'; return this.planoDaParede(p, M.mate, ox, oz, M.muro, h.err); }
       if (mate) {
         h.mate = mate;
         if (h.driven) {
@@ -802,10 +808,10 @@ export const kickMethods = {
         }
         return this.groundTo(p, mate, ox, oz, this.arriveFn(pw, h.driven), h.err);
       }
-      const L = lerp(PLAYER.pasFreeMin, PLAYER.pasFreeMax, pw);
-      const P = this.inPitch(ox + dx * L, oz + dz * L);
+      const L = lerp(PLAYER.pasFreeMin, PLAYER.pasFreeMax, pw) * ALCANCE;
+      const P = PAREDE ? { x: ox + dx * L, z: oz + dz * L } : this.inPitch(ox + dx * L, oz + dz * L); // (na parede ela bate e volta)
       const v = this.groundToPoint(p, ox, oz, P.x, P.z, PLAYER.pasFreeArrive + (h.driven ? 6 : 0), h.err);
-      h.point = P; h.variant = 'free'; h.mate = this.reacher(p, P.x, P.z, v.t);
+      h.point = this.inPitch(P.x, P.z, 0.3); h.variant = 'free'; h.mate = this.reacher(p, h.point.x, h.point.z, v.t);
       return v;
     }
     if (h.kind === 'through') {
@@ -827,12 +833,12 @@ export const kickMethods = {
       // Ninguém para correr: passe ao pé de quem está na direção (perto não dá para cavar).
       const mate = h.free ? null : this.pickPassTarget(p, dx, dz, 3, 45, this.prefDist(pw));
       if (mate) {
-        h.mate = mate; h.alto = h.loft && Math.hypot(mate.x - ox, mate.z - oz) > 9;
+        h.mate = mate; h.alto = h.loft && Math.hypot(mate.x - ox, mate.z - oz) > 9 * ALCANCE;
         if (!h.alto) return this.groundTo(p, mate, ox, oz, this.arriveFn(pw, h.driven), h.err);
         h.variant = 'lofted';
         return this.porCima(p, ox, oz, mate.x + mate.vx * 0.8, mate.z + mate.vz * 0.8);
       }
-      const L = lerp(14, 40, pw);
+      const L = lerp(14, 40, pw) * ALCANCE;
       const P = this.inPitch(ox + dx * L, oz + dz * L);
       if (h.loft) {
         h.point = P; h.variant = 'lofted';
@@ -863,7 +869,7 @@ export const kickMethods = {
       h.mate = mate; h.variant = h.loft ? 'low' : '';
       return this.lobToPoint(p, ox, oz, mate.x + mate.vx * 0.8, mate.z + mate.vz * 0.8, elev);
     }
-    const L = lerp(PLAYER.pasLobFreeMin, PLAYER.pasLobFreeMax, pw);
+    const L = lerp(PLAYER.pasLobFreeMin, PLAYER.pasLobFreeMax, pw) * ALCANCE;
     const P = this.inPitch(ox + dx * L, oz + dz * L);
     h.point = P; h.variant = 'free';
     h.mate = this.reacher(p, P.x, P.z, L / 15 + 0.6);
@@ -922,12 +928,14 @@ export const kickMethods = {
   //  chip     — arco alto que cai dentro do gol; a carga regula a distância.
   // A mira (alvo na linha, altura e velocidade) é sorteada ao armar; a direção
   // é refeita no contato a partir de onde a bola está, como nos passes.
-  shoot(p, power, aim, kind = 'shot') {
+  // alvo: o ponto da linha do gol (z), quando quem chuta já o escolheu (quadra.js).
+  shoot(p, power, aim, kind = 'shot', alvo = null) {
     if (this.throwInBy(p)) { // lateral não se chuta: arremessa para quem está mais à frente
       const m = this.throwTarget ? this.throwTarget(p) : null;
       if (m) this.throwTo(p, m);
       return;
     }
+    if (QUADRA) { this.chutaNaQuadra(p, power, aim, kind, alvo); return; }
     const dir = attackDir(p.team), gx = dir * HL;
     const k = this.keeper(1 - p.team);
     const sk = this.attr(p, 'shooting');
@@ -937,7 +945,7 @@ export const kickMethods = {
     const back = (dx, dz) => (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1) < -0.1; // de costas para o gol
     // Quem não está no controle não põe toda bola na gaveta: escolhe um ponto entre o meio
     // do lado e o canto, e erra mais. É o que dá defesa ao goleiro e bola raspando a trave.
-    const ia = this.demo || p !== this.controlled, abre = ia ? 1 - AI_PLAY.aiShotIn * this.rng() : 1, solta = ia ? AI_PLAY.aiShotErr : 1;
+    const ia = !p.hum, abre = ia ? 1 - AI_PLAY.aiShotIn * this.rng() : 1, solta = ia ? AI_PLAY.aiShotErr : 1;
     const err = (s) => (this.rng() - 0.5) * 2 * s;
     let plan;
     if (kind === 'chip') {
@@ -946,12 +954,12 @@ export const kickMethods = {
       const k = 0.55 + 0.7 * power, rerr = err(0.6 + dGoal * 0.04);
       const tz = side * (GHW - 1.6) * this.rng() + err(0.5);
       plan = (ox, oz) => {
-        let dx = gx - ox, dz = tz - oz;
-        if (back(dx, dz)) { dx = fx; dz = fz; }
+        let dx = gx - ox, dz = tz - oz, alc = (Math.hypot(dx, dz) + 0.6) * k + rerr;
+        if (back(dx, dz)) { dx = fx; dz = fz; alc = 8 + 14 * power; } // para onde ele está virado: um toque por cima
         const d = Math.hypot(dx, dz) || 1;
         // Alcance medido de onde a bola está no contato (a bola anda à frente do pé).
         // Cavadinha gira para trás: sobe, cai e quase não corre depois do quique.
-        const v = this.solveLob(ox, oz, dx / d, dz / d, (d + 0.6) * k + rerr, 40);
+        const v = this.solveLob(ox, oz, dx / d, dz / d, Math.max(2, alc), 40);
         v[4] = -14;
         return v;
       };
@@ -980,6 +988,57 @@ export const kickMethods = {
     this.queueKick(p, kind, plan);
   },
 
+  // Na quadra o gol é pequeno e quem defende está perto: sem mira, a bola vai na maior janela
+  // que sobra entre os corpos; com o direcional, no canto de lá. Mais fraca que no campo, e a
+  // força cobra em precisão ainda mais.
+  chutaNaQuadra(p, power, aim, kind, alvo) {
+    const dir = attackDir(p.team), gx = dir * HL, dGoal = Math.hypot(gx - p.x, p.z), sk = this.attr(p, 'shooting'), ia = !p.hum;
+    const J = janela(this, p.team, this.ball.x, this.ball.z), lado = Math.abs(aim) > 0.2 ? Math.sign(aim) : 0, canto = GHW - Math.min(0.45, GHW * 0.32);
+    const fx = Math.cos(p.facing), fz = Math.sin(p.facing), H = GH / 2.44, quente = this.calor();
+    const err = (s) => (this.rng() - 0.5) * 2 * s;
+    const mira = alvo !== null ? alvo : lado ? lado * canto : J.l > 0.3 ? J.z : 0;
+    const back = (dx, dz) => (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1) < -0.1;
+    let plan;
+    if (kind === 'chip') {
+      const k = 0.6 + 0.62 * power, rerr = err(0.25 + dGoal * 0.03), tz = mira * 0.6 + err(0.15);
+      plan = (ox, oz) => {
+        let dx = gx - ox, dz = tz - oz, alc = (Math.hypot(dx, dz) + 0.35) * k + rerr;
+        if (back(dx, dz)) { dx = fx; dz = fz; alc = 3.5 + 6 * power; }
+        const d = Math.hypot(dx, dz) || 1, v = this.solveLob(ox, oz, dx / d, dz / d, Math.max(1.6, alc), 42);
+        v[4] = -14;
+        return v;
+      };
+    } else {
+      const fin = kind === 'finesse', v = (fin ? 17 + 8 * power : 14 + 19 * Math.pow(power, 0.85)) * CHUTE * quente;
+      // Quanto abre: um ângulo, então de longe é mais; correndo e com força, também.
+      const abre = (fin ? 0.035 + 0.035 * power * power : 0.04 + 0.07 * power * power + 0.05 * p.speed / 8) * (1.25 - 0.5 * sk) * (ia ? 1.45 : 0.75) * dGoal;
+      const tz = mira + err(abre), ty = Math.max(0.16, H * (fin ? 0.8 + this.rng() : 0.25 + 0.8 * power + this.rng() * (0.3 + 1.5 * power * power) * Math.min(1.3, dGoal / 9)));
+      const giro = fin ? (Math.sign(mira) || 1) * dir * (32 + 10 * power) : this.curlOf(p, 16 * (1 - power * 0.8));
+      plan = (ox, oz) => (back(gx - ox, tz - oz) ? [fx * v, 1, fz * v, 0] : this.solveShot(ox, oz, gx, tz, ty, v, giro, fin ? Infinity : 7.2));
+    }
+    p.kickPower = power;
+    this.queueKick(p, kind, plan);
+  },
+
+  // Passe pela parede (rua.js, peloMuro): bate nela e sobra para o companheiro.
+  planoDaParede(p, mate, ox, oz, M, err = 0) {
+    const N = peloMuro(ox, oz, mate.x + mate.vx * 0.5, mate.z + mate.vz * 0.5, M.lado, M.s, 6.5) || M;
+    return this.groundToPoint(p, ox, oz, N.x, N.z, N.v, err);
+  },
+  passaPeloMuro(p, mate, M) {
+    const err = this.passError(p);
+    this.queueKick(p, 'pass', (ox, oz) => this.planoDaParede(p, mate, ox, oz, M, err), mate, { tag: 'wallpass' });
+  },
+  // O direcional do humano aponta para a parede, e de lá a bola sobra para alguém? direto: quem
+  // receberia sem ela (só perde a vez se estiver bem fora da mira).
+  miraNaParede(p, dx, dz, direto) {
+    if (direto) {
+      const x = direto.x - p.x, z = direto.z - p.z;
+      if ((x * dx + z * dz) / (Math.hypot(x, z) || 1) > 0.88) return null;
+    }
+    return alvoPelaParede(this, p, dx, dz, 6.5);
+  },
+
   // Cobrança do humano (falta, pênalti, saída): a mira vem do direcional
   // (lat: -1 a 1, de uma trave à outra na linha do gol, eixo z da tela), a
   // força do tempo segurado e o efeito do RB (kind 'finesse'); LB é a cavadinha.
@@ -991,8 +1050,8 @@ export const kickMethods = {
     const fin = kind === 'finesse';
     const sloppy = (0.12 + (fin ? 0.35 : 0.6) * power * power) * (1.2 - 0.5 * sk);
     const tz = clamp(lat, -1, 1) * (GHW - 0.35) + err(sloppy);
-    const ty = Math.max(0.2, (fin ? 0.7 + 1.2 * power : 0.35 + 1.7 * power) + err(0.12 + 0.3 * power * power));
-    const v = fin ? 17 + 8 * power : 16 + 16 * power;
+    const ty = Math.max(0.2, ((fin ? 0.7 + 1.2 * power : 0.35 + 1.7 * power) + err(0.12 + 0.3 * power * power)) * GH / 2.44);
+    const v = (fin ? 17 + 8 * power : 16 + 16 * power) * CHUTE;
     p.kickPower = power;
     this.queueKick(p, kind, (ox, oz) => {
       const spin = this.curlOf(p, fin ? 30 + 12 * power : 12 * (1 - power * 0.8));
@@ -1114,6 +1173,7 @@ export const kickMethods = {
   },
 
   farSide(k) {
+    if (!k) return this.rng() < 0.5 ? -1 : 1; // sem goleiro
     const s = Math.abs(k.z) > 0.2 ? -Math.sign(k.z) : this.rng() < 0.5 ? -1 : 1;
     return this.rng() < 0.78 ? s : -s;
   },

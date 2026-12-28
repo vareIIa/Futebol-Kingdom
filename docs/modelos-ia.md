@@ -44,7 +44,7 @@ Para quem for pôr o próximo no jogo:
 
 1. Copiar o `.fbx` para `modelos/` (fora do git: são 90 MB) e rodar `python -I tools/modelos/fbx.py`.
 2. Escrever a receita em `tools/modelos/receitas.js`: de qual arquivo vem, altura, marcas que separam as regiões, materiais e níveis.
-3. Abrir `http://localhost:5173/tools/modelos/oficina.html` e conferir pelo console: `O.folha([await O.vista('nome')])`.
+3. Abrir `http://localhost:5184/tools/modelos/oficina.html` e conferir pelo console: `O.folha([await O.vista('nome')])`.
 4. Rodar `python -I tools/modelos/grava.py` e, no console, `await O.grava('nome')`: sai `assets/modelos/nome.bin`, que é o que vai para o git.
 
 ## Direitos

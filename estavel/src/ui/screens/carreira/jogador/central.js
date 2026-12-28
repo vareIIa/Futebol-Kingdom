@@ -34,8 +34,10 @@ export function registerCentral(flow, app, run) {
   }
 
   run.stop('week', 'car-semana', {
+    chama: true,
     // run.aba: onde a central reabre depois de uma cena que começou na cidade ou no celular.
-    enter: (p) => { p.tab = p.tab || run.aba || 'semana'; run.aba = null; p.hub = K.hub(run.c); p.t = 0; },
+    enter: (p) => { p.tab = p.tab || run.aba || 'semana'; run.aba = null; p.hub = K.hub(run.c); p.t = 0; if (run.semana !== p.s.week) { run.semana = p.s.week; run.lugar = null; } },
+    releia: (p) => p.tab === 'cidade', // em dupla, o mapa mostra onde o outro anda; o resto da semana é de cada um
     tabs: (p) => {
       const L = K.lifeView(run.c), n = { cidade: L.free && L.waiting.length, celular: L.unread, contrato: run.c.me.offers.length, voce: K.marksView(run.c).filter((m) => m.ready).length };
       return { items: Object.keys(LABELS).map((id) => ({ id, label: LABELS[id] + (n[id] ? ` (${n[id]})` : '') })), current: p.tab };
@@ -48,7 +50,8 @@ export function registerCentral(flow, app, run) {
     mount: (p, el) => { if (at(p).mount) at(p).mount(p, el); },
     tick: (dt, p) => { if (at(p).tick && !(flow.wipe && !flow.wipe.done)) at(p).tick(dt, p); },
     // No teclado o Start é o próprio Enter: fora da aba Semana, seguir tem tecla à parte.
-    extra: (p, el) => ({ west: { label: 'Pular semanas', run: skip }, ...(flow.family === 'keyboard' && !['semana', 'celular'].includes(p.tab) && !flow.idle ? { north: { label: goLabel(p.hub), run: go } } : {}), ...(at(p).extra ? at(p).extra(p, el) : {}) }),
+    // Em dupla não se pula: quase tudo que vem é dos dois.
+    extra: (p, el) => ({ ...(run.dupla ? null : { west: { label: 'Pular semanas', run: skip } }), ...(flow.family === 'keyboard' && !['semana', 'celular'].includes(p.tab) && !flow.idle ? { north: { label: goLabel(p.hub), run: go } } : {}), ...(at(p).extra ? at(p).extra(p, el) : {}) }),
     // No celular, confirmar é só ler e responder: a semana não anda dali.
     start: (p) => { if (p.tab !== 'celular') go(); }, startLabel: (p) => (p.tab === 'celular' ? '' : goLabel(p.hub)),
     // Voltar numa aba leva à semana; na semana, salva e sai.

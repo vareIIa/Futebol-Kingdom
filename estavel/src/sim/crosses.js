@@ -9,13 +9,15 @@
 //
 // Tipos: 'high' (por cima, com curva) · 'near' (tenso, no primeiro pau) · 'low' (rasteiro: é um
 // passe forte).
-import { CROSS, KEEPER_AI, MOVE, PITCH, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { CROSS, KEEPER_AI, MOVE, PLAYER } from '../config.js';
+import { HL, BOXW, QUADRA } from './campo.js';
 import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { atacaArea } from './tactics-attack.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 
-const HL = PITCH.halfLength, V = PLAYER.sprintSpeed, DT = 1 / 30;
+const V = PLAYER.sprintSpeed, DT = 1 / 30;
 const CABECA = 0.35; // chega quem põe a cabeça a essa distância da bola (m)
 const EMBALO = 6.6;  // o ritmo de quem ataca a bola: mais rápido, o corpo não acerta o salto (m/s)
 const GESTO = 0.6;   // e quanto antes da bola ele já tem de estar indo: o salto (heading.js) (s)
@@ -23,7 +25,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export const crossMethods = {
   // Da ponta, perto da área: dali um lançamento é cruzamento.
-  posicaoDeCruzar(p) { return Math.abs(p.z) > PITCH.boxHalfWidth - 6 && p.x * attackDir(p.team) > HL - 32; },
+  posicaoDeCruzar(p) { return !QUADRA && Math.abs(p.z) > BOXW - 6 && p.x * attackDir(p.team) > HL - 32; },
 
   // Marcador em cima de quem cruza: a bola bate nele em quais rumos? ([rumo, meia-largura])
   naFrente(D, ox, oz) {
@@ -244,7 +246,7 @@ export const crossMethods = {
     let td = Infinity;
     c.id = best.id; c.em = this.time; c.def = -1;
     for (const q of this.players) {
-      if (q.team === p.team || q.role === 'GK' || q.busy || q.sentOff || (q === this.controlled && !this.demo)) continue;
+      if (q.team === p.team || q.role === 'GK' || q.busy || q.sentOff || q.hum) continue;
       const t = tempoAte(q, A ? A.bx : c.x, A ? A.bz : c.z, V, 1, 0.5);
       if (t < td) { td = t; c.def = q.id; }
     }

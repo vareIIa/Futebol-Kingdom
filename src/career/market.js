@@ -7,10 +7,11 @@ import { moveTo, removePlayer, signDefault, setRoles, squadOf, youth, thinnest, 
 import { book, budgetOf } from './finance.js';
 import { tell } from './news.js';
 import { the, toThe, byThe } from './text.js';
+import { ehGente } from './duo.js';
 
 export const MIN_SQUAD = 18, MAX_SQUAD = 28, MIN_GK = 2;
 const userClub = (c) => (c.mode === 'manager' ? c.clubId : null);
-const isMe = (c, p) => !!(c.me && c.me.id === p.id);
+const isMe = (c, p) => ehGente(c, p.id);
 export const keepersOf = (c, clubId) => squadOf(c, clubId).filter((p) => p.pos === 'GOL').length;
 
 // Pode perder esse jogador sem ficar abaixo do mínimo?

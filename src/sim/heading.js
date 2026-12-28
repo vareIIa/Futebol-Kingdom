@@ -18,12 +18,14 @@
 //   acroOk  1: acertou, -1: não é dele · headOpp  com quem disputa (id; -1: ninguém)
 //   headKind  'goal' | 'clear' | 'pass' | 'flick', ou 'raspa': de costas para onde teria de bater,
 //             só tira uma casquinha e ela segue
-import { BALL, PITCH, PLAYER, SIM_DT as DT } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER, SIM_DT as DT } from '../config.js';
+import { HL } from './campo.js';
 import { angleDiff, clamp } from './util.js';
 import { attackDir } from './sides.js';
 import { PERNA, corridaAte, decola, viraAte } from './acrobatics.js';
 
-const HL = PITCH.halfLength, G = BALL.gravity;
+const G = BALL.gravity;
 const REAGE = 16;     // passos entre a bola sair de alguém e outro poder cabeceá-la
 const JUNTO = 5;      // chegam à bola com até tantos passos de diferença: é disputa
 const LONGE = 40;     // até quantos passos à frente ele escolhe o ponto
@@ -99,7 +101,7 @@ export const headingMethods = {
   podeCabecear(p) {
     return p.action === 'none' && this.owner !== p && !p.sentOff && !(p.headCd > 0) && !(p.kickT > 0) && !p.volleyQ
       && !(p.id === this.noPickupId && this.noPickupT > 0) && !(p.role === 'GK' && this.inOwnBox(p)) && !this.prefersControl(p)
-      && !(this.offside && p.team === this.offsideTeam && this.offside.has(p.id) && (p !== this.controlled || this.demo)); // (impedido, a IA deixa passar)
+      && !(this.offside && p.team === this.offsideTeam && this.offside.has(p.id) && !p.hum); // (impedido, a IA deixa passar)
   },
 
   // De onde p cabeceia melhor a bola que vem, até o passo ate do caminho dela (P). null: não chega.
@@ -116,7 +118,7 @@ export const headingMethods = {
       // Quanto da corrida ele tem de mudar para o corpo chegar lá (1: tudo o que as pernas dão).
       const c = Math.min(i + 1 - N.ar, 21) * DT, esforco = Math.hypot(N.x - p.x - p.vx * T, N.z - p.z - p.vz * T) / (PERNA * c * (c / 2 + N.ar * DT));
       if (esforco > 1) continue;
-      const nota = -0.9 * T - 0.6 * esforco ** 2 - 0.3 * Math.abs(N.resto) - (N.raspa ? 0.4 : 0) - 0.5 * clamp((1.5 - y) / 0.35, 0, 1) - 0.25 * clamp((N.h - 1.3) / 0.3, 0, 1)
+      const nota = -0.9 * T - 0.6 * esforco * esforco - 0.3 * Math.abs(N.resto) - (N.raspa ? 0.4 : 0) - 0.5 * clamp((1.5 - y) / 0.35, 0, 1) - 0.25 * clamp((N.h - 1.3) / 0.3, 0, 1)
         - (I.kind === 'goal' ? 0.05 * Math.hypot(dir * HL - x, z) : 0);
       if (!A || nota > A.nota) A = { ...N, p, n: i + 1, hora: PREPARA + N.ar, k: N.ar ? 'cabeca' : 'cabecae', L: this.pernaQueSobe(p), bx: x, by: y, bz: z, esforco, nota, kind: N.raspa ? 'raspa' : I.kind };
     }
@@ -136,7 +138,7 @@ export const headingMethods = {
   // Quem é melhor pelo alto, com sorte.
   forcaNoAlto(A) {
     const p = A.p;
-    return (1 - A.esforco) * 0.6 + this.rng() * 0.5 + (A.ar ? 0.15 : 0) + this.attr(p, 'heading') * 0.3 + Math.min(6, p.speed) * 0.035 + (this.humanIntent(p) ? 0.12 : 0);
+    return (1 - A.esforco) * 0.6 + this.rng() * 0.5 + (A.ar ? 0.15 : 0) + this.attr(p, 'heading') * 0.35 + 1.2 * ((p.height || 1.82) - 1.82) + Math.min(6, p.speed) * 0.035 + (this.humanIntent(p) ? 0.12 : 0) + (p.shield ? 0.2 : 0); // (shield: brigou pelo lugar com o corpo, modos.js)
   },
 
   // Chamada no fim do passo, com a bola solta: quem vai nela, e se já é hora de subir.
@@ -160,7 +162,7 @@ export const headingMethods = {
       if (p.team === tiro || noAr[p.team] || !this.podeCabecear(p)) continue;
       const A = this.planoCabeca(p, P);
       if (!A) continue;
-      A.s = A.nota + 0.25 * this.attr(p, 'heading') + (p === this.controlled && !this.demo ? 0.4 : 0);
+      A.s = A.nota + 0.25 * this.attr(p, 'heading') + (p.hum ? 0.4 : 0);
       if (!M[p.team] || A.s > M[p.team].s) M[p.team] = A;
     }
     // Para quem o tempo acaba primeiro.
@@ -181,7 +183,7 @@ export const headingMethods = {
   contraNoAr(A, q, f, P) {
     if (A.n > f + JUNTO) return;
     if (A.n >= f - JUNTO) {
-      if (this.forcaNoAlto(A) < 0.95 + this.rng() * 0.5 + (q === this.controlled && !this.demo ? 0.2 : 0)) { A.p.headCd = 0.4; return; } // tira a cabeça
+      if (this.forcaNoAlto(A) < 0.95 + this.rng() * 0.5 + (q.hum ? 0.2 : 0)) { A.p.headCd = 0.4; return; } // tira a cabeça
       if (A.n >= f) A = this.planoCabeca(A.p, P, f - 1);
     }
     if (A) this.sobeCabeca(A, q.id);
@@ -193,7 +195,7 @@ export const headingMethods = {
     if (U.falta > 0.12) return false;
     this.cabDono = null;
     this.comecaCabeca(A, T, O, U, opp);
-    if (p === this.controlled && this.buf) this.buf.t = Math.max(this.buf.t, T + 0.1); // (o pedido vale até a bola chegar)
+    if (p.hum && p.hum.buf) p.hum.buf.t = Math.max(p.hum.buf.t, T + 0.1); // (o pedido vale até a bola chegar)
     return true;
   },
   comecaCabeca(A, T, O, U, opp) {

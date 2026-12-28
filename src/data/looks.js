@@ -3,6 +3,8 @@
 // Dados puros, sem DOM e sem three.js: a carreira e as telas também usam.
 // Quem desenha é src/render/anim/body/.
 
+import { Math } from '../core/mat.js'; // (o rosto que sai da semente é o mesmo em toda máquina)
+
 // ---------- paletas (o índice é o que fica salvo: só acrescentar no fim) ----------
 export const SKINS = [0xf6d8c4, 0xefc6aa, 0xe6b591, 0xd9a279, 0xc98f64, 0xb67b50, 0xa06741, 0x895434, 0x724329, 0x5f3724, 0x4e2e20, 0x40271d];
 
@@ -138,7 +140,7 @@ export function lookFromSeed(seed, opt = {}) {
   };
 }
 
-export const randomLook = () => lookFromSeed((Math.random() * 0xffffffff) >>> 0);
+export const randomLook = () => lookFromSeed((globalThis.Math.random() * 0xffffffff) >>> 0); // (o Math deste arquivo não sorteia, de propósito)
 
 // Preenche o que falta num look (todo campo é opcional) com o que sai da semente.
 export function completeLook(look, seed = 1) {

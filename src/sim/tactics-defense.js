@@ -2,12 +2,13 @@
 // função no bloco e quem cuida de quem na zona. Chamado por updateTactics e
 // anchorOf (tactics.js) e por planDefense (ai-defense.js).
 // Coordenadas do time: x cresce para o gol adversário, z espelhado pelo lado.
-import { PITCH, TACTICS as TC } from '../config.js';
-import { clamp, smoothstep } from './util.js';
+import { Math } from '../core/mat.js';
+import { TACTICS as TC } from '../config.js';
+import { HL, HW } from './campo.js';
+import { clamp, smoothstep, naMao } from './util.js';
 import { attackDir } from './sides.js';
 import { tacState, tune } from './tactics.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 const at = (T, v) => {
   for (let i = 1; i < T.length; i++) if (v <= T[i][0]) { const a = T[i - 1], b = T[i]; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); }
   return T[T.length - 1][1];
@@ -22,13 +23,13 @@ function triggerNow(m, T) {
   if (o && o.team !== T) {
     // Pressão alta: a saída de bola deles já é gatilho.
     const hi = tune(m, T, 'press');
-    if (hi > 0 && o.role !== 'GK' && o.x * od < -HL + TC.tacPressHigh * hi) return 'high';
-    if (m.time - (m.ownSince || 0) < 0.6 && Math.hypot(m.ball.x - o.x, m.ball.z - o.z) > 1.3) return 'heavyTouch';
+    if (hi > 0 && !naMao(o) && o.x * od < -HL + TC.tacPressHigh * hi) return 'high';
+    if (m.time - (m.ownSince || 0) < 0.6 && Math.hypot(m.ball.x - o.x, m.ball.z - o.z) > 1) return 'heavyTouch';
     // Canto do campo de defesa dele (preso entre a linha e a pressão).
     if (Math.abs(o.z) > HW - 7 && o.x * od < -HL + 24) return 'corner';
     // De costas para o gol que ataca, logo depois de receber, no campo dele.
-    if (o.role !== 'GK' && m.time - (m.ownSince || 0) < 0.8 && o.x * od < 0
-      && Math.cos(o.facing) * od < -0.5 && o.speed < 4.5) return 'backToGoal';
+    if (!naMao(o) && m.time - (m.ownSince || 0) < 0.8 && o.x * od < 0
+      && Math.cos(o.facing) * od < -0.5 && o.speed < 3.8) return 'backToGoal';
   } else if (!o) {
     const pt = m.passTarget, lt = m.lastTouch;
     if (pt && lt && pt.team !== T && lt.team !== T && pt !== lt && (pt.x - lt.x) * od < -4) return 'backPass';
@@ -77,7 +78,7 @@ export function lineTarget(m, T, st) {
   // impedido quem ficou.
   if (!o && b.vx * dir > 6 && b.speed > 6) x += TC.tacLineStep;
   // Solto e de frente: recua antes de a bola sair. Apertado ou de costas: volta a subir.
-  if (o && o.team !== T && o.role !== 'GK') st.loose = (st.loose || 0) + (looseOnBall(m, T, o) - (st.loose || 0)) * 0.07;
+  if (o && o.team !== T && !naMao(o)) st.loose = (st.loose || 0) + (looseOnBall(m, T, o) - (st.loose || 0)) * 0.07;
   else st.loose = (st.loose || 0) * 0.97;
   x -= TC.tacLineDrop * st.loose * smoothstep(75, 45, bx + HL);
   // Vai sair um cruzamento: todos correm para o próprio gol, para não serem atacados nas costas.
@@ -128,10 +129,10 @@ export function defendSpot(m, p, fn, st, dir, bx, bz) {
       z += clamp(qz + q.vz * dir * 0.25 - z, -4.5, 4.5) * (TC.zoneBack + (0.85 - TC.zoneBack) * smoothstep(34, 20, qx + HL));
       // Corrida nas costas com quem lança solto (ou a bola já no ar): vai junto.
       const run = -q.vx * dir;
-      if (run > 3.5 && qx < line + 3 && (st.loose > 0.5 || !m.owner)) x = Math.min(x, qx - 1.2 - run * 0.3);
+      if (run > 3 && qx < line + 3 && (st.loose > 0.5 || !m.owner)) x = Math.min(x, qx - 1.2 - run * 0.3);
       // Perto do gol quem manda é o atacante, não a linha.
       else if (qx + HL < 20) x = Math.min(x, Math.max(qx - 1.2, line - 5));
-    } else if (o.role !== 'GK') {
+    } else if (!naMao(o)) {
       const u = 0.62, lx = o.x * dir + (qx - o.x * dir) * u, lz = o.z * dir + (qz - o.z * dir) * u;
       x = Math.max(line + 3, x + clamp(lx - x, -4, 4) * TC.laneCut); z += clamp(lz - z, -5, 5) * TC.laneCut;
     }
@@ -150,7 +151,7 @@ export function zoneMen(m, T, st) {
   for (const p of m.players) {
     if (p.team !== T || p.role === 'GK' || p.sentOff) continue;
     const old = p.zone; p.zone = null;
-    if (p.bsX === undefined || p === m.controlled) continue;
+    if (p.bsX === undefined || p.hum) continue;
     const back = p.fn === 'CB' || p.fn === 'FB' || p.fn === 'WB';
     if (p.fn === 'ST') continue;
     for (const q of m.players) {

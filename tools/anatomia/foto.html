@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Corpo — closes</title>
+<!-- foto.html?cel=[{b,ang,y,z,x,H,pose,luz,q,rot}]&w=&h=&cols=  : closes do corpo da partida (q 0 = malha de longe, 1 = de perto, 2 = vitrine) -->
+<canvas id="folha"></canvas>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { Player } from '../../src/sim/player.js';
+import { PlayerView } from '../../src/render/actors.js';
+import { TEAM_DB } from '../../src/data/teams.js';
+import * as LK from '../../src/data/looks.js';
+import { LOD_DIST, disposeBody, nearNow } from '../../src/render/anim/body/index.js';
+const q = new URLSearchParams(location.search), w = +(q.get('w') || 400), h = +(q.get('h') || 600), cel = JSON.parse(q.get('cel')), cols = +(q.get('cols') || cel.length);
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(w, h); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
+const out = document.getElementById('folha'), g = out.getContext('2d'); out.width = w * cols; out.height = h * Math.ceil(cel.length / cols);
+const S = new THREE.Scene(), stage = { renderer: R, quality: () => 'high', timeOfDay: () => 'day' }; S.userData.stage = stage; S.background = new THREE.Color(+(q.get('fundo') || 0x8b98a0));
+S.add(new THREE.HemisphereLight(0xdfeaf5, 0x55604f, 1.25)); const sol = new THREE.DirectionalLight(0xfff2e0, 2.6); sol.position.set(4, 7, 6); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.015; Object.assign(sol.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 1, far: 20 }); S.add(sol);
+const c1 = new THREE.DirectionalLight(0xbfd4ff, 0.9); c1.position.set(-6, 3, -4); S.add(c1);
+const C = new THREE.PerspectiveCamera(16, w / h, 0.05, 60);
+const base = (o = {}) => ({ seed: 7, skin: 6, eyes: 1, face: { mold: 0, ...Object.fromEntries(LK.FACE_SLIDERS.map(([k]) => [k, 0.5])) }, hair: { style: 'degrade', color: 0 }, brows: { style: 'natural', w: 0.5 }, beard: { style: 'nada', color: 0 }, body: { build: 0.5 }, boots: { model: 0, color: 1 }, extras: { sleeves: 'curta', socks: 'normal', band: 'nao', wrist: 'nao', tape: 'nao', gloves: 'nao' }, ...o });
+let v = null; const X = window.X = { info: [] };
+for (const [i, c] of cel.entries()) {
+  if (v) { S.remove(v.root); disposeBody(v); }
+  const nivel = c.q ?? 2; LOD_DIST.high = nivel ? 999 : 0.01;
+  const L = base({ ...(c.cabelo ? { hair: { style: c.cabelo, color: 0 } } : {}), body: { build: c.b ?? 0.5 }, skin: c.pele ?? 6, outfit: c.roupa || 'uniforme' }); if (c.molde) L.face.mold = c.molde; if (c.bota) L.boots = { model: c.bota[0], color: c.bota[1] }; if (c.face) Object.assign(L.face, c.face); if (c.barba) L.beard.style = c.barba; if (c.sob) L.brows.style = c.sob; if (c.cor != null) L.hair.color = L.beard.color = c.cor; if (c.iris != null) L.eyes = c.iris; if (c.seed != null) L.seed = c.seed; if (c.extras) Object.assign(L.extras, c.extras);
+  const p = new Player(800 + i, 0, -1, c.gk ? 'GK' : 'FW', 0, 0); Object.assign(p, { look: L, height: c.alt ?? 1.8, number: 10, facing: Math.PI / 2 - (c.ang ?? 0), menuPose: c.pose || 'espera', menuT: 0, hero: nivel === 2 ? 2 : 0 }); p.pFacing = p.facing;
+  v = new PlayerView(S, p); v.setKit(c.kit || TEAM_DB[c.time || 0].kit, !!c.gk); if (nivel === 1) nearNow([v]);
+  const H = c.H || 2.1, d = H / 2 / Math.tan(8 * Math.PI / 180), y = c.y ?? 0.95; C.position.set(c.x || 0, y + 0.03 * d, d); C.lookAt(c.x || 0, y, 0); C.updateMatrixWorld(); p.menuEye = C.position;
+  if (c.queixo != null) v.style.headF = c.queixo;
+  if (c.expr) v.expr = c.expr; if (c.olha) v.lookAt = { x: c.olha[0], y: c.olha[1], z: c.olha[2] };
+  for (let k = 0; k < (c.n || 40); k++) v.update(1, 1 / 30, false, false, null);
+  if (c.exp) { const s = v.bodyState; c.olho = c.olho || [0, 0, 0, 0]; s.U.uFace2.value.set(c.exp[0], c.exp[1], c.exp[2], 0); }
+  if (c.olho) { const s = v.bodyState; s.U.uFace.value.set(c.olho[0], c.olho[1], c.olho[2], c.olho[3] ?? s.U.uFace.value.w); if (c.olho[3] != null) s.jaw.rotation.z = -0.19 * c.olho[3]; }
+  for (let k = 0; k < 3; k++) { R.render(S, C); if (!c.olho) v.update(1, 0, false, false, null); }
+  R.info.reset(); R.render(S, C); X.info.push({ pontos: v.bodyMesh.geometry.attributes.position.count, tri: v.bodyMesh.geometry.index.count / 3 }); X.v = v;
+  g.drawImage(R.domElement, (i % cols) * w, Math.floor(i / cols) * h); if (c.rot) { g.font = '13px system-ui'; g.fillStyle = '#fff'; g.fillText(c.rot, (i % cols) * w + 8, Math.floor(i / cols) * h + 18); }
+  await new Promise((r) => setTimeout(r, 0));
+}
+X.THREE = THREE; X.S = S; window.PRONTO = true;
+</script></html>

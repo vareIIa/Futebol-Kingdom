@@ -3,7 +3,7 @@
 // Origem no chão, embaixo do centro de massa (prova.js); x à frente, y para cima, z à direita.
 //
 //   const c = new Carro3D(cena, { cor, escola, gente: { volante, carona, tras } });
-//   c.poe(x, z, yaw) · c.anima(dt, v, { freia, re, susto, palmas, festa, olha })
+//   c.poe(x, z, yaw) · c.anima(dt, v, { freia, re, susto, olha })
 //   c.dispose() · soltaCarros()     as malhas são divididas por todos os carros
 //
 // gente: { look, height, number, name } de cada um; o de trás vai de capacete.
@@ -136,17 +136,17 @@ export class Carro3D {
   }
   senta(lugar, q, id) {
     const b = new Boneco(this.cena, q, { id, pose: 'kart', abrigo: 1, casco: lugar === 'tras' ? { geos: geos().casco, mats: { ...this.mats, pintura: this.mats.faixa, detalhe: this.mats.plastico } } : null }); b.lugar = lugar; b.y = SOBE;
-    b.p.menuKart = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, festa: 0, teto: 1, carona: lugar === 'volante' ? 0 : 1, alca: lugar === 'carona' ? 1 : 0, susto: 0, palmas: 0 }; return b;
+    b.p.menuKart = { vira: 0, gas: 0, freio: 0, lado: 0, frente: 0, olha: 0, carona: lugar === 'volante' ? 0 : 1, alca: lugar === 'carona' ? 1 : 0, susto: 0 }; return b;
   }
   poe(x, z, yaw) { this.raiz.position.set(x, 0, z); this.raiz.rotation.y = -yaw; const c = Math.cos(yaw), s = Math.sin(yaw); for (const b of this.gente) { const [f, l] = BANCO[b.lugar]; b.poe(x + c * f - s * l, z + s * f + c * l, yaw); } }
 
   // v: o Veiculo · freia e re: as luzes · o resto, de 0 a 1, é o que a turma está sentindo.
-  anima(dt, v, { freia = 0, re = 0, susto = 0, palmas = 0, festa = 0, olha = 0, ligado = 1 } = {}) {
+  anima(dt, v, { freia = 0, re = 0, susto = 0, olha = 0, ligado = 1 } = {}) {
     const k = (n, a, r) => { this[n] += (a - this[n]) * (1 - Math.exp(-r * dt)); }; k('pend', Math.max(-1, Math.min(1, v.ay / 6)), 7); k('arfa', Math.max(-1, Math.min(1, v.ax / 4)), 6); this.t += dt;
     const treme = 0.0009 * ligado * Math.sin(this.t * 78); this.caixa.position.y = treme; this.caixa.rotation.set(this.pend * 0.03, 0, this.arfa * 0.016 + treme * 0.6);
     this.rodas.forEach(({ e, r }, i) => { if (i < 2) e.rotation.y = -v.d; r.rotation.z = -v.roda / R; }); const vira = (v.d / v.T.trava) * 2.6; this.giro.rotation.y = -vira;
     this.mats.freio.emissiveIntensity += ((freia ? 1.9 : 0.08) - this.mats.freio.emissiveIntensity) * Math.min(1, dt * 22); this.mats.re.emissiveIntensity += ((re ? 1.5 : 0) - this.mats.re.emissiveIntensity) * Math.min(1, dt * 22);
-    for (const b of this.gente) { const q = b.p.menuKart; q.vira = Math.max(-1.9, Math.min(1.9, vira * 0.72)); q.lado = this.pend; q.frente = this.arfa; q.olha = b.lugar === 'volante' ? olha : olha * 0.8; q.festa = b.lugar === 'volante' ? festa : 0; q.susto = b.lugar === 'volante' ? 0 : susto; q.palmas = palmas; b.anda(dt); }
+    for (const b of this.gente) { const q = b.p.menuKart; q.vira = Math.max(-1.9, Math.min(1.9, vira * 0.72)); q.lado = this.pend; q.frente = this.arfa; q.olha = b.lugar === 'volante' ? olha : olha * 0.8; q.susto = b.lugar === 'volante' ? 0 : susto; b.anda(dt); }
   }
   dispose() {
     this.cena.remove(this.raiz); for (const b of this.gente) b.dispose(); const m = this.mats; m.chapa.map.dispose(); if (m.letreiro) m.letreiro.map.dispose(); for (const n of new Set(['pintura', 'faixa', 'chapa', 'freio', 're', 'letreiro'])) if (m[n]) m[n].dispose();

@@ -5,6 +5,8 @@
 //
 // Médias por função a cada 90 minutos do relógio. Para medir de novo depois de mexer na
 // simulação do campo: medir(360) e medir(360, { bot: true }) em tools/carreira.html.
+import { Math } from '../core/mat.js';
+
 const GROUP = { GOL: 0, ZAG: 1, LD: 2, LE: 2, VOL: 3, MC: 3, MEI: 4, PD: 5, PE: 5, ATA: 6 };
 //                 GOL ZAG  LAT  MEIO MEI  PON  ATA
 const SIM = {
@@ -45,7 +47,7 @@ const REF = 360, KM = 10.5 / 1.65, KM_GK = 4.6 / 0.44; // metros em seis minutos
 export const usualOf = (key, pos, duration, mine) => (mine ? MINE : FIELD)[key][GROUP[pos]] * (duration / REF);
 
 // Gols por partida crescem com a duração: no jogo longo cada um vale um pouco menos.
-export const goalWorth = (duration) => (REF / duration) ** 0.6;
+export const goalWorth = (duration) => Math.pow(REF / duration, 0.6);
 
 // Contas de campo viradas em noventa minutos. A folga (+1) segura o exagero de quem fez um
 // lance num jogo em que o normal é nenhum; o teto é o dobro da média da função.

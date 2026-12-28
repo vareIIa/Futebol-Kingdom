@@ -1,7 +1,9 @@
 // Condução: toques do pé combinados com a passada (o plano é de touch.js), bola
 // presa (goleiro, bola parada, dribles), os dribles e o domínio da bola solta.
 // Métodos da partida (entram em Match.prototype), por isso usam this.
-import { PITCH, BALL, PLAYER, SIM_DT } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER, RUA, SIM_DT } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp, stepLength, angleDiff, smoothstep } from './util.js';
 import {
   NMAX, NMIN, PX, PZ, PF, PV, BX, BZ, ajusteDeFase, custo, encontro, escolher, fase, forca, maiorDistancia,
@@ -10,14 +12,13 @@ import {
 import { resolveChallenge } from './collide.js';
 import { pressureOn, balanceOf, touchError } from './execution.js';
 import { noChao } from './queda.js';
-import { gkStandReach, keeperSave, diveBody, heldAt, LYING } from './keeper.js';
+import { abriu, gkStandReach, keeperSave, diveBody, heldAt, LYING } from './keeper.js';
 import { bodyMeet } from './aerial.js';
 import {
   SKILLS, bolaNoInstante, corpoNoInstante, corpoDoDrible, andaNoDrible, caminhoDoDrible, toquesDe, duracao, execucao, resolverComando, promover,
   podeEmendar, janelaEm, efeitoNoBote, chanceFinta, EFEITO_FINTA, anguloRelativo,
 } from './skills.js';
 
-const HL = PITCH.halfLength;
 const DV = {}; // corpo do goleiro no mergulho (diveBody)
 const ENC = { n: 0, t: 9, f: 0, s: 0, y: 0, b: 0, chega: false, tras: false };
 const CRUZA = 0.45; // até onde o pé combinado cruza o corpo para dominar a bola (m)
@@ -173,7 +174,7 @@ export const carryMethods = {
           return;
         }
       }
-      if (PLAYER.directedTouch && p === this.controlled && !this.demo && Math.hypot(p.wishX, p.wishZ) > 0.3) {
+      if (PLAYER.directedTouch && p.hum && Math.hypot(p.wishX, p.wishZ) > 0.3) {
         this.events.push({ type: 'firstTouch', directed: true, team: p.team, id: p.id });
       }
     }
@@ -479,6 +480,13 @@ export const carryMethods = {
     return s * (0.94 + 0.12 * this.attr(p, 'pace'));
   },
 
+  // Como o drible sai para quem o faz (skills.js, execucao).
+  saiDrible(def, quem) {
+    const ex = execucao(def, quem), K = RUA.finta;
+    if (this.rua) { ex.chanceErro *= K.erro; ex.engana *= K.engana; ex.protecao *= K.protege; }
+    return ex;
+  },
+
   // Começa um drible resolvido (resolverComando ou resolverPorId).
   // extra: { human (acompanha o analógico para os compostos), ang (rumo do empurrão),
   // chain, toca (o pé está na bola agora) }. Devolve false se a bola ainda não serve.
@@ -493,7 +501,7 @@ export const carryMethods = {
       estrelas: p.stars || 3, dribbling: this.attr(p, 'dribbling') * (1 - 0.1 * (1 - p.stamina)),
       fraco: res.fraco, weakFoot: p.weakFoot ?? 0.6, pressao: pressureOn(this.players, p), cercado: !!jk,
     };
-    const ex = execucao(def, exIn);
+    const ex = this.saiDrible(def, exIn);
     // Cada drible seguido sem um toque normal no meio soma na chance de erro.
     const ce = Math.min(0.9, ex.chanceErro + PLAYER.sklChainErr * (p.skillChain || 0));
     const opts = { espelho: res.espelho, tempo: ex.tempo, alt: res.alt };
@@ -600,7 +608,7 @@ export const carryMethods = {
     if (seg) S.opts.segura = seg.segura.min;
     Object.assign(S, corpoDoDrible(def, S.opts, S.h0, S.vIn, S.top, S.K.brake / PLAYER.sklForca));
     // Mesmo tempo do começo (o começo é igual); erro, finta e proteção do composto.
-    const ex = execucao(def, S.exIn);
+    const ex = this.saiDrible(def, S.exIn);
     const ce = Math.min(0.9, ex.chanceErro + PLAYER.sklChainErr * Math.max(0, (p.skillChain || 1) - 1));
     if (!S.erro && ce > S.ce && this.rng() < (ce - S.ce) / (1 - S.ce)) S.erro = true;
     S.ce = Math.max(S.ce, ce); S.prot = ex.protecao; S.engana = ex.engana;
@@ -780,7 +788,7 @@ export const carryMethods = {
     let te = k + 1 < L.length ? L[k + 1].t : S.def.soltaBola ? S.T : S.T + PLAYER.sklRola;
     // Último toque: a saída se inclina para onde o analógico aponta (até sklGuina), e a
     // corrida já o pega no rumo certo.
-    if (k === L.length - 1 && k >= 0 && !S.def.soltaBola && p === this.controlled && !this.demo && Math.hypot(p.wishX, p.wishZ) > 0.3) {
+    if (k === L.length - 1 && k >= 0 && !S.def.soltaBola && p.hum && Math.hypot(p.wishX, p.wishZ) > 0.3) {
       const d = angleDiff(S.h0 + corpoNoInstante(S.def, S.T, S.opts).rumo, Math.atan2(p.wishZ, p.wishX));
       if (Math.abs(d) < 1.3) { S.guina = clamp(d, -PLAYER.sklGuina, PLAYER.sklGuina); S.guinaF = L[k].fase; S.guinaT = t; this.skillCaminho(p, S, t); }
     }
@@ -897,14 +905,14 @@ export const carryMethods = {
     const rx = -S.fz, rz = S.fx; // direita de quem dribla
     for (const q of this.players) {
       if (q.team === p.team || q.role === 'GK' || q.sentOff || q.busy) continue;
-      if (q === this.controlled && !this.demo) continue; // o humano vê a finta e decide sozinho
+      if (q.hum) continue; // o humano vê a finta e decide sozinho
       const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz);
       if (dist > PLAYER.sklFeintDist || dist < 1e-3) continue;
       // Leitura: desarme do defensor e leitura do nível (read: 0,08 fácil a 0,28 difícil).
       const leitura = clamp(0.5 * this.attr(q, 'tackling') + this.levelOf(q.team).read, 0, 1);
       const ch = chanceFinta(f, { ang: Math.abs(anguloRelativo(dx, dz, S.h0)), dist, leitura, cercando: !!q.jockey, engana: S.engana });
       if (this.rng() >= Math.min(0.9, ch * PLAYER.sklFeintGain)) continue;
-      const E = EFEITO_FINTA[f.tipo] || EFEITO_FINTA.lado;
+      const E = EFEITO_FINTA[f.tipo] || EFEITO_FINTA.lado, trava = E.trava * (this.rua ? RUA.finta.fica : 1);
       let vx = 0, vz = 0;
       if (f.tipo === 'lado') {
         const sg = lado || (this.rng() < 0.5 ? 1 : -1);
@@ -918,11 +926,11 @@ export const carryMethods = {
         const ux = qs > 0.3 ? q.vx / qs : -dx / dist, uz = qs > 0.3 ? q.vz / qs : -dz / dist;
         vx = ux * sp; vz = uz * sp;
       }
-      q.action = 'recover'; q.actionT = E.trava;
-      q.foolT = E.trava; q.foolVX = vx; q.foolVZ = vz;
+      q.action = 'recover'; q.actionT = trava;
+      q.foolT = trava; q.foolVX = vx; q.foolVZ = vz;
       // Perfil do deslize (match.js, updateAction): parte da velocidade que tinha.
-      q.foolDur = E.trava; q.foolV0X = q.vx; q.foolV0Z = q.vz; q.foolBell = f.tipo === 'lado' || f.tipo === 'chute';
-      q.tackleCd = Math.max(q.tackleCd, E.trava + 0.2);
+      q.foolDur = trava; q.foolV0X = q.vx; q.foolV0Z = q.vz; q.foolBell = f.tipo === 'lado' || f.tipo === 'chute';
+      q.tackleCd = Math.max(q.tackleCd, trava + 0.2);
       this.events.push({ type: 'fooled', team: q.team, id: q.id, kind: f.tipo, by: p.id });
     }
   },
@@ -943,7 +951,7 @@ export const carryMethods = {
     for (const p of this.players) {
       const dele = this.passTarget === p;
       p.rcvN = -1;
-      if (p.role === 'GK' || p.busy || !(dele || reagiu) || (b.x - p.x) ** 2 + (b.z - p.z) ** 2 > 14) continue;
+      if (p.role === 'GK' || p.busy || !(dele || reagiu) || Math.hypot(b.x - p.x, b.z - p.z) > 3.74) continue;
       const E = this.encontroDe(p);
       if (!E.n || E.t > 0.4 || E.y > 0.62 || bodyMeet(p, b)) continue;
       if (!E.chega && !dele && !(this.lastTouch && this.lastTouch.team !== p.team && Math.hypot(E.f, E.s) < 1.15)) continue;
@@ -977,7 +985,7 @@ export const carryMethods = {
   impedido(p) {
     if (!this.offside || p.team !== this.offsideTeam || !this.offside.has(p.id)) return false;
     const team = 1 - p.team;
-    this.stopPlay({ team, x: clamp(p.x, -HL + 1, HL - 1), z: clamp(p.z, -PITCH.halfWidth + 1, PITCH.halfWidth - 1), kind: 'freekick' }, 'offside');
+    this.stopPlay({ team, x: clamp(p.x, -HL + 1, HL - 1), z: clamp(p.z, -HW + 1, HW - 1), kind: 'freekick' }, 'offside');
     this.events.push({ type: 'out', kind: 'offside', team });
     return true;
   },
@@ -1017,7 +1025,7 @@ export const carryMethods = {
       // Soco: só com a bola ao alcance dos punhos (a partir do ombro de quem saltou).
       if (gkBox && p.gkClaim === 'punch' && b.y > 1.3 && Math.hypot(d, b.y - 1.8) > PLAYER.gkPunchArm) continue;
       // Quem o jogador controla e quem espera o passe dominam a bola de um pouco mais longe.
-      const eager = p === this.controlled || p === this.passTarget;
+      const eager = !!p.hum || p === this.passTarget;
       // Quem cerca corta a linha de passe com mais alcance.
       const cut = p.jockey && this.lastTouch && this.lastTouch.team !== p.team ? PLAYER.jockeyIntercept : 1;
       // No mergulho, bola alta (ângulo) é mais difícil de alcançar que bola baixa.
@@ -1032,7 +1040,7 @@ export const carryMethods = {
       // quando a bola chega de verdade ao pé, e o primeiro toque é um contato. (Com
       // o alcance maior de quem espera o passe ou cerca, a bola a 1,1–1,3 m virava
       // posse e o toque a puxava até o pé: parecia teletransporte.)
-      const reach = gkBox ? (p.action === 'dive' ? PLAYER.gkDiveReach * fast * (b.y > 1.7 ? 0.75 : 1) : gkStandReach(this, p, fast)) * gr
+      const reach = gkBox ? (p.action === 'dive' ? PLAYER.gkDiveReach * abriu(this, p) * fast * (b.y > 1.7 ? 0.75 : 1) : gkStandReach(this, p, fast)) * gr
         : Math.min(volleyH ? PLAYER.touchReach : PLAYER.footReach, PLAYER.controlRadius * (eager ? 1.25 : 1) * cut);
       if (d < reach && d < bd) { bd = d; best = p; bestGk = gkBox; bestReach = reach; }
     }

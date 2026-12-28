@@ -23,6 +23,7 @@
 //  depois: o mesmo, mas continua por cima da corrida quando as pernas já voltaram.
 //  alt: o plano do mesmo drible quando o toque é do outro pé.
 //  modo 'sobre': as pernas seguem a corrida; só o pé do toque vai à bola.
+import { planosNovos } from './skillplans-novos.js';
 
 const ap = (pe, a, b, ref, f, s, o = {}) => ({ tipo: 'apoio', pe, a, b, ref, f, s, ...o });
 const pisa = (pe, a, b, o = {}) => ({ tipo: 'apoio', pe, a, b, ref: 'forca', f: 0, s: 0, ...o });
@@ -137,8 +138,8 @@ export const PLANOS = {
   // Volta inteira sobre a bola, baixa e de braços abertos.
   roleta: {
     pes: [
-      junto('L', 0.05, 0.31, -0.2, -0.19, 0.15, { yaw: 0, yaw1: 0.9 }),
-      ap('R', 0.37, 0.575, 'giro', 0.02, 0.03, { at: 0.46, yaw: 1.9, yaw1: 4.7 }),
+      junto('L', 0.05, 0.33, -0.2, -0.19, 0.15, { yaw: 0, yaw1: 0.9 }),
+      ap('R', 0.4, 0.575, 'giro', 0.02, 0.03, { at: 0.46, yaw: 1.9, yaw1: 4.7 }),
       ap('L', 0.585, 0.72, 'giro', 0.06, 0, { at: 0.63, yaw: 5.2, yaw1: 6.4 }),
       pisa('R', 0.71, 0.85), pisa('L', 0.84, 0.98),
     ],
@@ -263,4 +264,6 @@ export const PLANOS = {
     acentos: { drop: [[0, 0], [0.12, 0.08], [0.6, 0.08]], abA: [[0.05, 0], [0.2, 0.4], [0.6, 0.4]], shL: [[0.05, 0], [0.2, 0.3], [0.6, 0.3]], head: [[0.1, 0], [0.25, -0.6], [0.6, -0.6]] },
   },
   arrasto: { modo: 'sobre', fim: 0.3, acentos: { drop: [[0, 0], [0.08, 0.04], [0.25, 0.04], [0.3, 0]] } },
+  // Os de src/sim/skills-novos.js.
+  ...planosNovos({ ap, pisa, junto, via, desce, contorno, abre }),
 };

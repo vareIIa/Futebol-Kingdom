@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Partida a dois: duas máquinas numa página</title>
+<!-- Dois jogos inteiros lado a lado, ligados por uma rede de mentira (tools/rede/par.js) e com o
+     tempo contado por quem testa: tools/dupla.js. Tela cheia: ?um mostra só o primeiro. -->
+<style>
+  body { margin: 0; background: #15181c; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; height: 100vh; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  body.um { grid-template-columns: 1fr; } body.um iframe:nth-child(2) { position: absolute; left: -200vw; width: 100vw; }
+</style>
+<body>
+<iframe src="../index.html?teste&dupla=0"></iframe><iframe src="../index.html?teste&dupla=1"></iframe>
+<script type="module">
+  import * as D from './dupla.js';
+  if (new URLSearchParams(location.search).has('um')) document.body.classList.add('um');
+  window.D = D;
+</script>
+</body>
+</html>

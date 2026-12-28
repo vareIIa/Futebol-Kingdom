@@ -7,7 +7,7 @@ import { PLAYER } from '../../../config.js';
 import { clamp } from '../../../sim/util.js';
 import { lerp, smooth } from '../rig.js';
 import { applyGesture } from '../timeline.js';
-import { REG } from './celebrate.js';
+import { REG } from './outros.js';
 import { tropeco } from './react.js';
 
 // Botes, escritos para a perna direita; contato em t = 0 (perna toda esticada).
@@ -22,7 +22,7 @@ const TACKLES = {
       thL: [[-0.12, 0], [0, -0.35], [0.12, -0.2]],
       knL: [[-0.12, -0.45], [0, -0.8], [0.12, -0.6]],
       shL: [[-0.12, 0.2], [0, 0.7], [0.12, 0.4]], shR: [[-0.12, 0], [0, -0.55], [0.12, -0.3]],
-      abd: [[-0.12, 0.3], [0, 0.5], [0.12, 0.4]],
+      abd: [[-0.12, 0.21], [0, 0.34], [0.12, 0.27]],
       elL: [[-0.12, 0.6], [0.12, 0.7]], elR: [[-0.12, 0.6], [0.12, 0.8]],
       nod: [[-0.12, -0.35], [0, -0.5], [0.12, -0.4]],
     },
@@ -43,7 +43,7 @@ const TACKLES = {
       thL: [[-0.12, 0], [0, -0.12], [0.12, -0.1]],
       knL: [[-0.12, -0.5], [0, -1.0], [0.12, -0.9]],
       shL: [[-0.12, 0.1], [0, 0.35], [0.12, 0.3]], shR: [[-0.12, 0.1], [0, 0.3], [0.12, 0.25]],
-      abd: [[-0.12, 0.3], [0, 0.75], [0.12, 0.65]],
+      abd: [[-0.12, 0.21], [0, 0.49], [0.12, 0.43]],
       elL: [[-0.12, 0.6], [0.12, 0.55]], elR: [[-0.12, 0.6], [0.12, 0.55]],
       nod: [[-0.12, -0.4], [0, -0.55], [0.12, -0.45]],
     },
@@ -67,7 +67,7 @@ const GETUP_SLIDE = { lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.02, head: 0.
     shL: [[0, -0.9], [0.12, -1.1], [0.26, -0.5], [0.4, 0.3], [0.55, 0.1]],
     shR: [[0, -0.5], [0.15, 0.1], [0.3, 0.5], [0.55, 0.1]],
     elL: [[0, 0.5], [0.2, 0.2], [0.55, 0.5]], elR: [[0, 0.5], [0.55, 0.5]],
-    abd: [[0, 0.5], [0.3, 0.45], [0.55, 0.2]],
+    abd: [[0, 0.34], [0.3, 0.3], [0.55, 0.15]],
     nod: [[0, -0.5], [0.2, -0.2], [0.55, 0]],
     twist: [[0, 0.2], [0.2, 0.1], [0.55, 0]],
     // Perna de baixo deitada de lado (como no carrinho) e voltando para baixo do corpo.
@@ -254,7 +254,7 @@ function nearestOpp(p) {
   }
   if (!best) return null;
   const dx = best.x - p.x, dz = best.z - p.z, c = Math.cos(p.facing), s = Math.sin(p.facing);
-  return { side: c * dz - s * dx, fwd: c * dx + s * dz };
+  return { side: c * dz - s * dx, fwd: c * dx + s * dz, d: bd };
 }
 
 // Posturas contínuas de marcação e disputa: cercar, ombro a ombro, proteger a
@@ -268,11 +268,11 @@ export function guardPose(v, t, dt, hasBall) {
   let lock = 0;
   if (v.jockW > 0.01) {
     // Cercar: base baixa (locomoção), tronco à frente sobre a ponta dos pés,
-    // braços baixos e abertos, cabeça firme na bola. Um quique curto no ritmo dos passos.
-    const w = v.jockW, bob = Math.sin(v.clock * 11) * 0.01;
+    // antebraços à frente e um pouco abertos, soltos, cabeça firme na bola. Um quique curto no ritmo dos passos.
+    const w = v.jockW, bob = Math.sin(v.clock * 11) * 0.01, solta = 0.08 * Math.sin(v.clock * 5.5);
     t.lean += (-0.14) * w; t.drop += (0.02 + bob) * w;
-    t.abd = lerp(t.abd, 0.42, w); t.shL = lerp(t.shL, 0.2, w); t.shR = lerp(t.shR, 0.2, w);
-    t.elL = lerp(t.elL, 0.65, w); t.elR = lerp(t.elR, 0.65, w);
+    t.abd = lerp(t.abd, 0.25, w); t.shL = lerp(t.shL, 0.06 + solta + 0.35 * t.shL, w); t.shR = lerp(t.shR, 0.06 - solta + 0.35 * t.shR, w);
+    t.elL = lerp(t.elL, 0.98 + solta, w); t.elR = lerp(t.elR, 0.98 - solta, w);
     t.nod = lerp(t.nod, -0.1, w); t.twist *= 1 - 0.7 * w;
     lock = Math.max(lock, 0.6 * w);
   }
@@ -280,13 +280,14 @@ export function guardPose(v, t, dt, hasBall) {
     // Ombro a ombro: o corpo deita para o lado do adversário, o braço de dentro
     // fica colado e dobrado (cotovelo baixo), o de fora abre para equilibrar.
     // De tempos em tempos um tranco (choque dos ombros) entra pela inércia.
-    const w = v.duelW, s = p.duelSide < 0 ? -1 : 1;
+    // (O adversário passou para o outro lado: os braços trocam de papel aos poucos.)
+    const w = v.duelW, sd = p.duelSide < 0 ? -1 : 1, s = v.duelS = w < 0.05 || v.duelS === undefined ? sd : v.duelS + (sd - v.duelS) * k(9);
     t.roll += s * 0.16 * w; t.sway += s * 0.08 * w; t.drop += 0.03 * w; t.lean -= 0.06 * w;
     t.twist += s * 0.1 * w;
-    const IN = s > 0 ? 'R' : 'L', OUT = s > 0 ? 'L' : 'R';
-    t['sh' + IN] = lerp(t['sh' + IN], -0.1, w); t['el' + IN] = lerp(t['el' + IN], 1.3, w);
-    t['sh' + OUT] = lerp(t['sh' + OUT], 0.45, w); t['el' + OUT] = lerp(t['el' + OUT], 0.7, w);
-    t.abd = lerp(t.abd, 0.35, w);
+    const nR = (1 + s) / 2; // 1: o de dentro é o direito
+    t.shR = lerp(t.shR, lerp(0.25, -0.1, nR), w); t.elR = lerp(t.elR, lerp(1.0, 1.3, nR), w);
+    t.shL = lerp(t.shL, lerp(-0.1, 0.25, nR), w); t.elL = lerp(t.elL, lerp(1.3, 1.0, nR), w);
+    t.abd = lerp(t.abd, 0.2, w); t.abA = lerp(t.abA, s * 0.1, w); // (o de fora abre mais)
     v.duelT = (v.duelT || 0) - dt;
     if (v.duelT <= 0 && w > 0.5) {
       v.duelT = 0.28 + v.rand() * 0.35;
@@ -297,8 +298,8 @@ export function guardPose(v, t, dt, hasBall) {
   }
   if (v.shieldW > 0.01) {
     // Proteger a bola: corpo entre o adversário e a bola, base larga e baixa,
-    // tronco um pouco para trás contra ele, o braço do lado dele aberto para
-    // trás segurando a distância, o outro aberto, olhar na bola.
+    // costas nele, o braço do lado dele aberto para trás segurando a distância,
+    // o outro junto do corpo, olhar na bola.
     const w = v.shieldW, o = nearestOpp(p);
     // Lado do adversário com folga (ele bem atrás, no meio, trocava de lado a
     // cada quadro e os braços pulavam de um para o outro), e a troca é suavizada.
@@ -306,10 +307,14 @@ export function guardPose(v, t, dt, hasBall) {
     const sd = v.shSide || 1;
     v.shS = w < 0.05 || v.shS === undefined ? sd : v.shS + (sd - v.shS) * k(6);
     const s = v.shS, nR = (1 + s) / 2;
-    t.lean += 0.06 * w; t.drop += 0.03 * w; t.roll -= s * 0.06 * w;
-    t.shR = lerp(t.shR, lerp(0.35, -0.45, nR), w); t.elR = lerp(t.elR, lerp(0.8, 0.3, nR), w);
-    t.shL = lerp(t.shL, lerp(-0.45, 0.35, nR), w); t.elL = lerp(t.elL, lerp(0.3, 0.8, nR), w);
-    t.abd = lerp(t.abd, 0.75, w); t.nod = lerp(t.nod, -0.45, w);
+    t.lean += 0.015 * w; t.drop += 0.03 * w; t.roll -= s * 0.06 * w;
+    // (Só o braço do lado dele abre, e tanto mais quanto mais perto ele está; o outro equilibra, baixo. Os dois
+    // cedem um pouco o tempo todo: parados no ar pareciam de boneco.)
+    const perto = o ? smooth(3, 1.1, o.d) : 0; v.shP = v.shP === undefined || w < 0.05 ? perto : v.shP + (perto - v.shP) * k(5);
+    const cede = 0.05 * Math.sin(v.clock * 3.1 + p.id), dele = 0.36 + 0.26 * v.shP + cede, livre = 0.2 - cede, tras = -0.2 - 0.2 * v.shP;
+    t.shR = lerp(t.shR, lerp(0.22 + cede, tras, nR), w); t.elR = lerp(t.elR, lerp(1.0 - cede, 0.5, nR), w);
+    t.shL = lerp(t.shL, lerp(tras, 0.22 + cede, nR), w); t.elL = lerp(t.elL, lerp(0.5, 1.0 - cede, nR), w);
+    t.abd = lerp(t.abd, 0.5 * (dele + livre), w); t.abA = lerp(t.abA, 0.5 * (dele - livre) * -s, w); t.nod = lerp(t.nod, -0.45, w);
     t.twist += s * 0.15 * w; t.head = lerp(t.head, -s * 0.3, w * 0.5);
     lock = Math.max(lock, 0.7 * w);
   }

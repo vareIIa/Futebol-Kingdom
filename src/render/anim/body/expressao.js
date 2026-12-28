@@ -35,7 +35,7 @@ export function face(v, st, dt, ball) {
   // Expressão: [boca aberta, sobrancelha sobe, franze, sorriso].
   let open = 0, raise = 0, frown = 0, smile = 0;
   const sp = Number.isFinite(p.speed) ? p.speed : Math.hypot(p.vx || 0, p.vz || 0);
-  if (sp > 5.5) { open = 0.18 + 0.1 * Math.sin(st.t * 9); frown = 0.3; }
+  if (sp > 5.2) { open = 0.18 + 0.1 * Math.sin(st.t * 9); frown = 0.3; }
   const tired = p.stamina == null ? 0 : clamp(0.55 - p.stamina, 0, 0.55);
   if (tired > 0) { open = Math.max(open, tired * (0.7 + 0.35 * Math.sin(st.t * 5))); raise = Math.max(raise, tired * 0.5); }
   if (p.kickT > 0) { frown = 0.75; open = Math.max(open, 0.08); }

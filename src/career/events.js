@@ -5,7 +5,7 @@ import { POS } from './positions.js';
 import { rngOf, weighted, pick, clamp, chance, round, ease } from './rng.js';
 import { ageOf, cent, refresh, nice, marketWage, money } from './players.js';
 import { PRESS, SPONSORS, rollStaff } from './names.js';
-import { windowOf, LAST_WEEK } from './calendar.js';
+import { windowOf, LAST_WEEK, weekOf } from './calendar.js';
 import { fill } from './text.js';
 import { squadOf, giveNumber } from './world.js';
 import { nextFixture } from './agenda.js';
@@ -14,10 +14,11 @@ import { payroll, book } from './finance.js';
 import { injure } from './growth.js';
 import { lifeFx, nameOf } from './vida.js';
 import { lanca } from './conta.js';
+import { ehGente } from './duo.js';
 
 const poolOf = (c) => (c.mode === 'player' ? PLAYER_EVENTS : MANAGER_EVENTS);
 export const eventById = (id) => PLAYER_EVENTS.find((e) => e.id === id) || MANAGER_EVENTS.find((e) => e.id === id);
-export const absWeek = (c) => (c.year - c.startYear) * LAST_WEEK + c.week;
+export const absWeek = (c) => (c.year - c.startYear) * LAST_WEEK + weekOf(c);
 const meOf = (c) => (c.mode === 'player' ? c.players[c.me.id] : null);
 
 // O que as condições dos modelos enxergam.
@@ -43,7 +44,7 @@ const PICKS = {
 export function rollEvent(c, odds = 0.62) {
   const r = rngOf(c), x = contextOf(c), who = c.mode === 'player' ? c.me : c.boss, now = absWeek(c);
   if (!chance(r, x.derby || x.fresh ? 0.95 : odds)) return null;
-  const mates = squadOf(c, c.clubId).filter((p) => !p.inj && (!x.p || p !== x.p));
+  const mates = squadOf(c, c.clubId).filter((p) => !p.inj && !ehGente(c, p.id));
   const ok = (e) => {
     const seen = who.seen[e.id];
     if ((seen && now - seen < (c.me ? 40 : 26)) || (who.cats.includes(e.cat) && e.w < 8)) return 0;
@@ -68,9 +69,9 @@ export function rollEvent(c, odds = 0.62) {
 const FX_LABEL = {
   trust: 'Confiança do técnico', morale: 'Moral', fans: 'Torcida', energy: 'Fôlego', squad: 'Clima do elenco', wage: 'Dinheiro', cash: 'Dinheiro', agent: 'Empresário',
   board: 'Paciência da diretoria', rest: 'Fôlego do elenco', pay: 'Caixa do clube', gem: 'Base', hurt: 'Risco de lesão', attr: 'Atributos', star: 'Jogador', alt: 'Posição nova', captain: 'Faixa de capitão', number: 'Camisa nova',
-  fol: 'Seguidores', foco: 'Treino', cache: 'Cachê', cura: 'Recuperação',
+  fol: 'Seguidores', foco: 'Treino', cache: 'Cachê', cura: 'Recuperação', fama: 'Fama no bairro',
 };
-const SIZE = { trust: 4, morale: 6, fans: 5, energy: 7, squad: 4, wage: 1.5, agent: 2, board: 5, rest: 8, pay: 0.4, gem: 1, hurt: 0.1, fol: 5, bond: 7 };
+const SIZE = { trust: 4, morale: 6, fans: 5, energy: 7, squad: 4, wage: 1.5, agent: 2, board: 5, rest: 8, pay: 0.4, gem: 1, hurt: 0.1, fol: 5, bond: 7, fama: 4 };
 // Efeito no jogador citado, num número só: moral e fôlego valem um; fase e atributo, dez.
 const starSum = (s) => (s.morale || 0) + (s.energy || 0) + (s.form || 0) * 10 + (s.attr || 0) * 10;
 // Resumo do efeito para a tela mostrar antes da escolha: [{ key, label, dir, size 1..2 }].

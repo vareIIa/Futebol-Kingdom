@@ -11,13 +11,33 @@
 //
 // o: quem se move, com x, z, vx, vz, facing e ax, az (aceleração, m/s²) e w
 // (giro do corpo, rad/s) do passo anterior. K: quanto a situação muda cada coisa
-// (go, brake, lat, yaw; livre: anda para qualquer lado sem precisar se virar; passo:
-// o máximo que a aceleração muda num passo, para os gestos, que têm mais força).
+// (go, brake, lat, yaw; topo: a nota de velocidade dele; livre: anda para qualquer lado sem precisar se virar; tau: quanto
+// demora a mais para mudar de velocidade; passo: o máximo que a aceleração muda num
+// passo, para os gestos, que têm mais força).
+import { Math } from '../core/mat.js';
 import { MOVE as M } from '../config.js';
-import { angleDiff, clamp, smoothstep } from './util.js';
+import { QUADRA } from './campo.js';
+import { angleDiff, clamp, passoDe, smoothstep } from './util.js';
 
-const TAU = 2 * Math.PI;
-export const PESO = { go: 1, brake: 1, lat: 1, yaw: 1, livre: false };
+const TAU = 2 * Math.PI, C = M.calmo;
+export const PESO = { go: 1, brake: 1, lat: 1, yaw: 1, livre: false, tau: 1 };
+export const doGoleiro = () => (QUADRA ? M.keeperQuadra : M.keeper);
+
+// O peso K de quem se mexe com a pressa u (0 a 1, p.pressa): no lance, toda a força;
+// só se ajeitando no bloco, uma parte dela, e a velocidade muda aos poucos, sem tranco.
+export function comPressa(K, u, o = {}) {
+  const f = C.forca + (1 - C.forca) * u;
+  o.go = K.go * f; o.brake = K.brake * f; o.lat = K.lat * f; o.yaw = K.yaw * (0.8 + 0.2 * u); o.livre = !!K.livre;
+  o.tau = C.tau + (1 - C.tau) * u;
+  return o;
+}
+// Quanto a velocidade de p ainda vai mudar (m/s), do jeito que as pernas sentem: quem muda
+// aos poucos faz isso na passada comum, sem os passinhos de quem arranca ou freia.
+export const falta = (p) => Math.hypot(p.tvx - p.vx, p.tvz - p.vz) * (0.5 + 0.5 * p.pressa);
+// O ritmo da passada de quem corre sem a bola (rad/s de fase): pela distância andada; mudando de
+// velocidade, passos curtos e rápidos; e virando o corpo, os pés acompanham (M.giroPasso).
+export const ritmo = (p, livre = true) => Math.max(Math.PI * p.speed / passoDe(p, p.speed, false), livre ? M.cadence * smoothstep(1.4, 4, falta(p)) : 0,
+  livre ? M.cadence * Math.min(1, Math.PI * Math.abs(p.w) / (M.giroPasso * M.cadence)) * smoothstep(0.4, 0.8, p.speed) : 0);
 
 const at = (T, v) => {
   for (let i = 1; i < T.length; i++) if (v <= T[i][0]) { const a = T[i - 1], b = T[i]; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); }
@@ -30,10 +50,11 @@ export function avanca(o, tx, tz, K, dt) {
   // No referencial do embalo (parado, no do pedido): l para a frente, c para o lado.
   let ux = 1, uz = 0;
   if (s > 0.3) { ux = o.vx / s; uz = o.vz / s; } else if (ws > 1e-3) { ux = tx / ws; uz = tz / ws; }
-  let l = (dx * ux + dz * uz) / M.tau, c = (dz * ux - dx * uz) / M.tau;
+  const tau = M.tau * (K.tau || 1);
+  let l = (dx * ux + dz * uz) / tau, c = (dz * ux - dx * uz) / tau;
   const lat = M.lat * K.lat;
   if (l > 0) {
-    let go = M.go * K.go * Math.max(M.goMin, 1 - Math.pow(s / M.goTop, M.goPow));
+    let go = M.go * K.go * Math.max(M.goMin, 1 - Math.pow(s / (M.goTop * (K.topo || 1)), M.goPow));
     // Sair de lado ou de costas rende menos: o corpo ainda está se virando.
     if (!K.livre && ws > 0.3) {
       const a = (Math.cos(o.facing) * tx + Math.sin(o.facing) * tz) / ws;
@@ -58,6 +79,7 @@ export function avanca(o, tx, tz, K, dt) {
 // rumo pedido tanto quanto a velocidade deixa (rápido, quase nada; freando para
 // a meia-volta, já de lado; quase parado, todo). null = fica como está.
 export function rumoDe(o, tx, tz) {
+  if (o.travado) return o.rosto; // (com a bola, sem virar o corpo: modos.js)
   const s = Math.hypot(o.vx, o.vz), ws = Math.hypot(tx, tz);
   if (ws < 0.4) return s > 0.9 ? Math.atan2(o.vz, o.vx) : null;
   const wa = Math.atan2(tz, tx);
@@ -79,7 +101,7 @@ export function gira(o, alvo, k, dt, teto = 0, passo = M.yawStep * k) {
   if (alvo !== null) {
     let e = angleDiff(o.facing, alvo);
     if (Math.abs(e) > 2.6 && Math.abs(o.w) > 1 && o.w * e < 0) e += Math.sign(o.w) * TAU; // (não desiste no meio da volta)
-    const top = teto || (M.yaw + (M.yawTop - M.yaw) * smoothstep(2, 8.3, Math.hypot(o.vx, o.vz))) * k;
+    const top = teto || (M.yaw + (M.yawTop - M.yaw) * smoothstep(1.8, 7.7, Math.hypot(o.vx, o.vz))) * k;
     wd = clamp(e * M.yawK, -top, top);
   }
   o.w += clamp((wd - o.w) * (1 - Math.exp(-dt / M.yawT)), -passo, passo);
@@ -87,9 +109,10 @@ export function gira(o, alvo, k, dt, teto = 0, passo = M.yawStep * k) {
 }
 
 // Velocidade de quem ainda tem d metros até o lugar onde quer chegar a vf m/s:
-// a que ainda dá para frear andando, contando o atraso do corpo.
-export function chegada(d, vf = 0) {
-  const b = M.arrive, e = b * (M.tau + M.resp);
+// a que ainda dá para frear andando, contando o atraso do corpo. u: a pressa dele
+// (sem pressa, começa a frear bem antes).
+export function chegada(d, vf = 0, u = 1) {
+  const b = C.arrive + (M.arrive - C.arrive) * u, e = b * (M.tau * (C.tau + (1 - C.tau) * u) + M.resp);
   return Math.sqrt(e * e + 2 * b * d + vf * vf) - e * (vf > 0 ? Math.max(0, 1 - vf / 4) : 1);
 }
 

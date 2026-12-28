@@ -1,0 +1,59 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>quadras</title>
+<!-- Bancada das quadras: a partida IA contra IA na cena do jogo, sem menu, placar nem som.
+     tools/quadras.html?teste&campo=golzinho@rua&hora=tarde&q=high&semente=7
+     No console: B.troca('mano@rua', 'noite') · B.hora('tarde') · B.anda(5) segundos, quadro a quadro ·
+     B.vista('tv' | 'perto' | 'apresenta' | [[x, y, z], [x, y, z], fov]) · B.custo() · B.memoria() · B.foto('nome') -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<style>body{margin:0;background:#222;overflow:hidden}canvas{display:block}</style></head><body><script type="module">
+import * as THREE from 'three';
+import { createStage, BroadcastCamera } from '../src/render/stage.js';
+import { PlayerView, BallView } from '../src/render/actors.js';
+import { retireBody } from '../src/render/anim/body/index.js';
+import { Match, IDLE_INPUT } from '../src/sim/match.js';
+import { campoDe } from '../src/data/campos.js';
+
+const erros = [], grita = console.error; console.error = (...a) => { const t = a.map(String).join(' ').replace(/\s+/g, ' ').slice(0, 260); if (!erros.includes(t)) erros.push(t); grita(...a); };
+const P = new URLSearchParams(location.search), DT = 1 / 60, espera = (ms) => new Promise((r) => setTimeout(r, ms));
+const stage = createStage(), cam = new BroadcastCamera(stage.camera); stage.autoQuality = false; stage.setQuality(P.get('q') || 'high');
+const KITS = [{ shirt: 0xd8402f, shorts: 0xf3efe4, socks: 0xd8402f, gk: 0xe8c53a, accent: 0xf3efe4 }, { shirt: 0x2456a6, shorts: 0x14233f, socks: 0xf3efe4, gk: 0x3fa06a, accent: 0xf3efe4 }];
+let m = null, views = [], bola = null, vista = null, N = {}, holdW = 0; const eventos = [];
+
+function partida(campo, seed) {
+  for (const v of views) { stage.scene.remove(v.root); retireBody(v); } if (bola) { stage.scene.remove(bola.mesh); bola.mesh.geometry.dispose(); bola.mesh.material.dispose(); }
+  m = new Match({ campo, demo: true, seed, duration: 600 }); PlayerView.match = m; cam.usaCampo(campo); stage.turf.clear();
+  views = m.players.map((p) => { const v = new PlayerView(stage.scene, p); v.setKit(KITS[p.team], p.role === 'GK'); return v; }); bola = new BallView(stage.scene, m.ball); stage.crowd.setTeams(KITS[0], KITS[1]); B.m = m; B.views = views; B.bola = bola;
+}
+async function troca(id, hora = '', seed = +(P.get('semente') || 7)) {
+  const campo = campoDe(id), t = performance.now(); await stage.usaCampo(campo, hora); const ms = Math.round(performance.now() - t); partida(campo, seed); quadro(DT); return { id, hora: stage.quadra()?.hora, ms, ...stage.quadra()?.medidas };
+}
+// Um quadro: a simulação, os bonecos, a rede, o chão, a câmera e o desenho, na ordem da partida (app/session.js).
+function quadro(dt = DT, desenha = true) {
+  if (dt > 0) { m.step(dt, IDLE_INPUT); for (const e of m.events) { eventos.push(e.type); stage.crowd.event(e); if (e.type === 'goal') stage.crowd.celebrate(e.team); } m.events.length = 0; }
+  for (const v of views) v.update(1, dt, false, v.p === m.owner, m.ball); bola.update(1, dt);
+  const b = m.ball, bp = bola.mesh.position; Object.assign(N, { x: bp.x, y: bp.y, z: bp.z, vx: b.vx, vy: b.vy, vz: b.vz });
+  stage.nets.update(dt, N, bola.mesh, views); stage.ballShadow.update(bp.x, bp.y, bp.z); stage.turf.update(dt, views, b, 0); cam.update(bp.x, bp.z, dt, {}); stage.crowd.update(dt, 0.4); if (vista) olha(vista); if (desenha) stage.render();
+}
+function olha([p, l, f = 36]) { const c = stage.camera; c.fov = f; c.position.set(...p); c.lookAt(...l); c.updateProjectionMatrix(); c.updateMatrixWorld(true); }
+// Vistas prontas, pelas medidas da quadra. 'tv' devolve a câmera da partida.
+const VISTAS = { tv: () => null, perto: (C) => [[-C.halfLength + 6, 2.7, C.halfWidth + 1.6], [C.halfLength * 0.6, 1.2, -C.halfWidth * 0.4], 42], gol: (C) => [[C.halfLength - 4.5, 1.5, 2.2], [C.halfLength + 0.4, 0.8, 0], 40], apresenta: (C) => [[-C.halfLength * 0.9, 3.0, C.halfWidth * 0.92], [C.halfLength * 0.55, 2.4, -C.halfWidth], 50] };
+function poeVista(v) { const antes = vista; vista = typeof v === 'string' ? VISTAS[v](stage.campo()) : v; if (antes && !vista) { stage.camera.fov = 36; stage.camera.updateProjectionMatrix(); cam.cut = true; } return !!vista; }
+// Avança seg segundos; desenha só o último quadro (e um a cada `cada`), para ir depressa.
+async function anda(seg, cada = 20) { const n = Math.round(seg / DT); for (let i = 1; i <= n; i++) { quadro(DT, i === n || i % cada === 0); if (i % 60 === 0) await espera(0); } return { t: +m.time?.toFixed?.(1), placar: m.score?.slice(), bola: [m.ball.x, m.ball.y, m.ball.z].map((v) => +v.toFixed(2)) }; }
+const imagem = () => new Promise((r) => { stage.render(); stage.renderer.domElement.toBlob(r, 'image/png'); });
+async function foto(nome) { const b = await imagem(); await fetch('/salva/' + nome + '.png', { method: 'POST', body: b }); return b.size; }
+// Placa (relógio dela), processador e conta de desenhos por qualidade.
+async function custo(qs = ['low', 'medium', 'high'], n = 24, soCena = false) {
+  const gl = stage.renderer.getContext(), T = gl.getExtension('EXT_disjoint_timer_query_webgl2'), o = {}, antes = stage.quality(), some = soCena ? [...views.map((v) => v.root), bola.mesh] : []; for (const x of some) x.visible = false;
+  for (const q of qs) {
+    stage.setQuality(q); for (let i = 0; i < 8; i++) stage.render(); gl.finish(); const Q = [], cpu = [];
+    for (let i = 0; i < n; i++) { const k = gl.createQuery(); gl.beginQuery(T.TIME_ELAPSED_EXT, k); const t = performance.now(); stage.render(); cpu.push(performance.now() - t); gl.endQuery(T.TIME_ELAPSED_EXT); Q.push(k); gl.flush(); if (i % 6 === 5) await espera(5); }
+    const ms = []; for (const k of Q) { for (let i = 0; i < 100 && !gl.getQueryParameter(k, gl.QUERY_RESULT_AVAILABLE); i++) await espera(10); ms.push(gl.getQueryParameter(k, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(k); }
+    const meio = (l) => +l.sort((a, b) => a - b)[l.length >> 1].toFixed(2), I = stage.renderer.info; I.autoReset = false; I.reset(); stage.render(); o[q] = { gpu: meio(ms), cpu: meio(cpu), desenhos: I.render.calls, tri: I.render.triangles }; I.autoReset = true;
+  }
+  for (const x of some) x.visible = true; stage.setQuality(antes); return o;
+}
+const memoria = () => ({ ...stage.renderer.info.memory, programas: stage.renderer.info.programs.length });
+const B = window.B = { stage, THREE, cam, troca, hora: (h) => { stage.setTimeOfDay(h); quadro(0); return stage.quadra()?.hora; }, quadro, anda, vista: (v) => { poeVista(v); quadro(0); return true; }, foto, custo, memoria, eventos, erros, espera, pronto: false };
+B.abriu = await troca(P.get('campo') || 'golzinho@rua', P.get('hora') || ''); B.pronto = true;
+if (P.has('roda')) { const gira = () => { quadro(); requestAnimationFrame(gira); }; gira(); }
+</script></body></html>

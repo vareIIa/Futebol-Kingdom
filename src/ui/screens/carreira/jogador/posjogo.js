@@ -4,6 +4,7 @@
 import { esc, button, crest, fact, nameLines } from '../../../kit.js';
 import { themeOf, hex } from '../../../theme.js';
 import { teamOf, me, beats, change, gameLine, money, comma, plural, phaseOf } from '../pecas.js';
+import { eleNaSumula } from '../dupla/pecas.js';
 
 const WORD = { V: 'Vitória', E: 'Empate', D: 'Derrota' };
 const COUNT = [0.25, 1.05]; // s: a nota sobe de zero ao valor
@@ -17,24 +18,30 @@ function placeLines({ from, to }) {
   return !from || from === to ? [...ordinal(to), 'LUGAR'] : [to < from ? 'SUBIU PARA' : 'CAIU PARA', ...ordinal(to)];
 }
 
+// O placar com os escudos e quem marcou (f: a ficha do jogo).
+export function placarDoJogo(f) {
+  const side = (s, i) => `<div class="pos-time${i ? ' direita' : ''}">${crest(teamOf(s.id), 64)}<b>${esc(s.name)}</b></div>`;
+  // Um nome por linha, com todos os minutos dele: goleada não empurra o resto da folha.
+  const list = (i) => {
+    const by = new Map();
+    for (const g of f.goals) if (g.team === i) { const k = `${g.name}${g.own ? ' (contra)' : ''}`; by.set(k, [...(by.get(k) || []), `${g.min}’${g.vale > 1 ? ' (2)' : ''}`]); }
+    const all = [...by], shown = all.length > 4 ? all.slice(0, 3) : all;
+    return shown.map(([k, mins]) => `<li>${esc(k)} <span class="num">${mins.join(', ')}</span></li>`).join('') + (all.length > 4 ? `<li>e mais ${all.length - 3}</li>` : '');
+  };
+  return `<div class="pos-placar">${side(f.home, 0)}<p class="num"><b>${f.score[0]}</b><i>×</i><b>${f.score[1]}</b>${f.pens ? `<small>${f.pens[0]} a ${f.pens[1]} nos pênaltis</small>` : ''}</p>${side(f.away, 1)}
+    ${f.goals.length ? `<ul>${list(0)}</ul><span></span><ul class="direita">${list(1)}</ul>` : ''}</div>`;
+}
+// A nota subindo de zero ao valor ([data-nota]); p.t é o relógio da tela.
+export function sobeNota(p, root) {
+  const el = root.querySelector('[data-nota]'), k = Math.min(1, Math.max(0, (p.t - COUNT[0]) / (COUNT[1] - COUNT[0])));
+  if (el) el.textContent = comma(Number(el.dataset.nota) * (1 - (1 - k) ** 3));
+}
+
 export function registerAfter(flow, app, run) {
   const { K } = run;
   const own = (f) => (f.mine === 1 ? 1 : 0);
   const resultOf = (out) => { const i = own(out.fixture), [a, b] = [out.fixture.score[i], out.fixture.score[1 - i]], P = out.fixture.pens; return a > b ? 'V' : a < b ? 'D' : P ? (P[i] > P[1 - i] ? 'V' : 'D') : 'E'; };
   const pages = (out) => (out.table || (out.round && out.round.length) ? 2 : 1);
-
-  function scoreboard(f) {
-    const side = (s, i) => `<div class="pos-time${i ? ' direita' : ''}">${crest(teamOf(s.id), 64)}<b>${esc(s.name)}</b></div>`;
-    // Um nome por linha, com todos os minutos dele: goleada não empurra o resto da folha.
-    const list = (i) => {
-      const by = new Map();
-      for (const g of f.goals) if (g.team === i) { const k = `${g.name}${g.own ? ' (contra)' : ''}`; by.set(k, [...(by.get(k) || []), `${g.min}’`]); }
-      const all = [...by], shown = all.length > 4 ? all.slice(0, 3) : all;
-      return shown.map(([k, mins]) => `<li>${esc(k)} <span class="num">${mins.join(', ')}</span></li>`).join('') + (all.length > 4 ? `<li>e mais ${all.length - 3}</li>` : '');
-    };
-    return `<div class="pos-placar">${side(f.home, 0)}<p class="num"><b>${f.score[0]}</b><i>×</i><b>${f.score[1]}</b>${f.pens ? `<small>${f.pens[0]} a ${f.pens[1]} nos pênaltis</small>` : ''}</p>${side(f.away, 1)}
-      ${f.goals.length ? `<ul>${list(0)}</ul><span></span><ul class="direita">${list(1)}</ul>` : ''}</div>`;
-  }
 
   // ---------- folha 1: jogador ----------
 
@@ -44,7 +51,7 @@ export function registerAfter(flow, app, run) {
     const extra = [m.learned.length ? `Leva para o treino: ${m.learned.map((x) => `<b>${esc(x.label.toLowerCase())}</b> (${esc(x.amount)})`).join(', ')}.` : '', m.cash > 0 ? `Bônus de <b>${money(m.cash)}</b>.` : ''].filter(Boolean).join(' ');
     return `<div class="pos-numeros">${nums.map(([v, k]) => fact(k, v)).join('')}</div>
       ${m.objectives.length ? `<ul class="metas pos-metas">${m.objectives.map((o, i) => `<li class="${o.done ? 'feito' : 'nao'}" data-em="${(STAMP + i * STEP).toFixed(2)}"${o.done ? ' data-som="stamp"' : ''}><span class="caixa"></span><p><b>${esc(o.label)}</b></p>${o.done ? '<em class="cumprido">Cumprido</em>' : '<em class="falhou">Não deu</em>'}</li>`).join('')}</ul>` : ''}
-      <div class="estados">${change({ label: 'Confiança', from: m.trust[0], to: m.trust[1], at: 2 })}${change({ label: 'Torcida', from: m.fans[0], to: m.fans[1], at: 2.1 })}</div>${extra ? `<p class="aparte" data-em="2.4">${extra}</p>` : ''}`;
+      <div class="estados">${change({ label: 'Confiança', from: m.trust[0], to: m.trust[1], at: 2 })}${change({ label: 'Torcida', from: m.fans[0], to: m.fans[1], at: 2.1 })}</div>${eleNaSumula(run, out, 2.2)}${extra ? `<p class="aparte" data-em="2.4">${extra}</p>` : ''}`;
   }
   // ---------- folha 1: técnico ----------
 
@@ -70,25 +77,21 @@ export function registerAfter(flow, app, run) {
 
   const next = (p) => { if (p.page < pages(p.out)) { p.page++; p.t = 0; flow.draw(null); flow.dress(); flow.arrive(); } else run.step(); };
 
-  function count(p, root) {
-    const el = root.querySelector('[data-nota]'), k = Math.min(1, Math.max(0, (p.t - COUNT[0]) / (COUNT[1] - COUNT[0])));
-    if (el) el.textContent = comma(Number(el.dataset.nota) * (1 - (1 - k) ** 3));
-  }
-
   flow.add('car-pos-jogo', {
     enter: (p) => {
-      if (p.out.tryout) { flow.replace('car-peneira-resultado', { out: p.out }); return; }
+      const outra = p.out.tryout ? 'car-peneira-resultado' : p.out.rua ? 'car-rua-fim' : null; // peneira e jogo de bairro têm a folha deles
+      if (outra) { flow.replace(outra, { out: p.out }); return; }
       p.page = p.page || 1; p.t = 0;
     },
     render: (p) => {
       const { out } = p, f = out.fixture, m = out.me, res = resultOf(out), last = p.page >= pages(out), T = themeOf(run.team);
       const nota = m && m.played ? `<div class="pos-nota"><b class="num" data-nota="${m.line.rating}"></b><span>${m.best ? 'melhor em campo' : 'sua nota'}</span></div>` : '';
       return `<section class="tela tela-pos pos-${p.page}${nota ? '' : ' pos-sem-nota'}"><div class="pos-cartaz"><p class="tira papel"><b>${WORD[res]}</b> ${esc([f.comp.name, phaseOf(f)].filter(Boolean).join(', '))}</p>${p.page === 1 ? `${nota}<p class="pos-frase">${esc(m ? m.headline : out.news.length ? out.news[out.news.length - 1].text : '')}</p>` : ''}</div>
-        <article class="folha papel pos-folha" style="--clube:${hex(T.main)}">${p.page === 1 ? scoreboard(f) + (m ? mineSheet(out) : bossSheet(out)) : roundSheet(out)}
+        <article class="folha papel pos-folha" style="--clube:${hex(T.main)}">${p.page === 1 ? placarDoJogo(f) + (m ? mineSheet(out) : bossSheet(out)) : roundSheet(out)}
           ${button({ id: 'next', act: 'next', label: last ? 'Seguir' : 'Ver a rodada', strong: true, first: true, ok: 'Seguir', cls: 'botao-cheio' })}</article></section>`;
     },
-    mount: (p, el) => { beats(p, 0, el); count(p, el); },
-    tick: (dt, p) => { if ((flow.wipe && !flow.wipe.done) || p.t > 3.5) return; beats(p, dt, flow.box, (s) => flow.play(s)); count(p, flow.box); },
+    mount: (p, el) => { beats(p, 0, el); sobeNota(p, el); },
+    tick: (dt, p) => { if ((flow.wipe && !flow.wipe.done) || p.t > 3.5) return; beats(p, dt, flow.box, (s) => flow.play(s)); sobeNota(p, flow.box); },
     act: { next: (_, p) => next(p) },
     start: (p) => next(p), startLabel: 'Seguir',
     back: () => run.step(), backLabel: 'Pular',

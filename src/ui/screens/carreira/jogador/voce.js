@@ -23,13 +23,14 @@ export const selfTab = ({ flow, run, K }) => {
             <div><dt>Seleção</dt><dd>${m.caps.apps ? plural(m.caps.apps, 'jogo', 'jogos') : nat.national ? `${nat.national.place}º na fila, ${nat.national.spots} vagas` : 'Fora do radar'}</dd></div><div><dt>Jeito</dt><dd>${esc(m.persona.label)}</dd></div></dl></div>`;
     },
     evolucao(m) {
-      const pts = m.curve.map((x) => x[2]), s = m.season, first = m.curve[0];
+      const pts = m.curve.map((x) => x[2]), s = m.season, first = m.curve[0], b = m.past.length < 6 ? m.base : null; // o que fez no bairro, enquanto couber
       const rows = m.past.slice().reverse().slice(0, 6).map((l) => `<tr><td>${l.year}</td><td class="t-clube">${crest(teamOf(l.club), 24)}<span>${esc(l.clubName)}</span></td><td>${l.age}</td><td>${l.apps}</td><td>${l.goals}</td><td>${l.assists}</td><td>${l.apps ? comma(l.avg, 2) : '–'}</td><td><b>${l.ovr}</b></td></tr>`).join('');
       const wins = [...m.titles.map((x) => `${x.label}, ${x.year}`), ...m.awards.map((x) => `${x.label}, ${x.year}`)];
       return `<div class="dossie-evolucao"><div class="linha-fatos">${fact('nota agora', m.player.ovr)}${fact('jogos no ano', s.apps)}${fact('gols', s.goals)}${fact('passes para gol', s.assists)}${fact('média', s.apps ? comma(s.avg, 2) : '–')}</div>
         ${trend({ points: pts, from: first ? String(first[0]) : '', to: 'hoje', height: 8 })}
         <table class="anos"><thead><tr><th>Ano</th><th>Clube</th><th>Idade</th><th>Jogos</th><th>Gols</th><th>Passes</th><th>Média</th><th>Nota</th></tr></thead><tbody>
-          <tr class="agora"><td>${run.c.year}</td><td class="t-clube">${crest(run.team, 24)}<span>${esc(run.team.name)}</span></td><td>${m.player.age}</td><td>${s.apps}</td><td>${s.goals}</td><td>${s.assists}</td><td>${s.apps ? comma(s.avg, 2) : '–'}</td><td><b>${m.player.ovr}</b></td></tr>${rows}</tbody></table>
+          <tr class="agora"><td>${run.c.year}</td><td class="t-clube">${crest(run.team, 24)}<span>${esc(run.team.name)}</span></td><td>${m.player.age}</td><td>${s.apps}</td><td>${s.goals}</td><td>${s.assists}</td><td>${s.apps ? comma(s.avg, 2) : '–'}</td><td><b>${m.player.ovr}</b></td></tr>${rows}
+          ${b ? `<tr><td>${b.year}</td><td class="t-clube">${crest(teamOf('unidos'), 24)}<span>Bairro Novo</span></td><td>${b.age}</td><td>${b.apps}</td><td>${b.goals}</td><td>${b.assists}</td><td>${b.apps ? comma(b.avg, 2) : '–'}</td><td><b>${b.ovr}</b></td></tr>` : ''}</tbody></table>
         <p class="aparte">${wins.length ? esc(wins.slice(-4).join(' · ')) : 'O armário de taças ainda está vazio.'}</p></div>`;
     },
     metas(m) {

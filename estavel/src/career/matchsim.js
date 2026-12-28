@@ -5,6 +5,7 @@
 // S (só na memória, nunca salvo): { min, score, sides: [lado, lado], events, lances }
 // lado: { id, home, tac, auto, on: [ficha], bench: [jogador], gone: [ficha], subs }
 // ficha (rec): { p, id, slot, pos, from, to, e, day, st, sim, off }
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { ovrAt, slotsOf } from './positions.js';
 import { rngFrom, clamp, round, gauss, weighted, chance, int } from './rng.js';
 import { traitBonus } from './players.js';
@@ -29,12 +30,13 @@ const rec = (S, p, slot, pos, from) => ({ p, id: p.id, slot, pos, from, to: null
 
 // sides: [{ id, tactics, formation, slots: [jogador], bench: [jogador], auto }]
 // auto false: ninguém troca por ele (técnico humano ao vivo).
-// user (só no jogo do usuário): { duration, me: id do personagem, solo: controla só ele }.
+// hold e enter (de um lado): quem o técnico segura em campo, [id], e quem tem hora para entrar, [{ id, min }].
+// user (só no jogo do usuário): { duration, me: [id de cada personagem], solo: cada um controla só o seu }.
 export function openSim({ seed, sides, neutral = false, talk = false, derby = false, knockout = false, place = 'no estádio', user = null }) {
   const S = { user, place, r: rngFrom(seed), tr: rngFrom(seed ^ 0x5a17), min: 0, score: [0, 0], events: [], lances: talk ? [] : null, said: {}, neutral, derby, knockout, pens: null, shots: [0, 0] };
   S.sides = sides.map((s) => ({
     id: s.id, tac: s.tactics, form: s.formation, auto: s.auto !== false, bench: s.bench.slice(), gone: [], subs: 5, windows: [],
-    on: s.slots.map((p, i) => (p ? rec(S, p, i, slotsOf(s.formation)[i].pos, 0) : null)).filter(Boolean), hold: s.hold || null, enter: s.enter || null,
+    on: s.slots.map((p, i) => (p ? rec(S, p, i, slotsOf(s.formation)[i].pos, 0) : null)).filter(Boolean), hold: s.hold || [], enter: [].concat(s.enter || []),
   }));
   for (const T of S.sides) T.windows = [int(S.r, 54, 62), int(S.r, 65, 73), int(S.r, 76, 85)];
   power(S);
@@ -105,7 +107,7 @@ export function playTo(S, to) {
       if (chance(r, 0.17 / 90)) hurt(S, i);
       const drain = 0.31 * (1 + (T.tac.press - 0.5) * 0.4);
       for (const x of T.on) if (!x.off) x.e = Math.max(5, x.e - drain * (x.pos === 'GOL' ? 0.35 : 1.42 - x.p.attrs.stamina * 0.006));
-      if (T.enter && S.min >= T.enter.min) { bringOn(S, i, T.enter.id); T.enter = null; }
+      if (T.enter.length && S.min >= T.enter[0].min) { const L = T.enter; T.enter = []; for (const e of L) bringOn(S, i, e.id, L); }
       if (T.auto && T.windows.includes(S.min)) autoSubs(S, i);
     }
     if (S.lances) {
@@ -120,11 +122,11 @@ export function playTo(S, to) {
 
 function shot(S, i, push) {
   const r = S.r, T = S.sides[i], U = S.sides[1 - i];
-  const a = weighted(r, T.on.filter((x) => !x.off), (x) => SHOOT[x.pos] * (x.p.attrs.shooting / 60) ** 1.2);
+  const a = weighted(r, T.on.filter((x) => !x.off), (x) => SHOOT[x.pos] * Math.pow(x.p.attrs.shooting / 60, 1.2));
   const gk = U.on.find((x) => x.pos === 'GOL' && !x.off);
   if (!a) return;
   S.shots[i]++; a.st.shots++;
-  const b = chance(r, 0.74) ? weighted(r, T.on.filter((x) => x !== a && !x.off), (x) => PASS[x.pos] * ((x.p.attrs.passing + x.p.attrs.vision) / 125) ** 1.4) : null;
+  const b = chance(r, 0.74) ? weighted(r, T.on.filter((x) => x !== a && !x.off), (x) => PASS[x.pos] * Math.pow((x.p.attrs.passing + x.p.attrs.vision) / 125, 1.4)) : null;
   if (b) b.st.keyPasses++;
   const skill = Math.exp((a.p.attrs.shooting * 0.7 + a.p.attrs.composure * 0.3 - T.att - 4) / 55);
   const wall = gk ? Math.exp(-(gk.p.attrs.reflexes - U.def) / 70) : 2.2;
@@ -212,10 +214,10 @@ export function subIn(S, i, outId, inId) {
 export function retactic(S, i, tactics) { S.sides[i].tac = tactics; power(S); }
 
 // Entrada combinada (o personagem do usuário saindo do banco): sai alguém do setor dele.
-function bringOn(S, i, id) {
+function bringOn(S, i, id, juntos) {
   const T = S.sides[i], p = T.bench.find((q) => q.id === id);
   if (!p) return;
-  const x = T.on.filter((q) => !q.off && q.pos !== 'GOL').sort((a, b) => ovrAt(p, b.pos) - ovrAt(p, a.pos) || a.e - b.e)[0];
+  const x = T.on.filter((q) => !q.off && q.pos !== 'GOL' && !juntos.some((e) => e.id === q.id)).sort((a, b) => ovrAt(p, b.pos) - ovrAt(p, a.pos) || a.e - b.e)[0];
   if (x) doSub(S, i, x, p);
 }
 function autoSubs(S, i) {
@@ -225,9 +227,9 @@ function autoSubs(S, i) {
     for (const x of T.on) {
       if (x.off || x.pos === 'GOL' || x.from > S.min - 15) continue;
       const p = bestFor(T, x.pos);
-      if (!p || p.id === (T.enter && T.enter.id)) continue;
+      if (!p || T.enter.some((e) => e.id === p.id)) continue;
       const fresh = ovrAt(p, x.pos) * (0.8 + 0.2 * clamp(p.energy / 62, 0, 1));
-      const g = fresh - effOf(x) + (62 - x.e) * 0.16 + (x.st.yellow ? 1.6 : 0) + gauss(S.r) * 1.5 + 2 - (x.id === T.hold ? 2.6 + x.st.goals * 2 : 0);
+      const g = fresh - effOf(x) + (62 - x.e) * 0.16 + (x.st.yellow ? 1.6 : 0) + gauss(S.r) * 1.5 + 2 - (T.hold.includes(x.id) ? 2.6 + x.st.goals * 2 : 0);
       if (g > gain) { gain = g; best = [x, p]; }
     }
     if (best) doSub(S, i, best[0], best[1]);
@@ -327,10 +329,10 @@ function finish(S, x, share, res, mean) {
   const U = S.user;
   if (!U) return q;
   // full: o que ele fez na medida de noventa minutos (volume.js), para treino e prática.
-  const own = x.id === U.me, solo = own && U.solo, { minutes, goals, assists, shots, onTarget, passesOk, keyPasses, tackles, interceptions, dribbles, distance } = q;
+  const own = U.me.includes(x.id), solo = own && U.solo, { minutes, goals, assists, shots, onTarget, passesOk, keyPasses, tackles, interceptions, dribbles, distance } = q;
   q.full = { minutes, goals, assists, shots, onTarget, passes, passesOk, keyPasses, tackles, interceptions, dribbles, distance };
   // Jogo do personagem, ou com um trecho jogado: a tabela inteira sai na medida do campo.
-  if (U.me || S.played) Object.assign(q, toField(q, x.pos, U.duration, solo, r));
+  if (U.me.length || S.played) Object.assign(q, toField(q, x.pos, U.duration, solo, r));
   if (!x.pl) return q;
   // Parte jogada de verdade: soma as contagens e pondera a nota pelos minutos.
   const f = fromField(x.pl, x.pos, U.duration, solo);
@@ -338,6 +340,7 @@ function finish(S, x, share, res, mean) {
   const y = x.pl, m = (q.minutes + (y.minutes || 0)) || 1;
   const rating = round(((q.minutes ? q.rating * q.minutes : 0) + (y.rating || 6) * (y.minutes || 0)) / m, 1);
   for (const key of ['minutes', 'goals', 'assists', 'shots', 'onTarget', 'passes', 'passesOk', 'keyPasses', 'tackles', 'interceptions', 'dribbles', 'fouls', 'saves', 'conceded']) q[key] = q[key] + (y[key] || 0);
+  for (const o of [q, q.full]) o.minutes = Math.min(90, o.minutes); // cada parte arredonda o seu minuto
   q.distance = round(q.full.distance, 1); q.rating = rating;
   q.yellow = Math.min(1, q.yellow + (y.yellow || 0)); q.red = Math.min(1, q.red + (y.red || 0));
   return q;

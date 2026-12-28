@@ -1,7 +1,9 @@
 // IA de quem tem a bola: chutar, cruzar, passar, driblar, conduzir ou proteger, e o
 // pedido de bola do jogador da carreira. As opções de passe estão em ai-pass.js; o
 // que fazem os companheiros sem ela, em ai-attack.js e ai-runs.js.
-import { PITCH, PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP, SOLO } from '../config.js';
+import { CAMPO, HL, HW, GHW, ALCANCE, QUADRA } from './campo.js';
 import { angleDiff, clamp, distPointSeg } from './util.js';
 import { attackDir } from './sides.js';
 import { postureOf, senseOf } from './tactics.js';
@@ -10,31 +12,31 @@ import { runComing } from './ai-runs.js';
 import { bestPass, clear, crossFor, crowdAt, giveCross, givePass, giveThrough, laneTo, runnerFor, seekSolo, switchPlay } from './ai-pass.js';
 import { SKILLS, escolherDribleIA, vontadeDeDriblar, anguloRelativo } from './skills.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, GHW = PITCH.goalHalfWidth;
 
 // ---------- pedidos do jogador da carreira (solo.js) ----------
 // p tem a bola e o jogador pediu: atende se dá, na hora. A confiança (nota do
 // jogo) diz quanto risco o time aceita por ele. Enquanto não dá, segue jogando
 // virado para o lado dele; o motivo da recusa fica no pedido. true: atendeu.
-function answerAsk(m, p) {
-  const a = m.ask, h = m.controlled;
-  if (!a || !h || p.team !== h.team || a.age < SOLO.hear || !m.ballInReach(p) || m.deadBall === 'penalty') return false;
-  const dir = attackDir(p.team), trust = m.soloTrust();
+function answerAsk(m, p, u, chuta) {
+  const a = u.ask, h = u.controlled;
+  if (!a || !h || a.age < SOLO.hear || !m.ballInReach(p) || m.deadBall === 'penalty') return false;
+  const dir = attackDir(p.team), trust = m.soloTrust(u);
   const no = (why, bad = false) => { a.why = why; a.bad = bad; return false; };
   const yes = () => {
     if (!p.kick) return false;
-    m.ask = null;
-    m.events.push({ type: 'ask', ok: true, kind: a.kind, id: h.id, by: p.id });
+    u.ask = null;
+    m.events.push({ type: 'ask', ok: true, kind: a.kind, id: h.id, by: p.id, user: u.n });
     return true;
   };
   if (a.kind === 'shoot') {
     const dGoal = Math.hypot(dir * HL - p.x, p.z);
-    if (dGoal > SOLO.shootMax * (0.75 + 0.35 * trust) || Math.abs(p.z) > 19) return no('longe', dGoal > SOLO.shootMax * 1.3);
+    const R = SOLO.shootMax * ALCANCE;
+    if (dGoal > R * (0.75 + 0.35 * trust) || Math.abs(p.z) > 19 || (CAMPO.zona && p.x * dir < HL - CAMPO.zona)) return no('longe', dGoal > R * 1.3);
     if (faceGoal(m, p, dGoal)) return no('girando');
-    aiShoot(m, p, dGoal, false);
+    chuta(m, p, dGoal);
     return yes();
   }
-  const d = Math.hypot(h.x - p.x, h.z - p.z), off = h.x * dir > m.offLine[p.team] + 0.3;
+  const d = Math.hypot(h.x - p.x, h.z - p.z) / ALCANCE, off = h.x * dir > m.offLine[p.team] + 0.3;
   if (m.deadBall === 'throwin' && d > m.throwRange(p) * 0.9) return no('longe');
   if (off && m.deadBall !== 'throwin' && m.deadBall !== 'corner') return no('impedido', true);
   if (a.kind === 'through') {
@@ -55,7 +57,7 @@ function answerAsk(m, p) {
   return yes();
 }
 
-function nearestOpponent(m, p) {
+export function nearestOpponent(m, p) {
   let best = null, bd = Infinity;
   for (const q of m.players) {
     if (q.team === p.team || q.sentOff) continue;
@@ -68,7 +70,7 @@ function nearestOpponent(m, p) {
 // De costas para o gol o chute sai para onde ele está virado (kicks.js):
 // metade dos chutes da IA saía para trás. Primeiro gira com a bola para o gol e
 // decide de novo logo depois. true: está girando.
-function faceGoal(m, p, dGoal) {
+export function faceGoal(m, p, dGoal) {
   const gx = attackDir(p.team) * HL, gl = dGoal || 1;
   if ((Math.cos(p.facing) * (gx - p.x) - Math.sin(p.facing) * p.z) / gl >= AP.aiShotFacing) return false;
   rumo(p, (gx - p.x) / gl, -p.z / gl); p.aiPasso = 1; p.aiT = Math.min(p.aiT, AP.aiTurnT);
@@ -128,7 +130,7 @@ function setPiece(m, p, dGoal) {
 // Situação do lance para escolherDribleIA: o marcador mais perto (fora o
 // goleiro) em relação ao corpo de quem tem a bola, a velocidade, o lado com
 // espaço e se está em zona de chute.
-function dribbleSit(m, p, dGoal) {
+export function dribbleSit(m, p, dGoal) {
   let q = null, d = 4.5;
   for (const o of m.players) {
     if (o.team === p.team || o.role === 'GK' || o.sentOff) continue;
@@ -167,7 +169,7 @@ function dribbleSit(m, p, dGoal) {
   }
   for (const s of [-1, 1]) if (Math.abs(p.z + rz * s * 4) > HW - 2.5) busy[s > 0 ? 1 : 0] += 2;
   const ladoLivre = Math.abs(busy[1] - busy[0]) < 0.25 ? 0 : busy[1] < busy[0] ? 1 : -1;
-  return { marcador, dist: d, vel: p.speed, ang, ladoLivre, gol: dGoal < 26 && Math.abs(p.z) < 18, q, girar, crowd: Math.min(busy[0], busy[1]) };
+  return { marcador, dist: d, vel: p.speed, ang, ladoLivre, gol: dGoal < 26 * ALCANCE && Math.abs(p.z) < 18, q, girar, crowd: Math.min(busy[0], busy[1]) };
 }
 
 // Peso da situação na vontade: marcador fechando o caminho é a hora do drible;
@@ -191,8 +193,8 @@ function dribbleFit(m, p, sk, zone, wing, sit) {
   return f;
 }
 
-// Tenta um drible que sirva ao lance. Devolve true se começou.
-function tryDribble(m, p, L, sit, zone, wing, escape = false) {
+// Tenta um drible que sirva ao lance. mais: quanto a vontade cresce (×). Devolve true se começou.
+export function tryDribble(m, p, L, sit, zone, wing, escape = false, mais = 1) {
   if (!sit || p.skillCd > 0 || m.time < (p.aiSkillNext || 0)) return false;
   const lvl = m.levels[p.team];
   // Vontade: por nível e estrelas (skills.js), mais o peso das estrelas (o de 1
@@ -200,11 +202,11 @@ function tryDribble(m, p, L, sit, zone, wing, escape = false) {
   // dribla sem o drible certo; saída congestionada desanima). Pressionado e sem
   // passe, o drible é a saída: a zona pesa menos.
   const zw = escape ? Math.max(AP.aiDribZone[zone], AP.aiDribEscape) * AP.aiDribPress : AP.aiDribZone[zone];
-  let want = vontadeDeDriblar(p.stars, lvl) * L.aiDrib * (AP.aiDribStars[p.stars] ?? 1) * zw
+  let want = mais * vontadeDeDriblar(p.stars, lvl) * L.aiDrib * (AP.aiDribStars[p.stars] ?? 1) * zw
     * SIT_WANT[sit.girar ? 'costas' : sit.marcador];
   if (sit.crowd > 1.2) want *= AP.aiDribCrowd;
   if (m.rng() >= want) return false;
-  if (sit.girar && bestPass(m, p)) return false; // de costas, com passe: toca (o giro é para quando não há)
+  if (sit.girar && !QUADRA && bestPass(m, p)) return false; // de costas, com passe: toca (o giro é para quando não há)
   // Craque de costas, colado: o chapéu de costas antes do giro.
   const first = sit.girar ? escolherDribleIA({ ...sit, marcador: 'costas' }, p.stars, lvl, m.rng, p.aiLastSkill || null) : null;
   for (let k = 0; k < 4; k++) {
@@ -258,7 +260,7 @@ function presser(m, p) {
 
 // ---------- condução ----------
 // Rumo que ele quer (aiTx, aiTz); o comando (aiDx, aiDz) gira até lá em curva.
-function rumo(p, x, z) { p.aiTx = x; p.aiTz = z; }
+export function rumo(p, x, z) { p.aiTx = x; p.aiTz = z; }
 
 const LEQUE = [0, 0.25, -0.25, 0.5, -0.5, 0.85, -0.85, 1.25, -1.25];
 
@@ -315,23 +317,20 @@ function conduz(m, p, dt, solto) {
   m.steer(p, p.aiDx, p.aiDz, PASSO[p.aiPasso] * PLAYER.dribbleFactor, dt);
 }
 
-export function onBall(m, p, dt) {
+// Um passo de quem tem a bola. cabeca: { recebeu, decide, chuta }, a do campo (aqui) ou a da
+// quadra (quadra.js); S: o estado do time que ela usa.
+export function comBola(m, p, dt, cabeca, S) {
   p.aiT -= dt;
-  const L = m.levelOf(p.team), dir = attackDir(p.team), S = shapeOf(m, p.team), rx = p.x * dir;
+  const L = m.levelOf(p.team), dir = attackDir(p.team), rx = p.x * dir;
   if (p.aiExitT > 0) p.aiExitT -= dt;
   if (p.aiTx === undefined) { rumo(p, dir, 0); p.aiPasso = 1; } // primeira bola dele, e já de bola parada
   // Recebeu: já dominou saindo para o espaço, e decide logo. O nível decide quão
   // logo, e com que frequência ele já sabia o que ia fazer (aiLeu).
   if (m.time - (m.ownSince || 0) < 0.02 && !m.deadBall) {
-    const n = nearestOpponent(m, p);
-    p.aiT = Math.min(p.aiT, n.dist < 4 ? L.aiRecv : L.aiRecv + 0.1);
     p.aiExitT = 0; p.aiSkillAt = 0; p.aiSkillEsp = false; p.aiEspera = 0; p.aiAte = 0;
-    p.aiLeu = m.rng() < AP.readAhead * senseOf(m, p.team);
-    p.aiCorta = m.rng() < AP.cutIn;
-    const [ox, oz] = objetivo(m, p, dir, rx);
-    p.aiPasso = escolheRumo(m, p, ox, oz, false) > 7 ? 2 : 1;
+    cabeca.recebeu(m, p, S, dir, L);
   }
-  if (m.ask && !p.kick && p.action === 'none' && answerAsk(m, p)) return;
+  if (!p.kick && p.action === 'none' && m.hum[p.team].some((u) => answerAsk(m, p, u, cabeca.chuta))) return;
   afterDribble(m, p, dir);
   // Marcador chegando para o bote: não espera a próxima decisão (o bote em cima
   // de quem só conduz quase sempre ganha). O nível decide quão rápido percebe.
@@ -339,7 +338,7 @@ export function onBall(m, p, dt) {
   if (p.aiT <= 0 && m.ballInReach(p) && !p.kick) { // só decide com a bola no pé e sem chute armado
     p.aiT = L.think; p.aiDecAt = m.time;
     p.aiShield = 0;
-    if (decide(m, p, L, S, dir, rx)) return;
+    if (cabeca.decide(m, p, L, S, dir, rx)) return;
   }
   // Bola fora do pé (sobrou de um drible, de um toque ruim) e ele não está indo
   // para ela: vai buscar. Sem isto ficava parado com a bola a 1,5 m, sem decidir
@@ -361,6 +360,14 @@ export function onBall(m, p, dt) {
     }
   }
   conduz(m, p, dt, !p.aiPerto);
+}
+
+function recebeu(m, p, S, dir, L) {
+  p.aiT = Math.min(p.aiT, nearestOpponent(m, p).dist < 4 ? L.aiRecv : L.aiRecv + 0.1);
+  p.aiLeu = m.rng() < AP.readAhead * senseOf(m, p.team);
+  p.aiCorta = m.rng() < AP.cutIn;
+  const [ox, oz] = objetivo(m, p, dir, p.x * dir);
+  p.aiPasso = escolheRumo(m, p, ox, oz, false) > 7 ? 2 : 1;
 }
 
 // Uma decisão com a bola no pé. true: armou alguma coisa (ou começou um drible).
@@ -412,7 +419,7 @@ function decide(m, p, L, S, dir, rx) {
   const wing = Math.abs(p.z) > HW - 12 && rx > 0;
   const sit = p.feintT <= 0 ? dribbleSit(m, p, dGoal) : null;
   if (zone >= 2 && tryDribble(m, p, L, sit, zone, wing)) return true;
-  if (m.lock && T === 0 && seekSolo(m, p, dir)) return true;
+  if (seekSolo(m, p, dir)) return true;
 
   const [ox, oz] = objetivo(m, p, dir, rx);
   // Quem sabe driblar, no ataque e com o drible pronto, encara o marcador (vai para
@@ -445,3 +452,6 @@ function decide(m, p, L, S, dir, rx) {
   p.aiPasso = segura && livre < 9 ? 0 : (livre > 7 && (S.pronto > 0.4 || m.time < S.contra || rx < -10)) || (dist > 1.8 && livre > 4.5 && m.time < S.contra) ? 2 : dist > 6 && (S.frente >= 8 || S.pronto < 0.6) ? 0 : 1;
   return false;
 }
+
+const DO_CAMPO = { recebeu, decide, chuta: (m, p, dGoal) => aiShoot(m, p, dGoal, false) };
+export const onBall = (m, p, dt) => comBola(m, p, dt, DO_CAMPO, shapeOf(m, p.team));

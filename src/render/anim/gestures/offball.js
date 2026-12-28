@@ -9,7 +9,7 @@
 import { clamp } from '../../../sim/util.js';
 import { lerp, smooth } from '../rig.js';
 import { PlayerView } from '../view.js';
-import { REG, touchBody } from './celebrate.js';
+import { REG, touchBody } from './outros.js';
 import { aim } from './reach.js';
 import { clapHands, combHair, onFace, onHip, onSleeve, onThigh, pointTo, raised } from './hands.js';
 import { bend, reactPose } from './react.js';
@@ -52,7 +52,7 @@ const IDLES = {
     // Organiza: aponta o adversário mais perto, ou o espaço à frente.
     const q = v.idleQ, a = q ? Math.atan2(q.z - v.p.z, q.x - v.p.x) : v.p.facing + SG(i) * 0.6;
     const r = clamp(wrap(a - v.p.facing), -1.5, 1.5), j = r >= 0 ? 1 : 0, b = v.p.facing + r;
-    arm(t, j, w, 1.4, 0.3); pointTo(v, j, w, Math.cos(b), -0.06 + 0.1 * Math.max(0, Math.sin(T * 8)), Math.sin(b));
+    arm(t, j, w, 1.2, 0.5); pointTo(v, j, w, Math.cos(b), -0.12 + 0.1 * Math.max(0, Math.sin(T * 8)), Math.sin(b), -1, 0, 0.51);
     t.head = lerp(t.head, r * 0.9, w); t.twist -= r * 0.16 * w;
   } },
   rosto: { d: 1.5, walk: true, f(v, t, w, T, D, i) {
@@ -99,7 +99,7 @@ function idles(v, t, dt, calm, stopped, opp) {
     // Cansado: cintura e joelhos. Senão, a mania de cada um com um pouco de acaso.
     const list = p.role === 'GK' ? KEEPER : FIELD, tired = v.tiredW || 0;
     let name = v.rand() < tired * 0.85 ? (v.rand() < 0.55 || v.sp > 0.5 ? 'cintura' : 'joelhos')
-      : list[v.rand() < 0.35 ? v.style.idleBias % list.length : Math.floor(v.rand() * list.length)];
+      : list[v.rand() < 0.5 ? v.style.idleBias % list.length : Math.floor(v.rand() * list.length)];
     if (name === v.idleName0) name = list[Math.floor(v.rand() * list.length)];
     if (v.sp < 0.5 || IDLES[name].walk) {
       v.idleG = IDLES[name]; v.idleName = v.idleName0 = name; v.idleClock = 0; v.idleVar = v.rand(); v.idleI = v.rand() < v.style.idleHand ? 1 : 0;
@@ -131,9 +131,9 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
   // (Fora do pique: do minuto 60 em diante pesa em quem tem menos fôlego; na carreira
   // vale também o desgaste, p.fit. Só o desenho: a simulação não muda.)
   const late = !M || p.role === 'GK' ? 0 : Math.max(smooth(60, 92, M.clock()) * clamp(1.15 - M.attr(p, 'stamina'), 0.2, 0.8), 0.8 * smooth(0.85, 0.5, p.fit)) * smooth(5, 2.6, v.sp);
-  const tired = free ? Math.max(smooth(0.55, 0.15, p.stamina) * (0.6 + 0.4 * smooth(6.5, 3, v.sp)), late) : 0;
+  const tired = free ? Math.max(smooth(0.55, 0.15, p.stamina) * (0.6 + 0.4 * smooth(6, 2.6, v.sp)), late) : 0;
   v.tiredW = (v.tiredW ?? tired) + (tired - (v.tiredW ?? tired)) * k(1.5);
-  const step = Math.sin(v.gait ? v.gait.lp : 0), walk = smooth(0.4, 1.1, v.sp) * (1 - smooth(2.3, 3.4, v.sp)) * off;
+  const step = Math.sin(v.gait ? v.gait.lp : 0), walk = smooth(0.4, 1.1, v.sp) * (1 - smooth(2.1, 3, v.sp)) * off;
   if (walk > 0.01) {
     const G = st.walk, w = walk;
     t.sway += 0.035 * G.roll * step * w; t.twist += 0.07 * G.roll * step * w;
@@ -149,7 +149,7 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
 
   // ---- ombros virados para a bola (o quadril já vem aberto da simulação) ----
   const tb = free && v.toBall !== undefined ? clamp(v.toBall, -1.7, 1.7) : 0;
-  const want = clamp(tb * 0.3, -0.38, 0.38) * smooth(0.6, 2, v.sp) * (1 - 0.6 * smooth(5.5, 8, v.sp)) * (1 - smooth(0.3, 0.8, Math.abs(v.up.q)));
+  const want = clamp(tb * 0.3, -0.38, 0.38) * smooth(0.6, 2, v.sp) * (1 - 0.6 * smooth(5, 7.5, v.sp)) * (1 - smooth(0.3, 0.8, Math.abs(v.up.q)));
   v.trkY = (v.trkY || 0) + (want - (v.trkY || 0)) * k(3.5);
   // (Só os ombros: o quadril e a cabeça ficam onde estão.)
   t.twist -= v.trkY; t.yawP -= 0.5 * v.trkY; t.head -= 0.5 * v.trkY;
@@ -158,58 +158,85 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
   const opp = nearOpp(p, 9);
   scan(v, dt, free, bd, opp);
 
+  // ---- pronto: com a bola viva por perto ninguém espera em pé como numa fila ----
+  // Joelhos soltos, tronco à frente, cotovelos dobrados, olho no jogo (o quadril baixo e o peso passando de
+  // uma perna para a outra são da locomoção, v.pronto).
+  const vivo = free && !p.mood && !stopped && p.role !== 'GK' && (!M || M.phase === 'play');
+  const pr = vivo ? smooth(32, 15, bd) : 0;
+  v.pronto = (v.pronto || 0) + (pr - (v.pronto || 0)) * k(pr > (v.pronto || 0) ? 4 : 1.1);
+  if (v.pronto > 0.01) {
+    const w = v.pronto * off * (1 - smooth(2, 3.4, v.sp)), q = 1 - 0.4 * v.wg;
+    t.lean -= 0.1 * q * w; t.nod += 0.08 * q * w; t.arco -= 0.04 * w; t.abd += 0.025 * q * w;
+    for (const S of ['L', 'R']) { t['el' + S] = lerp(t['el' + S], Math.max(t['el' + S], 0.7 + 0.6 * st.elbow), 0.9 * q * w); t['sh' + S] -= 0.04 * w; t['tw' + S] = lerp(t['tw' + S], 0.3, w); }
+  }
+
   // ---- marcando: base baixa, tronco à frente, braços prontos, pés vivos ----
   const poss = M ? M.possessionTeam() : -1;
-  const def = free && poss >= 0 && poss !== p.team && p.role !== 'GK' && !stopped && !p.mood ? smooth(26, 13, bd) * smooth(6.6, 4.6, v.sp) : 0;
+  const def = free && poss >= 0 && poss !== p.team && p.role !== 'GK' && !stopped && !p.mood ? smooth(26, 13, bd) * smooth(6, 4, v.sp) : 0;
   v.defW = (v.defW || 0) + (def - (v.defW || 0)) * k(4);
   if (v.defW > 0.01) {
     const w = v.defW, still = 1 - smooth(0.4, 1.4, v.sp);
-    t.drop += (0.035 + 0.006 * Math.sin(v.clock * 9 + p.id) * still) * w; t.lean -= 0.1 * w; t.nod += 0.07 * w;
-    t.abd += 0.14 * w; t.elL = lerp(t.elL, Math.max(t.elL, 0.7), w); t.elR = lerp(t.elR, Math.max(t.elR, 0.7), w); t.shL += 0.08 * w; t.shR += 0.08 * w;
+    t.drop += (0.035 + 0.02 * smooth(3.2, 1.9, v.sp) + 0.006 * Math.sin(v.clock * 9 + p.id) * still) * w; t.lean -= 0.1 * w; t.nod += 0.07 * w;
+    t.abd += 0.05 * w; t.elL = lerp(t.elL, Math.max(t.elL, 0.8), w); t.elR = lerp(t.elR, Math.max(t.elR, 0.8), w);
   }
 
   // ---- marcação colada: a mão encosta no atacante ----
   const mk = p.mark && free && !(M && M.owner === p.mark) ? p.mark : null;
   if (mk) v.mkQ = mk;
   const q = v.mkQ, dm = q ? Math.hypot(q.x - p.x, q.z - p.z) : 9;
-  v.markW = (v.markW || 0) + ((mk && dm < 1.35 ? 1 : 0) - (v.markW || 0)) * k(7);
-  if (v.markW > 0.01 && q) {
-    // No lado do corpo dele que está virado para cá.
-    const ux = (q.x - p.x) / (dm || 1), uz = (q.z - p.z) / (dm || 1), s = Math.cos(p.facing) * uz - Math.sin(p.facing) * ux, i = s >= 0 ? 1 : 0;
-    const w = v.markW * smooth(1.5, 1.0, dm);
-    arm(t, i, w, 0.9, 0.5);
-    touchBody(v, i, w, q, 1.2, Math.atan2(-uz, -ux) - q.facing);
-    t.drop += 0.02 * w;
+  // (Só bem perto, com o cotovelo dobrado: de mais longe era um braço esticado atrás do outro.)
+  // (E só em quem está na frente ou ao lado, com o braço desse lado: para trás das costas ele atravessava o corpo.)
+  const MA = v.markA || (v.markA = [0, 0]);
+  if (q && (mk || v.markW > 0.01)) {
+    const cf = Math.cos(p.facing), sf = Math.sin(p.facing), ux = (q.x - p.x) / (dm || 1), uz = (q.z - p.z) / (dm || 1), fr = smooth(-0.3, 0.1, cf * ux + sf * uz), s = cf * uz - sf * ux;
+    for (let i = 0; i < 2; i++) {
+      MA[i] += ((mk && dm < 1.05 ? fr * smooth(-0.1, 0.25, i ? s : -s) : 0) - MA[i]) * k(7);
+      const w = MA[i] * smooth(1.15, 0.8, dm);
+      if (!(w > 0.01)) continue;
+      arm(t, i, w, 0.5, 1.0);
+      touchBody(v, i, w, q, 1.08, Math.atan2(-uz, -ux) - q.facing); // no lado do corpo dele que está virado para cá
+      t.drop += 0.02 * w;
+    }
   }
+  v.markW = Math.max(MA[0], MA[1]);
 
   // ---- ajeitando-se para receber: corpo baixo e aberto, olho na bola ----
   const recv = free && M && M.passTarget === p && bd < 14;
   v.recvW = (v.recvW || 0) + ((recv ? 1 : 0) - (v.recvW || 0)) * k(5);
   if (v.recvW > 0.01) {
     const w = v.recvW;
-    t.drop += 0.03 * w; t.abd += 0.18 * w; t.lean -= 0.06 * w; t.nod += 0.05 * w;
+    t.drop += 0.03 * w; t.abd += 0.07 * w; t.lean -= 0.05 * w; t.nod += 0.05 * w;
   }
 
   // ---- pedir a bola: braço para cima, ou apontando onde quer (desmarque) ----
-  // (No desmarque é por instantes, cada vez de um jeito: quem corre precisa do braço. Quem
-  // acabou de tocar já mostrou onde quer: after.js.)
-  const run = p.runT > 0 || p.runCue, rt = p.runDur - p.runT + 0.13 * (p.id % 5), n = Math.floor(rt / 1.7);
-  const asks = run ? !(p.depT >= 0) && rt - 1.7 * n < 0.8 : !!(p.call || p.callShort);
-  if (asks && v.callW < 0.05) v.callK = run && v.sp > 4 ? (p.id * 5 + n * 3) % 4 : 3;
+  // (No desmarque é uma vez só, na saída, e nem toda vez: quem corre precisa do braço, e no pique
+  // não sobra nenhum. Quem acabou de tocar já mostrou onde quer: after.js.)
+  const run = p.runT > 0 || p.runCue, rt = p.runDur - p.runT + 0.13 * (p.id % 5);
+  // Parado ou no trote, um instante só: braço no alto, a mão baixa mostrando o pé, ou nem isso, só o olhar.
+  // (O companheiro que o jogador mandou pedir levanta o braço sempre.)
+  if (run && !v.runOn) { v.pede = v.rand() < 0.4; v.pedeK = Math.floor(v.rand() * 4); }
+  v.runOn = run;
+  const pede = !run && !!(p.call || p.callShort);
+  if (pede && !v.pedeOn) { const r = v.rand(); v.pedeT = 0; v.pedeP = p.cueHuman || r < 0.4 ? 3 : r < 0.75 ? 2 : -1; }
+  v.pedeOn = pede; v.pedeT = (v.pedeT || 0) + dt;
+  const asks = run ? v.pede && !(p.depT >= 0) && rt < 0.7 && v.sp < 5.8 : pede && v.pedeP > 0 && v.pedeT < 0.8;
+  if (asks && v.callW < 0.05) v.callK = !run ? v.pedeP : v.sp > 3 ? v.pedeK : 3;
   v.callW += ((free && asks && !p.mood ? 1 : 0) - v.callW) * k(9);
   if (v.callW > 0.01) {
     const w = v.callW, i = st.hand > 0 ? 1 : 0;
     if (v.callK < 3) {
       const a = Math.atan2(p.vz, p.vx), baixo = v.callK === 1, mao = v.callK === 2;
-      arm(t, i, w, baixo ? 1.05 : 1.3, 0.3);
-      pointTo(v, i, w, Math.cos(a), (baixo ? -0.6 : mao ? -0.3 : 0.02) + 0.08 * Math.sin(v.clock * 9), Math.sin(a), mao ? 1 : -1);
-    } else { const wv = Math.sin(v.clock * 7) * 0.05; arm(t, i, w, 2.6, 0.2); raised(v, i, w, 1.02, 0.12 + wv, 0.36 + wv); }
+      // (Cotovelo dobrado: correndo ninguém estica o braço inteiro.)
+      arm(t, i, w, baixo ? 0.8 : 1.0, 0.8);
+      pointTo(v, i, w, Math.cos(a), (baixo ? -0.7 : mao ? -0.45 : -0.2) + 0.08 * Math.sin(v.clock * 9), Math.sin(a), mao ? 1 : -1, 0, 0.47);
+    } else { const wv = Math.sin(v.clock * 7) * 0.05; arm(t, i, w, 2.3, 0.6); raised(v, i, w, 0.93, 0.16 + wv, 0.33 + wv); }
     t.nod += 0.08 * w;
   }
 
   // ---- reações e esperas ----
   const rw = reactPose(v, t, dt, free);
-  const calm = free && !p.mood && rw < 0.05 && !asks && !p.jockey && v.defW < 0.2 && v.sp < (stopped ? 3 : 2.3) && (stopped || bd > 14);
+  // (Antes de a bola sair, quem manda no corpo é o aquecimento: aquece.js.)
+  const calm = free && !p.mood && !(M && M.saida) && rw < 0.05 && !asks && !p.jockey && v.defW < 0.2 && v.sp < (stopped ? 3 : 2.3) && (stopped || bd > 14);
   return Math.max(idles(v, t, dt, calm, stopped, opp), v.sp < 0.6 ? rw * 0.8 : 0);
 }
 

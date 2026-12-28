@@ -7,11 +7,12 @@
 // Humor nunca atrapalha o jogo: acaba na hora em que o jogador é chamado (bola,
 // passe, perseguição, corrida). A exceção é 'caiu', de quem sofreu a falta e a bola
 // já está parada: ele fica no chão e levanta (o companheiro cobra).
-import { PITCH, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp, stepLength } from './util.js';
 import { attackDir } from './sides.js';
 
-const HL = PITCH.halfLength;
 const dist = (p, x, z) => Math.hypot(p.x - x, p.z - z);
 
 function set(m, p, mood, dur, x = m.ball.x, z = m.ball.z) {
@@ -34,8 +35,10 @@ export function moodTick(m, dt, e0) {
       p.action = 'none'; p.actionT = 0; p.mood = '';
       continue;
     }
+    // Esperando a saída (saida.js): vale até acabar, também para quem está com a bola.
+    if (m.saida) { if (p.moodT > p.moodDur || Math.hypot(p.tvx, p.tvz) > 1) p.mood = ''; continue; }
     const called = p === m.owner || p === m.passTarget || (m.phase === 'play' && !m.deadBall && (m.chasers[0] === p || m.chasers[1] === p))
-      || (p === m.controlled && Math.hypot(p.tvx, p.tvz) > 1) || (p.action !== 'none' && p.action !== 'queda' && p.action !== 'acro') || p.kickT > 0 || p.jockey
+      || (p.hum && Math.hypot(p.tvx, p.tvz) > 1) || (p.action !== 'none' && p.action !== 'queda' && p.action !== 'acro') || p.kickT > 0 || p.jockey
       || (p.moodT > 0.3 && Math.hypot(p.tvx, p.tvz) > (p.mood === 'boa' ? PLAYER.sprintSpeed * 0.9 : PLAYER.jogSpeed * 0.95));
     if (p.moodT > p.moodDur || called) p.mood = '';
   }
@@ -154,7 +157,7 @@ export function settle(m, dt) {
     if (s > 0.02) {
       const k = Math.max(0, s - (m.parada && !caiu ? 4.2 : 6.5) * dt) / s;
       p.vx *= k; p.vz *= k; p.tvx = 0; p.tvz = 0;
-      const lx = Math.max(HL - 0.3, Math.abs(p.px)), lz = Math.max(PITCH.halfWidth - 0.3, Math.abs(p.pz));
+      const lx = Math.max(HL - 0.3, Math.abs(p.px)), lz = Math.max(HW - 0.3, Math.abs(p.pz));
       p.x = clamp(p.x + p.vx * dt, -lx, lx); p.z = clamp(p.z + p.vz * dt, -lz, lz);
       p.stride += Math.PI * p.speed * dt / stepLength(p.speed, false);
     }

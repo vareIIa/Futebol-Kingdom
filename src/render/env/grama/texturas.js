@@ -17,7 +17,7 @@ export const SORTEIO = /* glsl */`
   vec3 sorte3(uvec3 v) { return vec3(mistura3(v)) * (1.0 / 4294967295.0); }`;
 
 // Ruídos que se repetem a cada n células.
-const RUIDO = /* glsl */`
+export const RUIDO = /* glsl */`
   ${SORTEIO}
   uvec3 cel(vec2 i, vec2 n, float s) { i = mod(i, n); return uvec3(uint(i.x), uint(i.y), uint(s)); }
   float valor(vec2 p, vec2 n, float s) {

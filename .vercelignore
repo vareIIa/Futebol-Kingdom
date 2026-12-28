@@ -1,0 +1,6 @@
+# O que nem sobe para a Vercel. O que vai ao ar é só a pasta publicar (package.json, publica).
+/.claude
+/docs
+/estavel
+/modelos
+/tools

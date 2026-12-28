@@ -209,7 +209,8 @@ export function offBallPose(v, t, dt, hasBall, ball, stopped) {
 
   // ---- reações e esperas ----
   const rw = reactPose(v, t, dt, free);
-  const calm = free && !p.mood && rw < 0.05 && !asks && !p.jockey && v.defW < 0.2 && v.sp < (stopped ? 3 : 2.3) && (stopped || bd > 14);
+  // (Antes de a bola sair, quem manda no corpo é o aquecimento: aquece.js.)
+  const calm = free && !p.mood && !(M && M.saida) && rw < 0.05 && !asks && !p.jockey && v.defW < 0.2 && v.sp < (stopped ? 3 : 2.3) && (stopped || bd > 14);
   return Math.max(idles(v, t, dt, calm, stopped, opp), v.sp < 0.6 ? rw * 0.8 : 0);
 }
 

@@ -10,6 +10,7 @@
 // from(pan) escolhe de que lado da tela saem os efeitos tocados em seguida.
 
 import { TESTE, store } from '../core/store.js';
+import { sonsDaQuadra } from './quadra.js';
 
 const STORE_KEY = 'futebol-arcade-audio';
 // Ganho de cada bus com a opção em 100%.
@@ -82,6 +83,8 @@ export class Sound {
     this.counts = {};      // disparos por tipo (inclusive antes de liberar o áudio), para depuração
     this.played = {};      // só os que chegaram a gerar nós de áudio
     this.crowdLevel = 0;   // 0..1, empolgação atual da torcida
+    this.publico = 1;      // 0..1, quanta gente há em volta (na quadra, pouca: quadra.js)
+    this.lugar = null; this.fundoDoLugar = null;
     this.onChange = null;  // avisa a interface quando volume/mudo mudam
     const s = store.get(STORE_KEY);
     if (s && typeof s.volume === 'number') { this.volume = Math.min(1, Math.max(0, s.volume)); this.muted = !!s.muted; }
@@ -148,7 +151,7 @@ export class Sound {
     this.body = {};
     for (const k in this.waves) this.body[k] = this.waves[k].map((x) => { const b = ctx.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); return b; });
 
-    this.startCrowd(ctx);
+    this.startCrowd(ctx); this.montaLugar(ctx);
   }
 
   // De que lado saem os próximos efeitos: -1 (esquerda da tela) a 1.
@@ -212,9 +215,9 @@ export class Sound {
   setCrowd(level) {
     this.crowdLevel = level;
     if (!this.ready) return;
-    const t = this.ctx.currentTime;
-    this.crowdLow.g.gain.setTargetAtTime(0.28 + 0.3 * level, t, 0.6);
-    this.crowdMid.g.gain.setTargetAtTime(0.04 + 0.14 * level, t, 0.5);
+    const t = this.ctx.currentTime, n = this.publico;
+    this.crowdLow.g.gain.setTargetAtTime((0.28 + 0.3 * level) * n, t, 0.6);
+    this.crowdMid.g.gain.setTargetAtTime((0.04 + 0.14 * level) * n, t, 0.5);
     this.crowdMid.f.frequency.setTargetAtTime(800 + 500 * level, t, 0.8);
   }
 
@@ -278,9 +281,9 @@ export class Sound {
   }
 
   // near: 0..1, quanto se ouve daqui. pace: 0 andando, 1 no pique (mais curta, mais
-  // aguda e um pouco mais forte). force: 0..1.
-  step(near = 1, pace = 0.5) { this.play('step', near * (0.06 + 0.13 * pace), 0.85 + 0.35 * pace); }
-  scrape(near = 1, force = 0.7) { this.play('scrape', near * (0.07 + 0.2 * force), 1.15 - 0.25 * force); }
+  // aguda e um pouco mais forte). force: 0..1. seco: no chão duro, sola lisa e sem grama.
+  step(near = 1, pace = 0.5, seco = false) { this.play('step', near * (0.06 + 0.13 * pace) * (seco ? 0.7 : 1), (0.85 + 0.35 * pace) * (seco ? 1.4 : 1)); }
+  scrape(near = 1, force = 0.7, seco = false) { this.play('scrape', near * (0.07 + 0.2 * force) * (seco ? 0.8 : 1), (1.15 - 0.25 * force) * (seco ? 1.35 : 1)); }
   dig(near = 1, force = 0.7) { this.play('dig', near * (0.08 + 0.17 * force), 1.1 - 0.15 * force); }
   slide(near = 1) { this.play('slide', near * 0.27); }
   shoulder(near = 1, force = 0.7) { this.play('shoulder', near * (0.12 + 0.24 * force)); }
@@ -313,14 +316,6 @@ export class Sound {
     const t = ctx.currentTime + 0.003;
     this.thump(ctx, t, 160, 80, 0.07, 0.2);
     this.slap(ctx, t, 1200, 0.8, 0.04, 0.08);
-  }
-
-  // Quique na grama: mais forte quanto maior a velocidade vertical.
-  bounce(vy = 3) {
-    const ctx = this.go('bounce'); if (!ctx) return;
-    const t = ctx.currentTime + 0.003, k = Math.min(1, vy / 9);
-    this.thump(ctx, t, 120, 55, 0.09, 0.12 + 0.4 * k);
-    this.slap(ctx, t, 700, 0.7, 0.04, 0.04 + 0.12 * k);
   }
 
   // Trave: metal com parciais inarmônicas que soam por quase um segundo.
@@ -395,6 +390,7 @@ export class Sound {
   // Massa de vozes: ruído passando por três "formantes" de vogal aberta.
   voices(ctx, t, peak, attack, hold, release, formants, sweep = 1) {
     const dur = attack + hold + release;
+    peak *= 0.25 + 0.75 * this.publico;
     const s = this.noiseSrc(ctx, t, dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
@@ -437,13 +433,13 @@ export class Sound {
   // Depuração: toca cada som num OfflineAudioContext e mede o volume (RMS) do
   // resultado. Prova por código que cada som gera sinal, sem precisar de alto-falante.
   async selfTest() {
-    const names = ['kick', 'shot', 'touch', 'step', 'scrape', 'dig', 'slide', 'shoulder', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'crowd'];
+    const names = ['kick', 'shot', 'touch', 'step', 'scrape', 'dig', 'slide', 'shoulder', 'trap', 'bounce', 'post', 'net', 'tackle', 'whistleShort', 'whistleEnd', 'roar', 'ooh', 'cheer', 'muro', 'tenis', 'assobio', 'lance', 'moralCheia', 'esquenta', 'ouro', 'crowd'];
     const out = {};
     const saved = { ctx: this.ctx, master: this.master, game: this.game, sfx: this.sfx, crowdBus: this.crowdBus, ui: this.ui, comp: this.comp, sides: this.sides, dest: this.dest, body: this.body,
-      noise: this.noise, brown: this.brown, crowdLow: this.crowdLow, crowdMid: this.crowdMid, counts: this.counts, played: this.played };
+      noise: this.noise, brown: this.brown, fundoDoLugar: this.fundoDoLugar, crowdLow: this.crowdLow, crowdMid: this.crowdMid, counts: this.counts, played: this.played };
     for (const name of names) {
       const ctx = new OfflineAudioContext(1, 44100 * 2.5, 44100);
-      this.ctx = ctx; this.counts = {}; this.played = {};
+      this.ctx = ctx; this.fundoDoLugar = null; this.counts = {}; this.played = {};
       const muted = this.muted; this.muted = false;
       this.build(ctx, ctx.destination);
       this.muted = muted;
@@ -465,3 +461,4 @@ export class Sound {
     return out;
   }
 }
+Object.assign(Sound.prototype, sonsDaQuadra);

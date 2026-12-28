@@ -141,6 +141,7 @@ export class LegKin {
 
 const RING_GEO = new THREE.RingGeometry(0.55, 0.72, 32);
 const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, depthWrite: false });
+export const corDoAnel = (cor) => RING_MAT.color.set(cor); // a dois, cada um tem a sua
 
 // Monta o esqueleto em v (root, body, spine, head, braços e pernas) e veste o
 // corpo (body/: malha contínua presa a essas juntas, uniforme pintado, tecido).

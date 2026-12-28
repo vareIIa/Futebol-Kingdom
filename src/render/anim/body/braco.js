@@ -1,35 +1,13 @@
 // Braço de pele, mão com dedos, luva, munhequeira e esparadrapo.
 import { R } from './atlas.js';
 import { MANGA } from './camisa.js';
-import { ARM_Z, AX, AZ, chain, clamp, g1, prof, range, ring, sb, smooth } from './geo.js';
-import { molda, relevo } from './perna.js';
+import { ARM_Z, AX, AZ, chain, clamp, g1, lerp, prof, range, ring, sb, smooth } from './geo.js';
+import { CORTE, MITENE, eixoBraco, poeMao, raioBraco, volta } from './anatomia/index.js';
 import { fimManga } from './roupa/moldes.js';
 
-// Braço (pele), a partir do ombro: d, frente, trás, fora, dentro. Bíceps e
-// tríceps cheios até a barra da manga (o braço fino perto da manga parecia de criança).
-// O pulso é achatado no plano da palma, como a mão que sai dele.
-const ARM = [
-  [0.02, 0.047, 0.047, 0.048, 0.045],
-  [0.10, 0.052, 0.050, 0.052, 0.047],
-  [0.16, 0.053, 0.050, 0.050, 0.046],
-  [0.22, 0.047, 0.047, 0.045, 0.043],
-  [0.27, 0.040, 0.042, 0.043, 0.042],
-  [0.32, 0.044, 0.041, 0.047, 0.044],
-  [0.40, 0.040, 0.037, 0.043, 0.039],
-  [0.47, 0.033, 0.031, 0.033, 0.030],
-  [0.51, 0.030, 0.0285, 0.0265, 0.0245],
-  [0.545, 0.0285, 0.0265, 0.0225, 0.0215],
-];
-// Relevo do braço por cima dos anéis, como em perna.js: [d, largura em d, ângulo, largura do ângulo, altura].
-const RELEVO = [
-  [0.175, 0.050, 0.10, 0.60, 0.0045], [0.150, 0.055, 2.60, 0.55, 0.0045],     // bíceps e tríceps
-  [0.165, 0.060, 1.35, 0.26, -0.0022], [0.165, 0.060, -1.50, 0.26, -0.0022], // sulco entre os dois
-  [0.286, 0.017, Math.PI, 0.40, 0.0080],                                    // ponta do cotovelo
-  [0.288, 0.018, 2.20, 0.30, -0.0024], [0.288, 0.018, -2.20, 0.30, -0.0024], // covas dos lados
-  [0.283, 0.018, -1.45, 0.34, 0.0026], [0.272, 0.020, 0.05, 0.50, -0.0030], // osso de dentro e dobra da frente
-  [0.335, 0.045, 0.75, 0.50, 0.0042], [0.350, 0.050, -1.00, 0.50, 0.0030],  // músculos do antebraço
-  [0.528, 0.011, 2.10, 0.34, 0.0030], [0.500, 0.050, -0.25, 0.16, 0.0012],  // osso e tendão do pulso
-];
+// Braço (pele): a forma é a medida (anatomia/), por porte; GROSSO acerta o tamanho e SUAVE
+// segura os últimos centímetros debaixo da manga, onde a medida acaba (axila).
+const GROSSO = [1.00, 1.01];
 // Mão (luva fechada do nível simples): d, frente, trás, dorso (fora), palma (dentro), x do centro, z do centro (para a palma).
 const HAND = [
   [0.545, 0.0285, 0.0265, 0.0225, 0.0215, 0.000, 0.000],
@@ -68,31 +46,45 @@ export function lado(C, s) {
   const armRing = (d, rxF, rxB, rzO, rzI, cx = 0, cz = 0, n = 2) => ring(N, [cx, sh - d, az + s * cz], AX, AZ, rxF * wA, rxB * wA, (s > 0 ? rzO : rzI) * wA, (s > 0 ? rzI : rzO) * wA, n);
   const inner = (z) => clamp(-(z - az) * s / 0.05, 0, 1);
   const len = C.cima ? fimManga(C, s) : longS ? MANGA.longa : MANGA.curta, bend = (a, b) => [...range(a, 0.35, K(0, 6)), ...range(0.35, 0.21, K(0, 10)).slice(1), ...range(0.21, b, K(0, 5)).slice(1)]; // anéis juntos no cotovelo
-  return { N, sh, az, open, shB, slv, ha, fg, ft, len, bend, wArm, armRing, inner };
+  return { N, sh, az, open, shB, slv, el, ha, fg, ft, len, bend, wArm, armRing, inner };
 }
 
 export function braco(g, C, s, A) {
-  const { L, lod, K, wA, longS, SH } = C, { N, sh, az, open, ha, fg, ft, wArm, armRing, inner } = A, tmp = [];
+  const { L, lod, K, wA, longS, SH } = C, { N, sh, az, open, el, ha, fg, ft, wArm, armRing, inner } = A, tmp = [];
   g.xf = open; // daqui em diante as peças são descritas com o braço caído
   const aoA = (d) => (x, y, z) => 1 - 0.22 * inner(z) * smooth(0.3, 0.12, d) - 0.14 * smooth(0.012, 0.034, x) * g1(d - 0.277, 0.018); // (dobra da frente do cotovelo)
-  const pele = (d, v, e = 0) => molda(armRing(d, v[0] + e, v[1] + e, v[2] + e, v[3] + e, 0, -SH.drop(d)), N, s, (w) => relevo(RELEVO, d, w));
+  // Pele do braço em d, e a mais para fora. Do alto do bíceps para cima (dentro da manga) ela fecha para o ombro.
+  const b = L.b || 0, pele = (d, e = 0) => {
+    const alto = lerp(0.84, 1, smooth(0.04, 0.10, d)), k = lerp(GROSSO[0], GROSSO[1], smooth(0.2, 0.4, d)) * (1 + 0.035 * b * smooth(0.5, 0.35, d)), kk = lerp(k, 1, smooth(0.42, 0.52, d)) * alto;
+    return volta(N, s, eixoBraco(d, 1), sh - d, az + s * (eixoBraco(d, 2) - SH.drop(d)), (w) => raioBraco(b, d, w) * kk + e);
+  };
   // Braço de pele (o goleiro só mostra as luvas: o braço fica dentro da manga).
   if (!L.gk) {
-    const rings = [], hr = L.gloves ? R.band : R.skin, hk = L.gloves ? 1.08 : 1;
-    const hand = lod ? HAND : PALM, tip = hand[hand.length - 1][0];
-    const dsH = range(tip, 0.545, K(3, 8)), dsA = longS ? [0.52, 0.49, 0.46] : (lod ? [0.545, 0.47, 0.40, 0.335, 0.300, 0.272, 0.235, 0.16, 0.09] : [...range(0.545, 0.36, K(0, 11)), ...range(0.348, 0.226, K(0, 15)), ...range(0.212, 0.09, K(0, 7))]).slice(1); // dentro da manga não há pele a mostrar; anéis juntos no cotovelo
-    for (const d of dsH) { const v = prof(hand, d, tmp); rings.push({ p: armRing(d, v[0] * hk, v[1] * hk, v[2] * hk, v[3] * hk, v[4], -v[5]), v: 0.5, rect: hr, w: wArm(d) }); }
-    for (const d of dsA) { const v = prof(ARM, d, tmp); rings.push({ p: pele(d, v), v: 0.5, rect: R.skin, w: wArm(d), ao: aoA(d) }); }
+    const rings = [], hr = L.gloves ? R.band : R.skin, gordo = L.gloves ? 0.0016 : 0;
+    // (dentro da manga não há pele a mostrar; anéis juntos no cotovelo e no pulso)
+    const dsA = longS ? [CORTE, 0.535, 0.51, 0.48, 0.46] : lod ? [CORTE, 0.50, 0.44, 0.37, 0.32, 0.292, 0.268, 0.225, 0.16, 0.09] : [...range(CORTE, 0.50, K(0, 5)), ...range(0.486, 0.36, K(0, 10)), ...range(0.348, 0.226, K(0, 16)), ...range(0.212, 0.09, K(0, 9))];
+    if (lod) { // de longe: palma e dedos numa peça
+      const [u, ...m] = [...MITENE].reverse(); rings.push({ p: ring(N, [u[3], sh - 0.733, az + s * u[4]], AX, AZ, 3e-4, 3e-4, 3e-4, 3e-4), v: 0.5, rect: hr, w: wArm(0.7) });
+      for (const [d, rx, rz, cx, cz] of [[u[0], u[1] * 0.8, u[2], u[3], u[4]], ...m.slice(0, -1)]) rings.push({ p: ring(N, [cx, sh - d, az + s * cz], AX, AZ, rx, rx, rz, rz, 2.4), v: 0.5, rect: hr, w: wArm(d) });
+    } else for (const [d, k] of [[CORTE + 0.009, 0.86], [CORTE + 0.004, 0.95]]) { const p = pele(d); for (let i = 0; i <= N; i++) { p[i * 3] *= k; p[i * 3 + 2] = az + (p[i * 3 + 2] - az) * k; } rings.push({ p, v: 0.5, rect: R.skin, w: wArm(d) }); } // (entra na mão)
+    // Junto da mão a normal é a da medida, sem o degrau da emenda.
+    const nP = (d) => (x, y, z, o) => { const t = Math.atan2((z - az) * s, x), e = 0.02, r = raioBraco(b, d, t), dr = (raioBraco(b, d, t + e) - raioBraco(b, d, t - e)) / (2 * e), dd = (raioBraco(b, d + 0.004, t) - raioBraco(b, d - 0.004, t)) / 0.008; const c = Math.cos(t), q = Math.sin(t), X = c * r + q * dr, Z = q * r - c * dr, l = Math.hypot(X, Z) || 1, n = [X / l, dd, s * Z / l], m = Math.hypot(...n); const a = [0, 0, 0], f = [0, 0, 0]; open(0, 0, 0, a); open(n[0] / m, n[1] / m, n[2] / m, f); for (let i = 0; i < 3; i++) o[i] = f[i] - a[i]; return smooth(0.515, 0.54, d); };
+    for (const d of dsA) rings.push({ p: pele(d), v: 0.5, rect: R.skin, w: wArm(d), ao: aoA(d), nrm: lod || d < 0.51 ? undefined : nP(d) });
     g.tube(rings, N);
-    if (!lod) fingers(g, s, sh, az, wA, hk, hr, [ha, fg, ft], L.tape === 'dedos' && s < 0);
+    if (!lod) {
+      const pesoMao = (f1, f2, d) => { const h = Math.max(0, 1 - f1 - f2), p = smooth(0.53, 0.572, d); return [el, h * (1 - p), ha, h * p, fg, f1, ft, f2]; };
+      // Esparadrapo: duas falanges do indicador e do médio da esquerda.
+      const fita = L.tape === 'dedos' && s < 0 ? (x, d, z, f1, f2) => (d > 0.672 && d < 0.706 && x > -0.008 && f1 + f2 > 0.6 ? R.tape : hr) : null;
+      poeMao(g, s, sh, az, 1 + 0.04 * b, pesoMao, hr, { gordo, fita });
+    }
     // Munhequeira (direita), esparadrapo no pulso (esquerdo) e punho da luva de frio.
     const cuffs = [];
     if (L.wrist && s > 0) cuffs.push([0.475, 0.535, 0.0042, R.wrist]);
     if (L.tape === 'pulso' && s < 0) cuffs.push([0.505, 0.540, 0.0016, R.tape]);
-    if (L.gloves) cuffs.push([0.505, 0.556, 0.0040, R.band]);
+    if (L.gloves) cuffs.push([0.505, 0.562, 0.0046, R.band]);
     for (const [d0, d1, h, rect] of cuffs) {
       const r = [];
-      for (const [d, k] of [[d1, 0], [d1 - 0.002, 0.8], [(d0 + d1) / 2, 1], [d0 + 0.002, 0.8], [d0, 0]]) { const v = prof(ARM, d, tmp), e = h * k - 0.0006; r.push({ p: pele(d, v, e), v: (d1 - d) / (d1 - d0), rect, w: wArm(d) }); }
+      for (const [d, k] of [[d1, 0], [d1 - 0.002, 0.8], [(d0 + d1) / 2, 1], [d0 + 0.002, 0.8], [d0, 0]]) r.push({ p: pele(d, h * k - 0.0006), v: (d1 - d) / (d1 - d0), rect, w: wArm(d) });
       g.tube(r, N);
     }
   } else if (!L.semMao) {
@@ -107,7 +99,7 @@ export function braco(g, C, s, A) {
   }
   // Polegar. Também na malha simples (4 lados, 3 anéis): a luva
   // sem polegar lia como pá; com ele a mão vira mão, de longe.
-  if (!L.semMao) {
+  if (!L.semMao && (lod || L.gk)) {
     const NT = K(4, 7), tr = [], k = L.gk ? 1.26 : 1;
     const TH = [[0.667, 0.0003, 0.046, 0.021], [0.662, 0.0075, 0.045, 0.02], [0.645, 0.0095, 0.041, 0.019], [0.62, 0.0108, 0.035, 0.016], [0.595, 0.0122, 0.029, 0.012], [0.572, 0.0125, 0.022, 0.008]];
     for (const [d, r, cx, cz] of lod ? [TH[0], TH[2], TH[5]] : TH) {

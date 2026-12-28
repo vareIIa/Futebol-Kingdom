@@ -17,8 +17,10 @@
 // passinhos no lugar, o peso indo de um pé ao outro; no escanteio, o braço
 // levantado (sinal) e as mãos na cintura.
 import * as THREE from 'three';
+import { SAIDA } from '../../../config.js';
 import { clamp } from '../../../sim/util.js';
-import { lerp, smooth } from '../rig.js';
+import { colunaM, lerp, smooth } from '../rig.js';
+import { JUNTA_Z, OMBRO_Y } from '../body/shape.js';
 import { sample } from '../timeline.js';
 import { onHip, raised } from './hands.js';
 
@@ -55,13 +57,11 @@ function handsTo(t, hipY, L, Rr, w) {
   // Coluna no referencial do jogador (sem a camada de inércia).
   _E.set(t.roll, -t.twist * 0.5 + t.yawP, t.lean * 0.4, 'XYZ');
   _B.makeRotationFromEuler(_E).setPosition(t.fwdS || 0, hipY, t.shift || 0);
-  _E.set(t.sway || 0, t.twist, t.lean * 0.6, 'XYZ');
-  _S.makeRotationFromEuler(_E).setPosition(0, 0.1, 0);
-  _B.multiply(_S).invert();
+  _B.multiply(colunaM(t, _S)).invert();
   _P.set(L[0], L[1], L[2]).applyMatrix4(_B);
-  const l = armIK(_P.x, _P.y - 0.46, _P.z + 0.27, {});
+  const l = armIK(_P.x, _P.y - OMBRO_Y, _P.z + JUNTA_Z, {});
   _P.set(Rr[0], Rr[1], Rr[2]).applyMatrix4(_B);
-  const r = armIK(_P.x, _P.y - 0.46, _P.z - 0.27, {});
+  const r = armIK(_P.x, _P.y - OMBRO_Y, _P.z - JUNTA_Z, {});
   // Esquerdo: x = abd + abA; direito: x = −(abd − abA).
   const abd = 0.5 * (l.a - r.a), abA = 0.5 * (l.a + r.a);
   t.shL = lerp(t.shL, l.sh, w); t.shR = lerp(t.shR, r.sh, w);
@@ -163,10 +163,11 @@ export function throwInPose(v, t, hasBall, ball) {
   v.thrW = 1;
 }
 
-// Pés onde estão: a espera parada (locomotion.js) não dá passinho de ajuste
-// enquanto o corpo arremessa ou gira para o alvo.
+// Pés onde estão: a espera parada (locomotion.js, ajusta) não começa passinho de ajuste
+// enquanto o corpo arremessa ou gira para o alvo. (O que já ia no ar termina: cancelado a
+// cada quadro, o pé recomeçava o passo e ficava boiando, com a perna levantada.)
 function stayPut(v) {
-  if (v.standing) v.stepI = -1;
+  v.fica = true;
 }
 
 // ---------- espera de quem cobra ----------
@@ -179,8 +180,10 @@ function hips(v, t, w) {
 
 export function setPiecePose(v, t, hasBall, ball, dt) {
   const p = v.p;
-  const kind = p.setPiece && hasBall && !(p.kickT > 0) && p.role !== 'GK' ? p.setPiece : '';
-  if (kind !== v.spKind) { v.spKind = kind; v.spT = 0; }
+  // (Na saída de bola, só depois do aquecimento, e já nos passinhos: sim/saida.js.)
+  const S = v.constructor.match && v.constructor.match.saida, cedo = p.setPiece === 'kickoff' && (!!v.aq || !!S && S.t < S.dur - SAIDA.pronto);
+  const kind = p.setPiece && hasBall && !(p.kickT > 0) && p.role !== 'GK' && !cedo ? p.setPiece : '';
+  if (kind !== v.spKind) { v.spKind = kind; v.spT = kind === 'kickoff' ? 2 : 0; }
   v.spW = (v.spW || 0) + ((kind ? 1 : 0) - (v.spW || 0)) * (1 - Math.exp(-8 * dt));
   if (kind) v.spT += dt;
   // Mãos que seguram a bola do lateral: chegam a ela aos poucos (ela sobe até as mãos).

@@ -11,8 +11,9 @@ import { CIDADE } from './lugares/cidade.js';
 import { CLUBE } from './lugares/clube.js';
 import { COMERCIO } from './lugares/comercio.js';
 import { PASSEIO } from './lugares/passeio.js';
+import { TERRA } from './lugares/terra.js';
 
-export const LUGARES = { ...BAIRRO, ...CIDADE, ...CLUBE, ...COMERCIO, ...PASSEIO };
+export const LUGARES = { ...BAIRRO, ...CIDADE, ...CLUBE, ...COMERCIO, ...PASSEIO, ...TERRA };
 
 export function pintaLugar(g, W, H, p) {
   const c = paletaDe(p.hora || 'manha'), T = folha(g, W, H, c, p.semente || 1);

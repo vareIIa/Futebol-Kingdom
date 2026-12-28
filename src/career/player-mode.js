@@ -1,7 +1,7 @@
 // Carreira de jogador: criação do personagem, peneira, treino da semana, confiança,
 // torcida, equipe pessoal, características e o balanço do fim do ano.
 import { POS, FIELD_POS, ATTR_KEYS, ATTR_LABELS, overallExact } from './positions.js';
-import { rngOf, clamp, round, pick, int, ease } from './rng.js';
+import { rngOf, clamp, round, pick, int, ease, hash } from './rng.js';
 import { rollAttrs, fitOverall, emptyStat, playerView, statView, avgOf, nice, money, TRAITS, starsFor, ageOf, cent, refresh } from './players.js';
 import { rollStaff, isBlocked } from './names.js';
 import { newId } from './world.js';
@@ -51,7 +51,8 @@ export const PLAY_STYLES = {
     { id: 'profundidade', label: 'Ataca o espaço', desc: 'Um passe nas costas da zaga e pronto.', add: { pace: 9, accel: 8, dribbling: 3, heading: -8, strength: -5 } }],
 };
 export const stylesFor = (pos) => (pos === 'LD' || pos === 'LE' ? PLAY_STYLES.LAT : pos === 'PD' || pos === 'PE' ? PLAY_STYLES.PON : PLAY_STYLES[pos]) || [];
-const START_OVR = 58;
+// comeco: 'peneira' (vai direto ao teste) ou 'rua' (passa antes pelo bairro, rua.js).
+const START_OVR = { peneira: 58, rua: 50 };
 
 // Tudo que a tela de criação oferece.
 export const creationOptions = () => ({
@@ -59,23 +60,26 @@ export const creationOptions = () => ({
   feet: [{ id: 'R', label: 'Destro' }, { id: 'L', label: 'Canhoto' }], numbers: [2, 99], nameMax: 16,
 });
 // Atributos iniciais: sem sorteio, para a tela mostrar antes de confirmar.
-function startAttrs({ pos, style, height }) {
-  const flat = () => 0.5, a = rollAttrs(flat, pos, START_OVR), s = stylesFor(pos).find((x) => x.id === style) || stylesFor(pos)[0];
+function startAttrs({ pos, style, height, comeco }) {
+  const ovr = START_OVR[comeco], flat = () => 0.5, a = rollAttrs(flat, pos, ovr), s = stylesFor(pos).find((x) => x.id === style) || stylesFor(pos)[0];
   for (const k in s.add) a[k] = clamp(a[k] + s.add[k], 5, 90);
   // O alto ganha no corpo e perde na arrancada.
   const mid = (POS[pos].h[0] + POS[pos].h[1]) / 2, tall = (height - mid) / 0.1;
   a.strength += tall * 2.5; a.heading += tall * 3; a.accel -= tall * 2; a.dribbling -= tall * 1.2;
   for (const k in a) a[k] = cent(clamp(a[k], 5, 90));
-  return fitOverall(a, pos, START_OVR);
+  return fitOverall(a, pos, ovr);
 }
 const cleanChar = (o) => {
   const pos = FIELD_POS.includes(o.pos) ? o.pos : 'ATA', h = POS[pos].h;
-  return { ...o, pos, style: o.style || stylesFor(pos)[0].id, height: round(clamp(+o.height || (h[0] + h[1]) / 2, h[0], h[1]), 2), foot: o.foot === 'L' ? 'L' : 'R', number: clamp(Math.round(o.number || 10), 2, 99) };
+  return { ...o, pos, style: o.style || stylesFor(pos)[0].id, height: round(clamp(+o.height || (h[0] + h[1]) / 2, h[0], h[1]), 2), foot: o.foot === 'L' ? 'L' : 'R', number: clamp(Math.round(o.number || 10), 2, 99), comeco: o.comeco === 'rua' ? 'rua' : 'peneira' };
 };
 export function previewPlayer(o) {
   const q = cleanChar(o), a = startAttrs(q);
   return { pos: q.pos, posLabel: POS[q.pos].label, ovr: Math.round(overallExact(a, q.pos)), stars: starsFor(a.dribbling, q.pos), attrs: ATTR_KEYS.map((k) => ({ id: k, label: ATTR_LABELS[k], value: Math.floor(a[k]), main: !!POS[q.pos].w[k] })) };
 }
+
+// Sem time do coração, o olheiro do bairro trabalha para um dos quatro maiores.
+const doOlheiro = (c) => Object.values(c.clubs).sort((a, b) => b.rep - a.rep || (a.id < b.id ? -1 : 1))[hash(c.seed, 'olheiro') % 4].id;
 
 export function createMe(c, r, o0) {
   const o = cleanChar(o0), attrs = startAttrs(o);
@@ -95,9 +99,11 @@ export function createMe(c, r, o0) {
     min: 0, wait: 0, chance: false, deeds: null, report: null, last: null, goals: [], offers: [], said: [], wantOut: null, askedAt: 0, clubSince: c.year, contract: null, newClub: false,
     flags: {}, seen: {}, cats: [], count: { games: 0, goals: 0, assists: 0, dribbles: 0, recover: 0, mvp: 0, objectives: 0, deals: 0, marks: 0, weak: 0 },
     caps: [0, 0], past: [], titles: [], awards: [], curve: [[c.year, 0, p.ovr]], tryout: null, life: null,
+    // Antes do contrato: a fase do bairro, o time do coração, o interesse que ficou guardado e o que se fez lá.
+    rua: null, coracao: c.clubs[o.coracao] ? o.coracao : o.comeco === 'rua' ? doOlheiro(c) : null, volto: null, base: null,
   };
   createLife(c);
-  addFixture(c, { k: 'TRY', rd: 1, w: 0, d: 5, h: 'coletes', a: 'aspirantes', n: 1 });
+  if (!c.season.fx.some((f) => f.k === 'TRY')) addFixture(c, { k: 'TRY', rd: 1, w: 0, d: 5, h: 'coletes', a: 'aspirantes', n: 1 }); // a dupla faz a mesma peneira
   return p;
 }
 export const nameAllowed = (first, last, nick) => !isBlocked({ first: first || '', last: last || '', nick: nick || '', name: nick || `${first} ${last}` });
@@ -110,22 +116,30 @@ const GRADE = [
   { min: 72, label: 'Chamou atenção', text: 'Teve gente na beirada do campo perguntando de onde você saiu.' },
   { min: 88, label: 'Acabou com a peneira', text: 'O jogo ainda não tinha acabado, e o telefone do seu empresário já tocava.' },
 ];
+export const CONVENCE = GRADE[2].min; // daqui para cima, o clube que está vendo quer você
+// Pontos (0 a 100) e degrau (0 a 3) de uma partida de teste, na peneira ou no clube do olheiro.
+// antes: o que ele já trouxe na conta (o caderno do olheiro).
+export function notaDoTeste(q, objectives, antes = 0) {
+  const points = Math.round(clamp(antes + (q.rating - 3.8) * 17.5 + q.full.goals * 7 + q.full.assists * 5 + objectives.filter((o) => o.done).length * 5, 0, 100));
+  return { points, level: GRADE.reduce((a, g, i) => (points >= g.min ? i : a), 0) };
+}
+// Põe na mesa um primeiro contrato para cada [reputação, papel], de clubes diferentes entre si e de fora.
+export function convida(c, r, lista, sweet, fora = []) {
+  const usados = fora.slice();
+  return lista.map(([rep, role]) => {
+    const k = pick(r, Object.values(c.clubs).filter((q) => !usados.includes(q.id)).sort((a, b) => Math.abs(a.rep - rep) - Math.abs(b.rep - rep)).slice(0, 3)), o = makeOffer(c, r, k.id, 'primeiro', { role, sweet });
+    usados.push(k.id); c.me.offers.push(o);
+    return o;
+  });
+}
 // Depois da partida de teste: nota da peneira e as três propostas.
 export function finishTryout(c, q, objectives) {
-  const r = rngOf(c), me = c.me, p = mine(c);
-  const pts = Math.round(clamp((q.rating - 3.8) * 17.5 + q.full.goals * 7 + q.full.assists * 5 + objectives.filter((o) => o.done).length * 5, 0, 100));
-  const lv = GRADE.reduce((a, g, i) => (pts >= g.min ? i : a), 0);
+  const r = rngOf(c), me = c.me, p = mine(c), { points: pts, level: lv } = notaDoTeste(q, objectives);
   me.tryout = { points: pts, level: lv, label: GRADE[lv].label, text: GRADE[lv].text, rating: q.rating, goals: q.goals, assists: q.assists };
   p.pot = Math.min(95, p.pot + (lv === 3 ? 1 : 0));
   // Um clube onde joga já, um do meio e um grande em que vai ter de esperar.
-  const want = [53 + lv * 2.5, 62 + lv * 2, 71 + lv * 5], roles = ['titular', lv >= 2 ? 'titular' : 'rodizio', lv >= 2 ? 'rodizio' : 'promessa'], used = [];
-  want.forEach((rep, i) => {
-    const list = Object.values(c.clubs).filter((k) => !used.includes(k.id)).sort((a, b) => Math.abs(a.rep - rep) - Math.abs(b.rep - rep)).slice(0, 3), k = pick(r, list);
-    used.push(k.id);
-    const o = makeOffer(c, r, k.id, 'primeiro', { role: roles[i], sweet: 1 + lv * 0.05 });
-    if (i === 0) o.years = o.base.years = 2;
-    me.offers.push(o);
-  });
+  const [casa] = convida(c, r, [[53 + lv * 2.5, 'titular'], [62 + lv * 2, lv >= 2 ? 'titular' : 'rodizio'], [71 + lv * 5, lv >= 2 ? 'rodizio' : 'promessa']], 1 + lv * 0.05);
+  casa.years = casa.base.years = 2;
   p.energy = 100; p.inj = null; p.ban = 0; p.yel = 0;
   tell(c, 'voce', `Peneira: ${GRADE[lv].label.toLowerCase()}`, GRADE[lv].text);
   return me.tryout;
@@ -408,6 +422,6 @@ export function meView(c) {
     fans: Math.round(me.fans), fansLabel: me.fans >= 82 ? 'Ídolo' : me.fans >= 65 ? 'Querido' : me.fans >= 45 ? 'Aceito' : me.fans >= 28 ? 'Contestado' : 'Vaiado',
     cash: me.cash, plan: { ...me.plan }, report: me.report, last: me.last, seasonGoals: seasonGoalViews(c), agent: { name: me.agent.name, level: me.agent.level, goals: agentGoalViews(c) },
     persona: personaView(c), wantOut: me.wantOut, offers: me.offers.length, contract: { wage: p.wage, until: p.until, release: p.rel, bonus: me.contract ? me.contract.bonus : 0, role: p.role }, tryout: me.tryout,
-    caps: { apps: me.caps[0], goals: me.caps[1] }, past: me.past.slice(), titles: me.titles.slice(), awards: me.awards.slice(), curve: me.curve.slice(), season: statView(p.lg.map((v, i) => round(v + p.cp[i], 1))),
+    caps: { apps: me.caps[0], goals: me.caps[1] }, past: me.past.slice(), base: me.base, titles: me.titles.slice(), awards: me.awards.slice(), curve: me.curve.slice(), season: statView(p.lg.map((v, i) => round(v + p.cp[i], 1))),
   };
 }

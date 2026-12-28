@@ -1,0 +1,21 @@
+# Publicação no Netlify (docs/multiplayer.md, seção 9). Não há etapa de montagem: o comando só
+# separa o que vai ao ar, e o resto do repositório (docs, tools, estavel) fica de fora.
+[build]
+  command = "npm run publica"
+  publish = "publicar"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"

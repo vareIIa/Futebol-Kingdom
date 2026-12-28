@@ -31,6 +31,7 @@ const KEYS = {
   pause: ['Escape'], // pausa (Start/Enter também pausam durante o jogo)
   // Modificadores de chute, segurados junto com o chute.
   chip: ['KeyP'], finesse: ['KeyO'],
+  moral: ['KeyF'], // bola quente, nas quadras (sim/rua.js)
   // Menus: Enter confirma (além de ser o Start); Backspace volta (Esc já volta pela pausa).
   ok: ['Enter', 'NumpadEnter'], back: ['Backspace'],
   // Só dos menus: botões da esquerda e de cima, abas, página e chegar perto do boneco.
@@ -51,7 +52,7 @@ const CUE_SPOIL = ['pass', 'shoot', 'lob', 'through', 'skill'];
 
 // Ações lógicas. 'switch' existe só no controle (LB); no teclado L faz as duas coisas.
 // 'ok' e 'back' só servem aos menus: no controle são o botão de baixo e o da direita.
-const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'ok', 'back',
+const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'moral', 'ok', 'back',
   'menuWest', 'menuNorth', 'tabPrev', 'tabNext', 'pagePrev', 'pageNext', 'menuZoom'];
 // Uma tecla pode servir a mais de uma ação (Enter é Start no jogo e confirma no menu).
 const KEY_ACTION = {};
@@ -61,13 +62,27 @@ const NAV_DELAY = 0.38; // segurar a direção no menu: primeira repetição...
 const NAV_RATE = 0.11;  // ...as seguintes (segundos)...
 const NAV_FAST = 0.05;  // ...e depois de NAV_WARM delas, para atravessar listas longas
 const NAV_WARM = 9;
+// Direção de um conjunto de teclas. Dois lados opostos ao mesmo tempo (quem vira depressa aperta
+// um antes de soltar o outro): vale o último. Anulando, a virada passava por um instante parado.
+function rumoDasTeclas(codes) {
+  let x = 0, z = 0;
+  for (const c of codes) {
+    if (KEYS.right.includes(c)) x = 1; else if (KEYS.left.includes(c)) x = -1;
+    else if (KEYS.down.includes(c)) z = 1; else if (KEYS.up.includes(c)) z = -1;
+  }
+  return x && z ? [x * Math.SQRT1_2, z * Math.SQRT1_2] : [x, z]; // diagonal com módulo 1
+}
+
 // Direção de menu dominante de um vetor (só um eixo, para não andar na diagonal).
 const navDir = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 0.42 ? 0
   : Math.abs(x) > Math.abs(z) ? (x > 0 ? 2 : -2) : (z > 0 ? 1 : -1));
 
-// Teclado sem segundo analógico: com U (drible) segurado, WASD vira o analógico
-// direito (aimX/aimZ) e o jogador mantém o último rumo por no máximo isto (s).
+// Teclado sem segundo analógico: com U (drible) segurado, as direções apertadas a partir daí
+// são o analógico direito (aimX/aimZ), e as que já estavam continuam levando o jogador. Soltou
+// todas essas: ele mantém o último rumo por no máximo isto (s).
 const KB_AIM_HOLD = 0.5;
+const KB_JUNTO = 0.12; // direção apertada quase junto com U (até tanto antes dele) já é do drible (s)
+const KB_SOLTA = 0.035; // na diagonal, um dedo sai um pouco antes do outro: espera isto antes de virar (s)
 
 const DEAD_IN = 0.16;  // zona morta radial interna (absorve folga/drift do analógico)
 const DEAD_OUT = 0.05; // zona externa: muitos analógicos não chegam a 1.0 exato
@@ -111,7 +126,7 @@ const PROFILES = {
 // senão segurar RB para chutar dispararia uma pedalada antes.
 const BIND = {
   pass: 'south', shoot: 'east', lob: 'west', through: 'north',
-  switch: 'l1', chip: 'l1', finesse: 'r1', start: 'start', pause: 'select',
+  switch: 'l1', chip: 'l1', finesse: 'r1', moral: 'r3', start: 'start', pause: 'select',
   ok: 'south', back: 'east',
   menuWest: 'west', menuNorth: 'north', tabPrev: 'l1', tabNext: 'r1', menuZoom: 'r3',
 };
@@ -190,8 +205,10 @@ export class Input {
     this.padAim = [0, 0];   // analógico direito do controle ativo, a cada leitura
     this.padDrive = [0, 0, 0]; // volante, acelerador e freio do controle ativo
     this.flick = null;
-    // Teclado: rumo antes de apertar U, quando U foi apertado e se estava apertado.
-    this.kbLastMove = [0, 0]; this.kbAimAt = 0; this.kbAimWas = false;
+    // Teclado: quando cada tecla foi apertada; os últimos rumos sem U (o mais antigo é o de antes de ele
+    // apertar o drible); com U, as direções que ainda levam o jogador, até quando e o analógico direito.
+    this.keyAt = {}; this.kbRumos = []; this.kbLeva = new Set(); this.kbLevaT = 0; this.kbAimWas = false;
+    this.kbAim = [0, 0]; this.kbVira = 0;
     this.pads = new Map();  // gamepad.index → registro
     this.active = null;      // registro do controle que recebeu a última entrada
     this.preferIndex = -1;   // controle recém-conectado (o clique que o acordou é entrada)
@@ -216,7 +233,7 @@ export class Input {
       if (!NOT_ANY.test(e.code)) this.anyEdge = true;
       const acts = KEY_ACTION[e.code];
       if (!acts && !MOVE_KEYS.has(e.code) && e.code !== 'KeyZ') return; // teclas que o jogo não usa não mudam a legenda
-      this.keys.add(e.code);
+      this.keys.add(e.code); this.keyAt[e.code] = performance.now() / 1000;
       if (acts) for (const a of acts) this.pressed[a] = true;
       if (e.code === 'Tab' && e.shiftKey) { this.pressed.tabNext = false; this.pressed.tabPrev = true; }
       if (MOVE_KEYS.has(e.code)) {
@@ -420,26 +437,12 @@ export class Input {
     this.poll();
     const k = this.keys;
     const has = (codes) => codes.some((c) => k.has(c));
-    // Dois lados opostos ao mesmo tempo (quem vira depressa aperta um antes de soltar o
-    // outro): vale o último. Anulando, a virada passava por um instante parado.
-    let moveX = 0, moveZ = 0;
-    for (const c of k) {
-      if (KEYS.right.includes(c)) moveX = 1; else if (KEYS.left.includes(c)) moveX = -1;
-      else if (KEYS.down.includes(c)) moveZ = 1; else if (KEYS.up.includes(c)) moveZ = -1;
-    }
-    const kx = moveX, kz = moveZ;
-    if (moveX && moveZ) { moveX *= Math.SQRT1_2; moveZ *= Math.SQRT1_2; } // diagonal com módulo 1
+    let [moveX, moveZ] = rumoDasTeclas(k);
+    const kx = Math.sign(moveX), kz = Math.sign(moveZ);
     const now = performance.now() / 1000;
-    // Teclado: U segurado transforma WASD no analógico direito; o jogador
-    // mantém o rumo de antes de U por até KB_AIM_HOLD s (U sozinho, sem WASD,
-    // continua sendo o drible para a frente).
     let aimX = 0, aimZ = 0;
-    if (this.kb.skill) {
-      aimX = moveX; aimZ = moveZ;
-      if (!this.kbAimWas) this.kbAimAt = now;
-      const [lx, lz] = this.kbLastMove;
-      if (now - this.kbAimAt < KB_AIM_HOLD && (lx || lz)) { moveX = lx; moveZ = lz; }
-    } else this.kbLastMove = [moveX, moveZ];
+    if (this.kb.skill) [moveX, moveZ, aimX, aimZ] = this.teclasDoDrible(now);
+    else { this.kbRumos.push([moveX, moveZ]); if (this.kbRumos.length > 8) this.kbRumos.shift(); }
     this.kbAimWas = this.kb.skill;
     const [px, pz] = this.padMove;
     if (px || pz) { moveX = px; moveZ = pz; } // controle tem prioridade quando está sendo usado
@@ -476,6 +479,7 @@ export class Input {
       closeHeld: h.close,
       startPressed: p.start,
       switchPressed: p.switch,
+      moralPressed: p.moral,
       pausePressed: p.pause, // Esc ou Select/View/Share: abre e fecha a pausa
       chipHeld: h.chip,       // cavadinha: P / LB segurado junto com o chute
       finesseHeld: h.finesse, // chute colocado: O / RB segurado junto com o chute
@@ -483,9 +487,9 @@ export class Input {
       flickX: this.flick ? this.flick[0] : 0,
       flickZ: this.flick ? this.flick[1] : 0,
       // Dribles (campos novos): vetor do analógico direito a cada leitura (no
-      // teclado, WASD com U segurado) e U segurado. Com eles a simulação lê o
-      // duplo, o segurar e a meia-lua. Modificadores: closeHeld (LT/H), finesseHeld
-      // (RB/O), chipHeld (LB/P), shootHeld (chute carregando/K).
+      // teclado, as direções apertadas com U segurado) e U segurado. A simulação lê
+      // o desenho dele (sim/comandos.js): toque, toque segurado, giro. Modificadores:
+      // closeHeld (LT/H), finesseHeld (RB/O), chipHeld (LB/P), moralPressed (R3/F).
       aimX, aimZ,
       skillHeld: h.skill,
       // Comandos de companheiro (campos novos), só no toque e só no tick da
@@ -522,6 +526,23 @@ export class Input {
     this.flick = null;
     for (const a of ACTIONS) { p[a] = false; r[a] = false; }
     return out;
+  }
+
+  // Teclado com U segurado: [anda x, anda z, analógico direito x, z]. (U sozinho, sem direção nova, é o drible
+  // para a frente: quem decide é a simulação, sim/comandos.js.)
+  teclasDoDrible(now) {
+    const k = this.keys, L = this.kbLeva;
+    if (!this.kbAimWas) {
+      L.clear(); this.kbAim = [0, 0]; this.kbVira = 0; this.kbLevaT = now;
+      for (const c of k) if (MOVE_KEYS.has(c) && now - (this.keyAt[c] || 0) > KB_JUNTO) L.add(c);
+    }
+    for (const c of L) if (!k.has(c)) { L.delete(c); this.kbRumos = [rumoDasTeclas([...L, c])]; this.kbLevaT = now; }
+    const novas = [...k].filter((c) => MOVE_KEYS.has(c) && !L.has(c)), [x, z] = rumoDasTeclas(novas), [ax, az] = this.kbAim;
+    // (Saiu da diagonal para um dos lados dela porque um dedo soltou.)
+    if (ax && az && !x !== !z && x * ax + z * az > 0) this.kbVira = this.kbVira || now; else this.kbVira = 0;
+    if (!this.kbVira || now - this.kbVira >= KB_SOLTA) { this.kbAim = [x, z]; this.kbVira = 0; }
+    const anda = L.size ? rumoDasTeclas(L) : now - this.kbLevaT < KB_AIM_HOLD && this.kbRumos[0] ? this.kbRumos[0] : [0, 0];
+    return [...anda, ...this.kbAim];
   }
 
   setDevice(kind) {

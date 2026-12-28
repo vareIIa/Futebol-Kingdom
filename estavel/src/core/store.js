@@ -19,4 +19,5 @@ export const store = {
     try { backend.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   },
   remove(key) { try { backend.removeItem(key); } catch { /* nada a apagar */ } },
+  keys: () => (TESTE ? [...memory.keys()] : Object.keys(backend)),
 };

@@ -27,13 +27,13 @@
   // Um kart sozinho, dirigido pelo piloto automático: tempos de volta e por onde passou.
   function volta(o = {}, voltas = 4) {
     const C = new Corrida({ modo: 'recorde', voltas, pilotos: [{ nome: 'eu', ritmo: 1, mao: 1, ...o }], seed: o.seed || 1 }), k = C.karts[0], rastro = []; let i = 0, solto = 0, fora = 0, bate = 0;
-    while (C.fase !== 'fim' && ++i < 120 * 240) { C.passo(DT, null); if (i % 6 === 0) rastro.push([k.v.x, k.v.z, k.v.u, k.chao]); solto += k.v.derrapa > 0.3; fora += k.chao === 'grama'; bate += C.sinais.filter((s) => s.tipo === 'barreira').length; C.sinais.length = 0; }
+    while (C.fase !== 'fim' && ++i < 120 * 240) { C.passo(DT, []); if (i % 6 === 0) rastro.push([k.v.x, k.v.z, k.v.u, k.chao]); solto += k.v.derrapa > 0.3; fora += k.chao === 'grama'; bate += C.sinais.filter((s) => s.tipo === 'barreira').length; C.sinais.length = 0; }
     return { voltas: k.voltas.map((t) => +t.toFixed(2)), top: Math.max(...rastro.map((r) => r[2])).toFixed(1), min: Math.min(...rastro.slice(40).map((r) => r[2])).toFixed(1), solto: (solto / i).toFixed(2), fora: (fora / 120).toFixed(1), bate, rastro };
   }
   function corrida(seed = 1, pilotos = null, voltas = 3) {
     const lista = pilotos || [{ nome: 'eu', ritmo: 0.95, mao: 0.9 }, ...['Tiziu', 'Barreto', 'Neco', 'Lira', 'Dudu'].map((nome, i) => ({ nome, ritmo: 0.99 - i * 0.025, coragem: 0.3 + 0.15 * i, mao: 0.8 - 0.08 * i }))];
     const C = new Corrida({ modo: 'corrida', voltas, pilotos: lista, seed }), n = {}, trocas = []; let i = 0, ant = '', pior = 0; const t0 = performance.now(), rastros = C.karts.map(() => []);
-    while (C.fase !== 'fim' && ++i < 120 * 300) { C.passo(DT, null); for (const s of C.sinais) n[s.tipo] = (n[s.tipo] || 0) + 1; C.sinais.length = 0; const o = C.ordem.map((k) => k.id).join(''); if (o !== ant) { if (C.t > 6) trocas.push(+C.t.toFixed(0)); ant = o; } if (i % 12 === 0) C.karts.forEach((k, q) => rastros[q].push([k.v.x, k.v.z])); for (const k of C.karts) if (!Number.isFinite(k.v.x)) throw new Error('NaN ' + k.id); }
+    while (C.fase !== 'fim' && ++i < 120 * 300) { C.passo(DT, []); for (const s of C.sinais) n[s.tipo] = (n[s.tipo] || 0) + 1; C.sinais.length = 0; const o = C.ordem.map((k) => k.id).join(''); if (o !== ant) { if (C.t > 6) trocas.push(+C.t.toFixed(0)); ant = o; } if (i % 12 === 0) C.karts.forEach((k, q) => rastros[q].push([k.v.x, k.v.z])); for (const k of C.karts) if (!Number.isFinite(k.v.x)) throw new Error('NaN ' + k.id); }
     return { ms: +(performance.now() - t0).toFixed(0), t: +C.t.toFixed(1), res: C.resultado().map((r) => `${r.nome} ${r.t.toFixed(1)} (${r.melhor.toFixed(2)})`), n, trocas: trocas.length, rastros, C };
   }
   const risca = (r, cor = '#fff') => { g.strokeStyle = cor; g.lineWidth = 1.5; g.beginPath(); r.forEach(([x, z]) => g.lineTo(X(x), Z(z))); g.stroke(); };

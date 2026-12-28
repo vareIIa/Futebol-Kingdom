@@ -1,5 +1,8 @@
 // Times que não são clubes: a seleção de Pindorama, as adversárias das três datas
-// do ano e os dois times da peneira.
+// do ano, os dois times da peneira, os do bairro e o time B dos clubes.
+import { BAIRRO_TEAMS } from '../data/bairro.js';
+import { teamById } from '../data/teams.js';
+
 const kit = (shirt, shorts, socks, gk, o) => ({ shirt, shorts, socks, gk, ...o });
 const N = (id, name, short, art, level, formation, k, shape, icon) => ({
   id, name, short, art, level, formation, kit: { ...k, crest: { shape, icon } }, alt: null,
@@ -24,3 +27,7 @@ export const TRYOUT_TEAMS = [
   N('aspirantes', 'Aspirantes', 'ASP', 'os', 57, '4-3-3', kit(0xdfe5ec, 0x2b5fd9, 0xdfe5ec, 0xf0d43a, { pattern: 'liso', trim: 0x2b5fd9, num: 0x2b5fd9 }), 'escudo', 'estrela'),
 ];
 export const NAT_TEAMS = Object.fromEntries([HOME_NATION, ...RIVAL_NATIONS, ...TRYOUT_TEAMS].map((n) => [n.id, n]));
+
+// O time de baixo de um clube, que recebe quem o olheiro trouxe para o teste: base:mare.
+const deBaixo = (id) => { const t = id.startsWith('base:') && teamById(id.slice(5)); return t ? { id, name: `${t.name} B`, short: t.short, art: t.art, level: 58, formation: t.formation, kit: t.alt || t.kit, alt: t.kit } : null; };
+export const guestById = (id) => NAT_TEAMS[id] || BAIRRO_TEAMS[id] || deBaixo(String(id));

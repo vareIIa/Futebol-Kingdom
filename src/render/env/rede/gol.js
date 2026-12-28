@@ -4,9 +4,9 @@
 // 144 quadros por segundo e na câmera lenta. O cálculo anda até passar do instante do
 // quadro e o desenho interpola os dois últimos passos, então nada fica atrasado.
 import * as THREE from 'three';
-import { HL, GH, tagEnv } from '../common.js';
+import { tagEnv } from '../common.js';
 import { Pano } from '../cloth.js';
-import { POSTE, TUBO, CHAO, Z, D } from './malha.js';
+import { POSTE, TUBO, CHAO } from './malha.js';
 import { Corpos } from './corpos.js';
 import { desenhaFios } from './fios.js';
 
@@ -21,6 +21,7 @@ const VENTO = 0.014;        // balanço com a rede dormindo (m)
 const calmo = window.matchMedia('(prefers-reduced-motion: reduce)');
 const branco = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.4 });
 const metal = new THREE.MeshStandardMaterial({ color: 0xa9adb3, roughness: 0.55, metalness: 0.3 });
+const DE_CAMPO = { traves: branco, tras: metal, presas: branco }; // o ferro e as presilhas do gol do estádio
 
 // Junta tubos numa geometria só: [raio, lados, ponta, ponta].
 function tubos(lista) {
@@ -55,9 +56,10 @@ function presilhas(M) {
 }
 
 export class Gol {
-  // lado: 1 o gol da direita, -1 o da esquerda (espelhado: d cresce para trás nos dois).
-  constructor(scene, lado, luz) {
-    this.lado = lado; this.luz = luz;
+  // lado: 1 o gol da direita, -1 o da esquerda (espelhado: d cresce para trás nos dois). G: medidas (malha.js).
+  constructor(scene, lado, luz, G, ferro = DE_CAMPO) {
+    this.lado = lado; this.luz = luz; this.G = G; this.ferro = ferro;
+    const { HL, GH, Z, D } = G;
     this.grp = tagEnv(new THREE.Group());
     this.grp.position.x = lado * HL; this.grp.scale.x = lado;
     scene.add(this.grp);
@@ -65,8 +67,8 @@ export class Gol {
     traves.push([POSTE, 20, [0, GH, -Z - POSTE], [0, GH, Z + POSTE]]);
     const tras = [[TUBO, 10, [D, GH, -Z - TUBO], [D, GH, Z + TUBO]]];
     for (const z of [-Z, Z]) tras.push([TUBO, 10, [D, 0, z], [D, GH, z]], [TUBO, 10, [POSTE, GH, z], [D, GH, z]]);
-    for (const [l, m] of [[traves, branco], [tras, metal]]) { const q = new THREE.Mesh(tubos(l), m); q.castShadow = true; this.grp.add(q); }
-    this.corpos = new Corpos();
+    for (const [l, m] of [[traves, ferro.traves], [tras, ferro.tras]]) { const q = new THREE.Mesh(tubos(l), m); q.castShadow = true; this.grp.add(q); }
+    this.corpos = new Corpos(G);
     this.roupas = new Map();   // malha → pano e desenho dela (o nível baixo usa outra)
     this.r = null;
     this.acordado = false;
@@ -77,7 +79,7 @@ export class Gol {
   veste(M) {
     let r = this.roupas.get(M);
     if (!r) {
-      r = { M, pano: new Pano(M), presas: new THREE.Mesh(presilhas(M), branco), ...desenhaFios(M, this.luz) };
+      r = { M, pano: new Pano(M), presas: new THREE.Mesh(presilhas(M), this.ferro.presas), ...desenhaFios(M, this.luz) };
       this.roupas.set(M, r);
     }
     if (this.r) this.grp.remove(this.r.rede, this.r.sombra, this.r.presas);
@@ -122,7 +124,7 @@ export class Gol {
     return f;
   }
 
-  perto(b) { return b.x > -0.6 && b.x < D + 1.8 && Math.abs(b.z) < Z + 1.8 && b.y < GH + 1.4; }
+  perto(b) { const { GH, Z, D } = this.G; return b.x > -0.6 && b.x < D + 1.8 && Math.abs(b.z) < Z + 1.8 && b.y < GH + 1.4; }
 
   passo(B, f) {
     const P = this.r.pano, C = this.corpos, h = PASSO, pano = this.acordado, junto = pano && B && this.perto(B);
@@ -149,6 +151,14 @@ export class Gol {
       o[q] = p[k] + (x[k] - p[k]) * f; o[q + 1] = p[k + 1] + (x[k + 1] - p[k + 1]) * f; o[q + 2] = p[k + 2] + (x[k + 2] - p[k + 2]) * f;
     }
     this.r.pos.needsUpdate = true;
+  }
+
+  // Tira da placa o que é só deste gol (a armação e as roupas; o ferro é de quem o deu).
+  dispose() {
+    this.grp.removeFromParent();
+    for (const m of this.grp.children) m.geometry.dispose();
+    for (const r of this.roupas.values()) { for (const m of [r.rede, r.sombra, r.presas]) m.geometry.dispose(); r.rede.material.dispose(); r.sombra.material.dispose(); r.pos.dispose(); }
+    this.roupas.clear(); this.r = null;
   }
 
   // Maior deslocamento, em relação ao repouso, dos nós em volta da bola (medida do lance).

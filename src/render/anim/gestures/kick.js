@@ -390,7 +390,7 @@ function upperNodes(kk) {
   // Ombros: passam pelo contato atrás da pelve; com pouco tempo, chegam depois dele.
   const sC = kk.Pc * 0.45 - 0.1 * a, tS = Math.max(T + 0.03, Math.min(T + 0.1, tB + 0.02 + Math.abs(sC - Sb) / 5));
   kk.nS = fix([[0, kk.S0k, 0], [tB + 0.02, Sb, 0], [tS, sC, null], [Math.max(T + 0.22, tS + 0.14), kk.Pc + A.turnF * 0.8, 0], [D, (kk.Pc + A.turnF) * 0.5, 0]]);
-  kk.nLean = fix([[0, kk.lean0, 0], [tB, kk.lean0 + A.leanB, null], [T, kk.leanC, null], [T + 0.2, kk.leanF, 0], [D, kk.leanF * 0.7, 0]]);
+  kk.nLean = fix([[0, kk.lean0, 0], [tB, kk.lean0 + A.leanB, null], [T, kk.leanC, null], [T + 0.2, kk.leanF, 0], [D, kk.leanF * 0.4, 0]]);
   kk.nRoll = fix([[0, kk.roll0, 0], [T * 0.6, kk.rollC * 0.7, null], [T, kk.rollC, null], [T + 0.2, kk.rollC * 0.45, 0], [D, 0, 0]]);
   const aS = A.armS * kk.armK, aK = A.armK * kk.armK;
   // O braço oposto abre para trás, vem com a perna e cruza na frente do peito; o do lado
@@ -400,10 +400,10 @@ function upperNodes(kk) {
   const m = kk.arm0, z = aS * cg, e = kk.e0, vai = (x, k) => lerp(x, e[k], m);
   const cA = Math.max(T, 0.1 - 0.04 * m), bA = tB * cA / Math.max(1e-3, T) * (1 - 0.6 * m) + lagA, tX = cA + 0.14, tV = cA + 0.36;
   kk.nShS = fix([[0, e.shS, 0], [bA, vai(-0.5 * z, 'shS'), 0], [cA + lagA + 0.02, 0.35 * aS, null], [tX, 0.9 * aS, 0], [tV, 0.2, 0], [D, 0.1, 0]]);
-  kk.nAbS = fix([[0, e.abS, 0], [bA, vai(0.35 + 0.82 * z, 'abS'), 0], [cA + lagA + 0.02, 0.4 + 0.45 * aS, null], [tX, 0.3 + 0.1 * aS, 0], [tV, 0.24, 0], [D, 0.2, 0]]);
+  kk.nAbS = fix([[0, e.abS, 0], [bA, vai(0.18 + 0.86 * z, 'abS'), 0], [cA + lagA + 0.02, 0.24 + 0.5 * aS, null], [tX, 0.18 + 0.14 * aS, 0], [tV, 0.16, 0], [D, 0.12, 0]]);
   kk.nElS = fix([[0, e.elS, 0], [bA, vai(0.45, 'elS'), 0], [cA + lagA + 0.02, 0.75, null], [tX, 1.1, 0], [D, 0.8, 0]]);
   kk.nShK = fix([[0, e.shK, 0], [bA, vai(0.3 * aK * cg, 'shK'), 0], [cA + lagA, -0.4 * aK, null], [tX, -0.85 * aK, 0], [tV, -0.05, 0], [D, 0.05, 0]]);
-  kk.nAbK = fix([[0, e.abK, 0], [bA, vai(0.3, 'abK'), 0], [cA + lagA + 0.03, 0.3 + 0.25 * aK, null], [tX, 0.3 + 0.45 * aK, 0], [tV, 0.25, 0], [D, 0.2, 0]]);
+  kk.nAbK = fix([[0, e.abK, 0], [bA, vai(0.2, 'abK'), 0], [cA + lagA + 0.03, 0.2 + 0.25 * aK, null], [tX, 0.18 + 0.42 * aK, 0], [tV, 0.17, 0], [D, 0.12, 0]]);
   kk.nElK = fix([[0, e.elK, 0], [bA, vai(0.85, 'elK'), 0], [cA + lagA + 0.04, 0.65, null], [tX, 0.5, 0], [D, 0.6, 0]]);
 }
 
@@ -1117,7 +1117,7 @@ function holdOverlay(v, t, kk) {
   puxa('sh' + S, -0.5 - 0.3 * ab, a); puxa('el' + S, 0.45, a);
   puxa('sh' + K, 0.35, b); puxa('el' + K, 1.05, b);
   let abS = t.abd + sg * t.abA, abK = t.abd - sg * t.abA;
-  abS += (1.1 + 0.35 * ab - abS) * a; abK += (0.3 + 0.2 * ab - abK) * b;
+  abS += (0.9 + 0.45 * ab - abS) * a; abK += (0.2 + 0.2 * ab - abK) * b;
   t.abd = 0.5 * (abS + abK); t.abA = 0.5 * sg * (abS - abK);
   const cock = w * (1 - F.wc) * smooth(0.15, -0.25, F.f);
   t['th' + K] -= 0.4 * cock; t['kn' + K] -= 0.8 * cock;

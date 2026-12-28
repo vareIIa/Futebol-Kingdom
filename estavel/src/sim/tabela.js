@@ -9,13 +9,15 @@
 // tabJ 'pique' | 'lado' · tabCom com quem · tabX de onde saiu (m, no rumo do ataque: a corrida é
 // para a frente ou para o lado) · tabEm quando refaz a conta (passo) · depR para
 // onde aponta (rad, no mundo) · olhaAte até quando quem o marcava fica olhando a bola (m.time)
-import { PITCH, PLAYER, AI_PLAY as AP } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP } from '../config.js';
+import { HL, HW } from './campo.js';
 import { SAIDA, acaso } from './after.js';
 import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { angleDiff, clamp, distPointSeg } from './util.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, V = PLAYER.sprintSpeed * 0.95;
+const V = PLAYER.sprintSpeed * 0.95;
 // Os lugares que ele olha: um leque em volta do rumo do ataque, a três distâncias.
 const RAIO = [5.5, 9.5, 14], LEQUE = 5, ABRE = 0.36;
 

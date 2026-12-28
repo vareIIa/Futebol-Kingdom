@@ -1,5 +1,5 @@
 // Início (o cartaz do jogo) e menu principal.
-import { letterList, describe } from '../kit.js';
+import { letterList, describe, esc, nav } from '../kit.js';
 import { teamById } from '../../data/teams.js';
 import { captain } from '../cast.js';
 
@@ -15,8 +15,9 @@ export function registerHome(flow, app) {
     music: 'cheio',
     render: () => `<section class="tela tela-inicio">
       <header class="inicio-topo"><span>${cap(today())}</span><span>Onze contra onze</span></header>
-      <footer class="inicio-pe"><b class="aperte">Aperte qualquer botão</b></footer></section>`,
-    any: () => flow.reset('main'),
+      <footer class="inicio-pe"><b class="aperte">Aperte qualquer botão${app.convite() ? ` e entre na sala ${esc(app.convite())}` : app.guardada() ? ` e volte à sala ${esc(app.guardada())}` : ''}</b></footer></section>`,
+    // Quem veio por um convite, ou recarregou a página no meio de uma sala, vai direto para ela.
+    any: () => { flow.reset('main'); app.chegando(); },
     theme: () => null,
     scene: () => ({
       print: { kind: 'letras', lines: ['FUTEBOL', 'ARCADE'], box: [0.042, 0.115, 0.958, 0.86] },
@@ -27,28 +28,28 @@ export function registerHome(flow, app) {
   // Uma tela que queira entrar no menu pode dizer como em `entry()`:
   // { label, desc, theme, models } (a carreira em andamento, por exemplo). Com `saved`,
   // o modo só aparece se entry() devolver algo: sem carreira salva não há o que continuar.
+  // `pe`: vai na linha de baixo do cartaz, em letra menor, lado a lado com as outras.
   const MODES = [
     { id: 'continuar', label: 'Continuar', desc: 'Volte para a sua carreira.', size: 13, optional: true, saved: true },
     { id: 'carreira', label: 'Carreira', desc: 'Comece um clube ou um jogador e viva temporada após temporada.', size: 11, optional: true },
-    { id: 'quick', label: 'Partida rápida', desc: 'Escolha dois times e jogue agora.', size: 8 },
-    { id: 'criar', label: 'Meu craque', desc: 'Crie seu jogador: rosto, corpo, chuteira e jeito de jogar.', size: 7, optional: true },
-    { id: 'options', label: 'Opções', desc: 'Dificuldade, câmera, imagem, som e controles.', size: 5 },
+    { id: 'quadra', label: 'Quadra', desc: 'Futsal, gaiola, golzinho, dupla ou mano a mano. Escolha onde e jogue.', size: 9.4, optional: true },
+    { id: 'online', label: 'Online', desc: 'Crie uma sala, mande o código e escolham o jogo juntos.', size: 9.4, optional: true },
+    { id: 'quick', label: 'Partida rápida', desc: 'Onze contra onze: escolha dois times e jogue agora.', pe: true },
+    { id: 'criar', label: 'Meu craque', desc: 'Crie seu jogador: rosto, corpo, chuteira e jeito de jogar.', pe: true, optional: true },
+    { id: 'options', label: 'Opções', desc: 'Dificuldade, câmera, imagem, som e controles.', pe: true },
   ];
-  const modes = () => {
-    const list = MODES.filter((m) => !m.optional || flow.has(m.id)).map((m) => [m, flow.defs[m.id].entry ? flow.defs[m.id].entry() : {}]).filter(([m, e]) => e || !m.saved);
-    // Cinco linhas na altura de quatro: todas encolhem na mesma proporção.
-    return list.map(([m, e]) => ({ ...m, ...e, size: m.size * (list.length > 4 ? 0.76 : 1) }));
-  };
+  const modes = () => MODES.filter((m) => !m.optional || flow.has(m.id)).map((m) => [m, flow.defs[m.id].entry ? flow.defs[m.id].entry() : {}]).filter(([m, e]) => e || !m.saved).map(([m, e]) => ({ ...m, ...e }));
   const at = (p) => modes().find((m) => m.id === p.at) || null;
 
   flow.add('main', {
     music: 'cheio',
     render: () => {
-      // Com dois modos só, o principal ocupa duas linhas: o cartaz enche do mesmo jeito.
-      const list = modes(), few = list.length < 3;
+      // Quatro linhas grandes cabem na altura de três: todas encolhem na mesma proporção.
+      const list = modes(), alto = list.filter((m) => !m.pe), k = alto.length > 3 ? 0.86 : 1.1;
       return `<section class="tela tela-principal"><b class="marca">Futebol Arcade</b><div class="principal-lista">
-        ${letterList(list.map((m, i) => ({ id: m.id, act: 'open', label: m.label, lines: few && !i ? m.label.split(' ') : null, size: few ? (i ? 7 : 13) : m.size, desc: m.desc, first: i === 0 })))}
-        ${describe(list[0].desc)}</div></section>`;
+        ${letterList(alto.map((m, i) => ({ id: m.id, act: 'open', label: m.label, size: m.size * k, desc: m.desc, first: i === 0 })))}
+        <div class="principal-pe" data-group="pe">${list.filter((m) => m.pe).map((m) => `<button type="button" class="letreiro-item"${nav({ id: m.id, act: 'open', data: { desc: m.desc } })}>${esc(m.label)}</button>`).join('')}</div>
+        ${describe(alto[0].desc)}</div></section>`;
     },
     focus: (id, p) => { p.at = id; },
     act: { open: (el) => flow.go(el.dataset.nav) },

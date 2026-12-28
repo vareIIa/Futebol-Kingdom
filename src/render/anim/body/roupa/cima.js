@@ -4,7 +4,7 @@
 import { clamp, lerp, prof, range, ring, smooth } from '../geo.js';
 import { lado } from '../braco.js';
 import { decote, tronco } from '../camisa.js';
-import { HEAD_X, HEAD_Y, noPescoco } from '../head.js';
+import { HEAD_X, noPescoco } from '../head.js';
 import { RUA, abre, botaoDe, colo, coluna, fimManga, vTronco } from './moldes.js';
 
 export const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -84,7 +84,7 @@ function volta(g, S, u0, nt, m, secao, rect) {
 // porte forte o pescoço passa deles: a gola abre com ele e fica a `folga` metros da pele.
 const pescoco = (C, u, y, rx, rz, folga = 0.003) => {
   const a = Math.PI / 2 - 2 * Math.PI * u, x = Math.cos(a) * rx * C.wN, z = Math.sin(a) * rz * C.wN, h = C.Y(y);
-  const q = noPescoco(h - C.Y(HEAD_Y), Math.atan2(z, x), 0.9 * C.b, -folga), k = Math.max(1, Math.hypot(q[0] + HEAD_X + 0.010, q[2]) / Math.hypot(x, z));
+  const q = noPescoco(h - C.YC, Math.atan2(z, x), 0.9 * C.b, -folga), k = Math.max(1, Math.hypot(q[0] + HEAD_X + 0.010, q[2]) / Math.hypot(x, z));
   return [-0.010 + x * k, h, z * k];
 };
 const atras = (u) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (u - 0.25)); // 0 na frente, 1 na nuca

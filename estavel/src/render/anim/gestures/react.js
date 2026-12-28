@@ -177,6 +177,13 @@ const M = {
     }
     t.lean -= 0.06 * w; t.drop += 0.02 * w; face(v, 0.8 * Math.max(0, Math.sin(T * 5)), 0.2, 0.5, 0, w);
   },
+  // Pronto para a saída: base firme, tronco à frente, na ponta dos pés; uns quicam, outros balançam de lado.
+  pronto: (v, t, w, T, D, k) => {
+    const b = Math.sin(v.clock * (k ? 6.2 : 9.5) + v.p.id), u = v.p.hum ? 0.7 : 1;
+    both(t, w, 0.16, 0.72, 0.4); t.abd += 0.13 * w; t.drop += (0.045 + (k === 1 ? 0.004 : 0.011) * b) * w * u; t.lean -= 0.13 * w * u; t.nod += 0.09 * w;
+    if (k === 1) { t.shift += 0.028 * b * w; t.sway += 0.03 * b * w; }
+    t.shL += 0.05 * b * w; t.shR -= 0.05 * b * w;
+  },
   // Sentiu: anda curvado com a mão na coxa.
   sentiu: (v, t, w, T, D, k) => {
     const i = k & 1; arm(t, i, w, 0.4, 0.4); onKnee(v, i, w); t.lean -= 0.5 * w; t.sway -= SG(i) * 0.12 * w; t.drop += 0.06 * w; t.nod += 0.1 * w; face(v, 0.2, 0, 0.8, 0, w);

@@ -197,36 +197,54 @@ export function* headSteps([, , w, h], L, margin) {
 // ---------- sombreador ----------
 const f = (v) => v.toFixed(5);
 // Vértices: expressão (sobrancelha, sorriso) move a malha no lugar canônico.
+// Quanto cada pálpebra está fechada (0 repouso, 1 fechada): piscada, olhar para baixo ou para cima, expressão.
+const PALP = /* glsl */`
+float palpCima() { return mix(clamp(-0.55 * uFace.y, -0.20, 0.50) - 0.20 - 0.22 * max(uFace2.x, 0.0) + 0.26 * max(uFace2.y, 0.0), 1.0, uFace.z); }
+float palpBaixo() { return mix(clamp(0.9 * uFace.y, -0.60, 0.20) + 0.9 * max(uFace2.z, 0.0) + 0.5 * max(uFace2.y, 0.0), 1.0, uFace.z); }
+`;
 export const HEAD_VERT_PARS = /* glsl */`
-attribute vec4 headP; varying vec4 vHP; uniform vec4 uFace; uniform vec4 uFace2;
+attribute vec4 headP; varying vec4 vHP; uniform vec4 uFace; uniform vec4 uFace2; uniform vec4 uOlho;
+${PALP}
+// Giro da pálpebra em volta do globo (headP.w = 1 + 0,45 × peso; de cima > 1, de baixo < 1).
+vec2 palpGiro() { float l = (headP.w - 1.0) / 0.45, a = -l * uOlho.w * (l > 0.0 ? palpCima() : palpBaixo()); return vec2(cos(a), sin(a)); }
 float hG(float v, float s) { v /= s; return exp(-v * v); }
 vec3 headExpr(vec3 p) {
   float az = abs(p.z), sg = sign(p.z), fr = smoothstep(0.03, 0.06, p.x);
   float brow = hG(p.y - 0.026, 0.011) * smoothstep(0.060, 0.045, az) * fr, inner = smoothstep(0.034, 0.010, az);
   vec3 d = vec3(0.0, brow * (0.0052 * uFace2.x - 0.0036 * uFace2.y * inner), -sg * 0.0016 * uFace2.y * brow * inner);
-  float c = hG(length(vec2(az - 0.027, (p.y + 0.0645) * 0.95)), 0.0165) * fr, k = uFace2.z;
-  d += c * k * vec3(-0.0032, 0.0058, sg * 0.0048);
+  float c = hG(length(vec2((az - 0.027) * (az < 0.027 ? 0.80 : 1.0), (p.y + 0.0645) * 0.95)), 0.0175) * fr, k = uFace2.z + 0.08; // (em repouso, o canto da boca quase reto)
+  d += c * k * vec3(-0.0046, 0.0082, sg * 0.0062);
   float ck = hG(length(vec2(az - 0.043, p.y + 0.020)), 0.017) * fr * max(k, 0.0);
   d += ck * vec3(0.0022, 0.0026, sg * 0.0010);
+  // Boca aberta: o lábio de cima sobe e deixa ver os dentes.
+  d.y += min(uFace.w * 4.0, 1.0) * (0.0036 * uFace.w + 0.0030 * max(k, 0.0)) * smoothstep(-0.0648, -0.0641, p.y + 0.0014 * hG(az, 0.006) - 0.0006 * smoothstep(0.018, 0.026, az)) * hG(p.y + 0.0620, 0.0085) * smoothstep(0.026, 0.008, az) * fr;
   return d;
 }
 `;
 export const HEAD_VERT = /* glsl */`
   vHP = headP;
-  if (headP.w > 0.5 && headP.w < 1.5) transformed += headExpr(headP.xyz);
+  if (headP.w > 0.5 && headP.w < 1.5) {
+    if (abs(headP.w - 1.0) > 0.004) { vec2 r = palpGiro(), d = transformed.xy - uOlho.xy; transformed.xy = uOlho.xy + vec2(d.x * r.x - d.y * r.y, d.x * r.y + d.y * r.x); }
+    transformed += headExpr(headP.xyz);
+  } else if (headP.w > 6.7 && headP.w < 7.2) transformed += headExpr(headP.xyz);
+`;
+export const HEAD_VERT_N = /* glsl */`
+  if (headP.w > 0.5 && headP.w < 1.5 && abs(headP.w - 1.0) > 0.004) { vec2 r = palpGiro(); objectNormal.xy = vec2(objectNormal.x * r.x - objectNormal.y * r.y, objectNormal.x * r.y + objectNormal.y * r.x); }
 `;
 // Fragmentos. kind = vHP.w: 0 roupa e corpo (textura), 1 pele da cabeça, 2 mecha
 // (xyz = através do fio, ao longo dele, tom), 3 orelha, 4 crespo (xyz = lugar),
-// 5 fio de barba (como a mecha).
+// 5 fio de barba (como a mecha), 6 globo do olho (6,4 o esquerdo), 7 boca por dentro (7,4 dentes e língua).
 export const HEAD_FRAG_PARS = /* glsl */`
 varying vec4 vHP;
 uniform mat3 uHeadR; uniform sampler2D uMask;
 uniform vec3 uSkin; uniform vec3 uHair; uniform vec3 uBeard; uniform vec3 uBrow; uniform vec3 uIris;
 uniform vec4 uFace; uniform vec4 uFace2; uniform vec4 uTraits;
+${PALP}
 float gH = 0.0;            // relevo miúdo (m), vira normal depois
 float gRough = -1.0;       // brilho próprio desta parte (< 0: o da peça)
 float gStrand = 0.0;       // 1 = fio: brilho em faixa
 vec3 gFw = vec3(0.0); vec4 gMask = vec4(0.0); // derivadas e máscara, lidas antes dos desvios
+float gFora = 1.0;         // quanto da luz de fora chega (boca por dentro)
 float gEye = 0.0; vec3 gEyeN = vec3(0.0); vec3 gGlow = vec3(0.0);
 float n3(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -242,46 +260,58 @@ float fits(float w) { return 1.0 - smoothstep(0.35, 1.1, w); }
 const vec3 EYE = vec3(${f(EYE.x)}, ${f(EYE.y)}, ${f(EYE.z)});
 float mouthLine(float z) { float a = min(1.0, abs(z) / 0.026); return ${f(MOUTH.y)} - 0.0010 * gs(z, 0.006) + 0.0012 * a * a * a; }
 
-vec3 eyeAt(vec3 col, vec3 P, vec3 V, float lum) {
-  float sd = P.z < 0.0 ? -1.0 : 1.0;
+// Abertura do olho no lugar canônico: x ao longo dela (-1 a 1), altura da borda de cima e da de baixo.
+vec2 abertura(float t) { float tt = max(0.0, 1.0 - t * t), k = 0.0009 * t; return vec2(k + 0.0066 * pow(tt, 0.60) * (1.0 - 0.10 * t), k - 0.0050 * pow(tt, 0.78)); }
+
+// Pálpebras: dobra, linha dos cílios e a borda úmida. A malha é que abre e fecha.
+vec3 lidSkin(vec3 col, vec3 P) {
   vec2 q = vec2(abs(P.z) - EYE.z, P.y - EYE.y);
-  if (P.x < 0.058 || abs(q.x) > 0.024 || abs(q.y) > 0.018) return col;
-  float hw = 0.0136, t = clamp(q.x / hw, -1.0, 1.0), tt = 1.0 - t * t, tilt = 0.0009 * t;
-  float open = 1.0 - uFace.z, up0 = tilt + 0.0066 * pow(tt, 0.60) * (1.0 - 0.10 * t), lo = tilt - 0.0050 * pow(tt, 0.78) + 0.0014 * max(uFace2.z, 0.0) * tt;
-  float upO = up0 * (1.0 + 0.16 * uFace2.x - 0.20 * max(uFace2.y, 0.0));
-  float up = mix(lo + 0.0003, upO, open), aa = gFw.y * 0.75 + 1e-5;
-  float in_ = smoothstep(-aa, aa, up - q.y) * smoothstep(-aa, aa, q.y - lo) * step(abs(q.x), hw);
-  // Dobra da pálpebra e cílios: por fora da abertura.
-  float dC = q.y - (upO + 0.0033 + 0.0008 * t) - (1.0 - open) * 0.0012;
-  col *= 1.0 - 0.42 * gs(dC, 0.00095) * smoothstep(1.32, 0.75, abs(q.x / hw)) * mix(0.55, 1.0, open);
-  col *= 1.0 - 0.16 * gs(q.y - lo + 0.0030, 0.0022) * smoothstep(1.2, 0.5, abs(t));
-  float wing = smoothstep(-1.1, 0.9, q.x / hw), lt = 0.00055 + 0.00085 * wing;
-  float edge = up + 0.0012 * max(0.0, q.x / hw - 0.92) * 6.0 * open;
-  float lash = smoothstep(lt + aa, lt * 0.35, abs(q.y - edge - lt * 0.45)) * smoothstep(-1.02, -0.72, q.x / hw) * smoothstep(1.16, 1.02, q.x / hw);
-  float low = smoothstep(0.0006 + aa, 0.0, abs(q.y - lo + 0.0002)) * smoothstep(1.02, 0.8, abs(q.x / hw));
-  if (in_ > 0.0) {
-    vec3 C = vec3(EYE.xy, sd * EYE.z), o = P - C; float re = 0.0151, b = dot(o, V), cc = dot(o, o) - re * re, dd = b * b - cc;
-    vec3 n = normalize(o - V * (b - sqrt(max(dd, 0.0))));
-    float yaw = uFace.x * 0.42 - sd * 0.015, pit = uFace.y * 0.26;
-    vec3 g = normalize(vec3(cos(yaw) * cos(pit), sin(pit), sin(yaw) * cos(pit)));
-    float an = acos(clamp(dot(n, g), -1.0, 1.0)), ri = 0.445, r = an / ri;
-    vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), g)), e2 = cross(g, e1); float ph = atan(dot(n, e2), dot(n, e1));
-    float corner = smoothstep(0.55, 1.0, abs(t));
-    vec3 scl = mix(vec3(0.80, 0.78, 0.76), vec3(0.62, 0.42, 0.38), corner * (t < 0.0 ? 0.75 : 0.45)) * mix(1.0, 0.80, smoothstep(0.35, 0.05, lum));
-    float fib = n3(vec3(ph * 7.0, r * 2.0, 3.0 + sd)) * 0.6 + n3(vec3(ph * 17.0, r * 3.0, 9.0)) * 0.4;
-    vec3 ir = uIris * (0.55 + 0.95 * fib) * (0.75 + 0.75 * smoothstep(1.0, 0.45, r)) * (1.25 - 0.55 * dot(n - g, vec3(0.0, 1.0, 0.0)) / ri);
-    ir = mix(ir, uIris * 0.16, smoothstep(0.76, 1.0, r));
-    ir = mix(vec3(0.004), ir, smoothstep(0.36, 0.42, r));
-    vec3 e = mix(ir, scl, smoothstep(0.94, 1.07, r));
-    float sh = smoothstep(0.0, 0.0044, up - q.y);
-    e *= mix(0.22, 1.0, sh) * mix(0.72, 1.0, smoothstep(0.0, 0.0016, q.y - lo));
-    // Ponto de luz: fixo no espaço da cabeça, para o olho ter vida em qualquer luz.
-    vec3 rf = reflect(-V, normalize(n + 0.25 * g));
-    gGlow += in_ * vec3(1.0, 0.98, 0.95) * (0.62 * smoothstep(0.972, 0.984, dot(rf, normalize(vec3(0.80, 0.50, -0.34)))) + 0.10 * smoothstep(0.93, 0.99, dot(rf, normalize(vec3(0.85, -0.30, 0.42))))) * mix(0.35, 1.0, sh);
-    col = mix(col, e, in_); gEye = in_; gEyeN = n;
-  }
-  col = mix(col, vec3(0.012, 0.008, 0.007), lash * 0.92);
-  return mix(col, col * vec3(0.55, 0.42, 0.40), low * 0.55);
+  if (P.x < 0.050 || abs(q.x) > 0.024 || abs(q.y) > 0.018) return col;
+  float hw = 0.0136, t = clamp(q.x / hw, -1.0, 1.0), k = q.x / hw, aa = gFw.y * 0.75 + 1e-5; vec2 b = abertura(t);
+  col *= 1.0 - 0.22 * gs(q.y - (b.x + 0.0034 + 0.0008 * t), 0.0010) * smoothstep(1.32, 0.75, abs(k));
+  float wing = smoothstep(-1.1, 0.9, k), lt = 0.0005 + 0.0007 * wing, edge = b.x + 0.0072 * max(0.0, k - 0.92);
+  float lash = smoothstep(lt + aa, lt * 0.35, abs(q.y - edge - lt * 0.30)) * smoothstep(-1.02, -0.72, k) * smoothstep(1.14, 1.0, k);
+  float low = smoothstep(0.0006 + aa, 0.0, abs(q.y - b.y + 0.0004)) * smoothstep(1.02, 0.8, abs(k));
+  float umida = smoothstep(0.0001, 0.0008, min(b.x - q.y, q.y - b.y)) * step(abs(q.x), hw);
+  col = mix(col, uSkin * vec3(0.92, 0.55, 0.50), umida * 0.8); if (umida > 0.5) gRough = 0.32;
+  col = mix(col, vec3(0.012, 0.008, 0.007), lash * 0.90);
+  return mix(col, col * vec3(0.55, 0.42, 0.40), low * 0.50);
+}
+
+// Globo do olho: vHP.xyz é a direção a partir do centro dele, no referencial da cabeça.
+vec3 globo(vec3 V) {
+  float sd = vHP.w > 6.2 ? -1.0 : 1.0, lum = dot(uSkin, vec3(0.25, 0.65, 0.10)); vec3 n = normalize(vHP.xyz);
+  float qx = sd * n.z * 0.0163, t = clamp(qx / 0.0136, -1.0, 1.0), rr = sqrt(max(1e-6, 0.0163 * 0.0163 - qx * qx)); vec2 b = abertura(t) - 0.0025;
+  float Au = asin(clamp(b.x / rr, -1.0, 1.0)), Al = asin(clamp(b.y / rr, -1.0, 1.0)), vao = max(0.0, Au - Al), an0 = atan(n.y, n.x);
+  Au -= 0.84 * vao * palpCima(); Al += 0.16 * vao * palpBaixo();
+  float yaw = uFace.x * 0.42 - sd * 0.015, pit = uFace.y * 0.26;
+  vec3 g = normalize(vec3(cos(yaw) * cos(pit), sin(pit), sin(yaw) * cos(pit)));
+  float an = acos(clamp(dot(n, g), -1.0, 1.0)), ri = 0.400, r = an / ri;
+  vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), g)), e2 = cross(g, e1); float ph = atan(dot(n, e2), dot(n, e1));
+  float corner = smoothstep(0.55, 1.0, abs(t));
+  vec3 scl = mix(vec3(0.80, 0.78, 0.76), vec3(0.62, 0.42, 0.38), corner * (t < 0.0 ? 0.75 : 0.45)) * mix(1.0, 0.80, smoothstep(0.35, 0.05, lum));
+  float fib = n3(vec3(ph * 7.0, r * 2.0, 3.0 + sd)) * 0.6 + n3(vec3(ph * 17.0, r * 3.0, 9.0)) * 0.4;
+  vec3 ir = uIris * (0.55 + 0.95 * fib) * (0.75 + 0.75 * smoothstep(1.0, 0.45, r)) * (1.25 - 0.55 * dot(n - g, vec3(0.0, 1.0, 0.0)) / ri);
+  ir = mix(ir, uIris * 0.16, smoothstep(0.76, 1.0, r));
+  ir = mix(vec3(0.004), ir, smoothstep(0.36, 0.42, r));
+  vec3 e = mix(ir, scl, smoothstep(0.94, 1.07, r));
+  float sh = smoothstep(-0.02, 0.24, Au - an0);
+  e *= mix(0.25, 1.0, sh) * mix(0.70, 1.0, smoothstep(0.0, 0.10, an0 - Al));
+  // Ponto de luz: fixo no espaço da cabeça, para o olho ter vida em qualquer luz.
+  vec3 rf = reflect(-V, normalize(n + 0.25 * g));
+  gGlow += vec3(1.0, 0.98, 0.95) * (0.62 * smoothstep(0.972, 0.984, dot(rf, normalize(vec3(0.86, 0.36, -0.30)))) + 0.10 * smoothstep(0.93, 0.99, dot(rf, normalize(vec3(0.85, -0.30, 0.42))))) * mix(0.45, 1.0, sh) * (1.0 - 0.9 * uFace.z);
+  gEye = 1.0; gEyeN = n; return e;
+}
+
+// Boca por dentro: 7 é a parede; 7,4 língua (x = 1) e dentes (2 em cima, 3 embaixo; y ao longo da arcada, z altura).
+vec3 bocaDentro() {
+  float op = smoothstep(0.02, 0.45, uFace.w); gRough = 0.55; gFora = mix(0.10, 0.45, op);
+  if (vHP.w < 7.2) { gRough = 0.9; float labio = smoothstep(0.076, 0.092, vHP.x); gFora = mix(0.04, 0.30, op) * smoothstep(0.020, 0.085, vHP.x) + 0.55 * labio; return mix(vec3(0.30, 0.050, 0.045), mix(uSkin * vec3(0.85, 0.52, 0.48), vec3(0.42, 0.13, 0.12), 0.4), labio); }
+  if (vHP.x < 1.5) return vec3(0.36, 0.095, 0.085) * (0.85 + 0.3 * n3(vHP.yzz * 900.0));
+  float cima = step(vHP.x, 2.5), tw = mix(0.0056, 0.0080 - 0.0014 * step(0.0080, abs(vHP.y)), cima), h = mix(1.0 - vHP.z, vHP.z, cima); // h: 0 na ponta do dente, 1 na gengiva
+  float f = fract(vHP.y / tw + 0.5 * (1.0 - cima)), vinco = 1.0 - 0.40 * smoothstep(0.0009, 0.0002, min(f, 1.0 - f) * tw);
+  vec3 m = mix(vec3(0.74, 0.71, 0.64) * vinco, vec3(0.42, 0.13, 0.12), smoothstep(0.62, 0.70, h - 0.10 * (vinco - 0.6)));
+  gRough = 0.28; gFora = mix(0.12, 0.90, op) * smoothstep(0.040, 0.010, abs(vHP.y)) * mix(1.0, 0.70, h); return m;
 }
 
 // Cobertura do couro. O olho lê a máquina zero já como cabelo: a conta escurece
@@ -303,11 +333,11 @@ vec3 headSkin(vec3 V) {
   // Ao redor dos olhos, lado do nariz e canto da boca: mais fundo e mais quente.
   vec3 deep = mix(vec3(0.66, 0.56, 0.54), vec3(0.72, 0.58, 0.54), fair);
   float so = gs(length(vec2((az - 0.0310) / 1.30, P.y - 0.0045)), 0.0135) * fr;
-  col *= mix(vec3(1.0), deep, 0.50 * so);
-  col *= mix(vec3(1.0), deep, 0.55 * gs(length(vec2(az - 0.0115, P.y - 0.0070)), 0.0065) * fr);
-  col *= mix(vec3(1.0), deep, 0.62 * gs(length(vec2(az - 0.0195 - 0.25 * (P.y + 0.040), (P.y + 0.0410) * 0.55)), 0.0034) * smoothstep(0.070, 0.085, P.x));
-  col *= mix(vec3(1.0), deep, 0.80 * gs(length(vec2((az - 0.0070) * 0.75, P.y + 0.0478)), 0.0031) * smoothstep(0.085, 0.095, P.x));
-  col *= mix(vec3(1.0), deep, 0.30 * gs(P.y + 0.0835, 0.0040) * gs(P.z, 0.016) * fr);
+  col *= mix(vec3(1.0), deep, 0.28 * so);
+  col *= mix(vec3(1.0), deep, 0.26 * gs(length(vec2(az - 0.0115, P.y - 0.0070)), 0.0065) * fr);
+  col *= mix(vec3(1.0), deep, 0.24 * gs(length(vec2(az - 0.0195 - 0.25 * (P.y + 0.040), (P.y + 0.0410) * 0.55)), 0.0034) * smoothstep(0.070, 0.085, P.x));
+  col *= mix(vec3(1.0), deep, 0.55 * gs(length(vec2((az - 0.0070) * 0.75, P.y + 0.0478)), 0.0031) * smoothstep(0.085, 0.095, P.x));
+  col *= mix(vec3(1.0), deep, 0.12 * gs(P.y + 0.0835, 0.0040) * gs(P.z, 0.016) * fr);
   // Sardas (só em quem tem).
   if (uTraits.y > 0.0) { float s = smoothstep(0.70, 0.82, n3(P * 520.0)) * gs(length(vec2(P.y + 0.018, az * 0.45)), 0.022) * fr; col *= mix(vec3(1.0), vec3(0.72, 0.52, 0.42), s * uTraits.y); }
   // Barba feita: um tom mais frio e mais escuro.
@@ -319,19 +349,10 @@ vec3 headSkin(vec3 V) {
   vec3 lipC = uSkin * mix(vec3(0.66, 0.44, 0.42), vec3(0.80, 0.42, 0.40), fair); lipC = mix(lipC, uSkin * vec3(0.95, 0.66, 0.62), 0.30 * smoothstep(0.0, -loL, dy));
   col = mix(col, lipC * (0.92 + 0.16 * n3(vec3(P.z * 900.0, P.y * 160.0, 0.0))), lip * 0.72);
   gH += lip * 0.00008 * n3(vec3(P.z * 1100.0, P.y * 220.0, 0.0));
-  // Boca: a linha fechada ou, aberta, o interior (a fileira que estica).
-  float op = uFace.w, cornerF = smoothstep(1.06, 0.86, wz);
-  col *= 1.0 - 0.72 * gs(dy, 0.00065) * cornerF * fr;
-  col *= 1.0 - 0.30 * gs(length(vec2(az - 0.0272, dy)), 0.0026) * fr;
-  float inside = smoothstep(0.00068, 0.00060, abs(dy)) * step(0.05, P.x) * smoothstep(0.03, 0.09, op) * step(wz, 0.985);
-  if (inside > 0.0) {
-    float v = clamp((dy + 0.0007) / 0.0014, 0.0, 1.0), H = 0.0165 * op * body_ + 1e-4, dn = (1.0 - v) * H, tw = 0.0078 - 0.0016 * step(0.0045, az);
-    vec3 m = mix(vec3(0.10, 0.018, 0.016), vec3(0.018, 0.004, 0.004), smoothstep(0.0, 0.006, dn));
-    m = mix(m, vec3(0.24, 0.055, 0.050), smoothstep(0.55, 0.15, v) * gs(P.z, 0.013) * smoothstep(0.25, 0.6, op));
-    float gap = 1.0 - 0.45 * smoothstep(0.0011, 0.0003, abs(fract(P.z / tw + 0.5) - 0.5) * tw);
-    m = mix(m, vec3(0.72, 0.69, 0.62) * gap * mix(0.55, 1.0, smoothstep(0.0, 0.003, dn)) * smoothstep(1.0, 0.55, wz), smoothstep(0.0066, 0.0058, dn) * smoothstep(0.98, 0.9, wz) * smoothstep(0.10, 0.25, op));
-    col = mix(col, m, inside); gRough = mix(gRough, 0.35, inside);
-  }
+  // Encontro dos lábios: a malha abre; aqui só o vinco, que some quando ela abre.
+  float fechada = 1.0 - smoothstep(0.02, 0.15, uFace.w);
+  col *= 1.0 - (0.15 + 0.25 * fechada) * gs(dy, 0.00080) * smoothstep(1.06, 0.86, wz) * fr;
+  col *= 1.0 - 0.18 * gs(length(vec2(az - 0.0272, dy)), 0.0026) * fr;
   // Fios curtos: no couro, na barba e na sobrancelha. O desenho do fio some com a
   // distância e fica só a cobertura média.
   float w1 = max(gFw.x, max(gFw.y, gFw.z)) * 900.0, k1 = fits(w1);
@@ -352,7 +373,7 @@ vec3 headSkin(vec3 V) {
   float oil = 0.5 * gs(length(P - vec3(0.105, -0.028, 0.0)), 0.016) + 0.35 * gs(length(P - vec3(0.088, 0.050, 0.0)), 0.034) + 0.30 * gs(length(P - vec3(0.070, -0.004, sign(P.z) * 0.050)), 0.013);
   if (gRough < 0.0) gRough = mix(mix(0.60, 0.44, clamp(oil, 0.0, 1.0)), 0.78, fur);
   gRough = mix(gRough, 0.40, lip * 0.8);
-  return eyeAt(col, P, V, lum);
+  return lidSkin(col, P);
 }
 
 // Mecha: x corre através do fio, y da raiz (0) à ponta (1), z é o tom da mecha.

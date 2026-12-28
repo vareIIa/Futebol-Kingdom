@@ -11,9 +11,9 @@
 //   rede/bola.js    a bola e o contato       rede/corpos.js jogadores contra a rede
 //   rede/gol.js     armação, dormir/acordar  rede/fios.js   desenho e sombra
 import * as THREE from 'three';
-import { HL, GHW, GH } from './common.js';
 import { BALL } from '../../config.js';
-import { montaMalha, POSTE, Z, D } from './rede/malha.js';
+import { ESTADIO } from '../../data/campos.js';
+import { medidas, montaMalha, POSTE } from './rede/malha.js';
 import { BolaNaRede } from './rede/bola.js';
 import { Gol, PASSO, assenta } from './rede/gol.js';
 import { Luz } from './rede/fios.js';
@@ -25,11 +25,14 @@ const R = BALL.radius;
 const _q = new THREE.Quaternion(), _eixo = new THREE.Vector3(), _p = new THREE.Vector3(), _t = new THREE.Vector2();
 
 export class Nets {
-  constructor(scene) {
-    this.luz = new Luz();
-    this.goals = [new Gol(scene, 1, this.luz), new Gol(scene, -1, this.luz)];
+  // campo (campos.js): o tamanho dos gols. lado: do hexágono em cada nível, quando não é o do
+  // estádio · ferro: materiais da armação (gol.js) · rente: altura da sombra no chão.
+  constructor(scene, campo = ESTADIO, { lado = LADO, ferro, rente } = {}) {
+    const G = this.G = medidas(campo);
+    this.luz = new Luz(rente); this.lado = lado;
+    this.goals = [new Gol(scene, 1, this.luz, G, ferro), new Gol(scene, -1, this.luz, G, ferro)];
     this.nivel = 'high'; this.malhas = new Map();
-    this.bola = new BolaNaRede();
+    this.bola = new BolaNaRede(G);
     this.gol = null;          // gol que está com a bola, ou null: ela é a da simulação
     this.quat = new THREE.Quaternion();
     this.antes = { ok: false, x: 0, y: R, z: 0, vx: 0, vy: 0, vz: 0, q: new THREE.Quaternion() };
@@ -41,14 +44,15 @@ export class Nets {
 
   setQuality(q) { this.nivel = q; }
   setTime(p) { this.luz.set(p); }
+  dispose() { for (const g of this.goals) g.dispose(); this.malhas.clear(); }
 
   // Malha do nível atual. Fica pronta na abertura; se o nível muda no meio do jogo, a nova
   // assenta um pouco por quadro, com a antiga no lugar, e entra quando a rede está parada.
   veste() {
-    const a = LADO[this.nivel], r = this.goals[0].r;
+    const a = this.lado[this.nivel], r = this.goals[0].r;
     let M = this.malhas.get(a);
     if (r && (r.M === M || this.gol || this.goals.some((g) => g.acordado))) return;
-    if (!M) this.malhas.set(a, M = montaMalha(a));
+    if (!M) this.malhas.set(a, M = montaMalha(a, this.G));
     if (!M.repouso && !assenta(M, r ? 10 : Infinity)) return;
     for (const g of this.goals) g.veste(M);
     this.bola.malha(a);
@@ -74,7 +78,7 @@ export class Nets {
   // N: posição desenhada e velocidade da simulação. malha: a bola na cena, em que se
   // escreve enquanto a rede está no comando. views: bonecos (só leitura).
   update(dt, N, malha, views) {
-    const t0 = performance.now(), A = this.antes;
+    const t0 = performance.now(), A = this.antes, { HL, Z } = this.G;
     this.veste();
     if (!(dt > 0)) { if (this.gol && malha) this.escreve(malha, 1); return; } // pausa
     const h = Math.min(dt, MAX_DT);
@@ -91,7 +95,7 @@ export class Nets {
     for (const g of this.goals) {
       const s = g.lado, minha = this.gol === g, dx = Math.max(0, HL - N.x * s), dz = Math.max(0, Math.abs(N.z) - Z);
       const vindo = !salto && N.x * s > 0 && Math.hypot(dx, dz) < 0.5 + 0.35 * rap;
-      g.corpos.reune(views, s, HL);
+      g.corpos.reune(views, s);
       const f = g.anda(h, minha ? this.bola : null, vindo && !minha || minha && this.bola.rapidez > 0.05);
       if (g.acordado) g.usada = true;
       if (minha) { this.f = f; this.mede(g, h); }
@@ -109,7 +113,7 @@ export class Nets {
   // A bola entrou no gol, ou chegou na rede por fora? Parte da posição e da velocidade do
   // quadro anterior, antes do freio da simulação.
   recebe(dt, N, malha) {
-    const A = this.antes, s = A.x + N.x > 0 ? 1 : -1, d0 = A.x * s - HL, d1 = N.x * s - HL;
+    const { HL, GHW, GH, D } = this.G, A = this.antes, s = A.x + N.x > 0 ? 1 : -1, d0 = A.x * s - HL, d1 = N.x * s - HL;
     if (d1 < -0.5 && d0 + A.vx * s * dt < -0.5) return;
     let x = A.x, y = A.y, z = A.z, vx = A.vx, vy = A.vy, vz = A.vz;
     const t = d0 < 0 && d1 > 0 ? -d0 / (d1 - d0) : -1, zt = A.z + (N.z - A.z) * t, yt = A.y + (N.y - A.y) * t;
@@ -132,7 +136,7 @@ export class Nets {
 
   // O caminho deste quadro toca a caixa da rede vindo de cima, do lado ou de trás?
   porFora(d0, A, s, dt) {
-    const m = R + 0.05, vx = A.vx * s;
+    const { GH, Z, D } = this.G, m = R + 0.05, vx = A.vx * s;
     if (Math.hypot(A.vx, A.vy, A.vz) < 0.6) return false;
     let t0 = -1, t1 = dt * 1.05, face = -1;
     const eixo = (p, v, lo, hi, i) => {
@@ -153,7 +157,7 @@ export class Nets {
     const g = this.goals[s > 0 ? 0 : 1], B = this.bola;
     this.gol = g; this.sai.t = 0;
     g.acorda();
-    B.solta(x * s - HL, y, z, vx * s, vy, vz);
+    B.solta(x * s - this.G.HL, y, z, vx * s, vy, vz);
     if (g.falta < 0) B.avanca(-g.falta, PASSO);
     // Giro com que ela vinha, pelos dois últimos quadros desenhados.
     B.wx = B.wy = B.wz = 0;
@@ -185,7 +189,7 @@ export class Nets {
   // Bola desenhada no mundo, no ponto f entre os dois últimos passos.
   onde(f) {
     const B = this.bola, s = this.gol.lado;
-    return _p.set(s * (HL + B.px + (B.x - B.px) * f), B.py + (B.y - B.py) * f, B.pz + (B.z - B.pz) * f);
+    return _p.set(s * (this.G.HL + B.px + (B.x - B.px) * f), B.py + (B.y - B.py) * f, B.pz + (B.z - B.pz) * f);
   }
 
   gira(h) {

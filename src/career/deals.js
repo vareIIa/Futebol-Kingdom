@@ -1,8 +1,9 @@
 // Negociações do usuário. Na carreira de jogador, os clubes mandam proposta e ele
 // discute o contrato. Na de técnico, ele procura o clube, depois o jogador, renova,
 // vende e empresta. Toda conversa tem limite e paciência, que não aparecem.
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { POS, ovrAt } from './positions.js';
-import { clamp, chance, int, real, weighted, hash } from './rng.js';
+import { clamp, chance, int, real, weighted, hash, rngOf, sq as quad } from './rng.js';
 import { ageOf, valueOf, fairWage, nice, money, playerView } from './players.js';
 import { squadOf, moveTo, setRoles } from './world.js';
 import { transfer, askingPrice, appeal, canLose, rankIn, keepersOf, MIN_SQUAD, MAX_SQUAD, MIN_GK } from './market.js';
@@ -12,8 +13,10 @@ import { ROLES } from './match.js';
 import { tell } from './news.js';
 import { lanca } from './conta.js';
 import { ofThe, toThe, inThe, does, cap } from './text.js';
+import { eVista, nomes, outro, quem, vistas } from './duo.js';
 
 const RANK = { reserva: 0, promessa: 1, rodizio: 2, titular: 3, estrela: 4 };
+const CRESCEU = 1; // quanto a nota geral sobe para o olheiro cumprir a promessa
 const myPlayer = (c) => c.players[c.me.id];
 const frac = (...k) => (hash(...k) % 1000) / 1000;
 
@@ -65,11 +68,13 @@ export function offerView(c, o) {
     id: o.id, kind: o.kind, kindLabel: OFFER_KIND[o.kind], club: { id: k.id, name: k.name, short: k.short, div: k.div, rep: k.rep, coach: k.coach.name },
     role: o.role, roleLabel: ROLES[o.role].label, roleDesc: ROLES[o.role].desc, wage: o.wage, years: o.years, until: o.kind === 'emprestimo' ? c.year : c.year + o.years,
     luvas: o.luvas, bonus: o.bonus, bonusLabel: back ? 'por jogo sem sofrer gol' : 'por gol ou assistência', release: o.release, fee: o.fee,
+    ...(eVista(c) ? { sim: !!o.sim, dele: !!(parDe(c, o) || {}).sim } : null), // quem já assinou este pacote
     rivals, now, canTalk: o.kind !== 'emprestimo' && !o.done && o.patience > 0, final: !!o.done, patience: o.patience, pitch: pitchOf(c, o, p, rivals),
   };
 }
 function pitchOf(c, o, p, rivals) {
   const k = c.clubs[o.club], v = rivals[0];
+  if (o.volto) return '“Eu disse que voltava.” O homem do boné trouxe o caderno, e desta vez uma caneta.';
   if (o.kind === 'emprestimo') return `${cap(does(k.id, 'quer', 'querem'))} você até o fim da temporada, com promessa de minutos.`;
   if (o.kind === 'renovacao') return c.me.trust >= 65 ? 'O clube quer você por mais tempo e chamou para conversar.' : 'O clube topa continuar, sem festa.';
   if (o.role === 'estrela') return `${k.coach.name} quer montar o time em volta de você.`;
@@ -100,6 +105,7 @@ export function negotiate(c, id, terms) {
   if (o.kind === 'emprestimo') return { status: 'final', message: 'Empréstimo é pegar ou largar: o contrato continua sendo o do seu clube.', offer: offerView(c, o) };
   if (o.done || o.patience <= 0) return { status: 'final', message: 'O clube já deu a última palavra.', offer: offerView(c, o) };
   const t = termsOf(o, terms), cost = costOf(c, p, t, o.base), over = cost / o.limit;
+  delete o.sim; // voltou a conversar: a assinatura cai
   if (RANK[t.role] - RANK[o.base.role] > 1) {
     o.patience--;
     return { status: o.patience > 0 ? 'contraproposta' : closeTalk(c, o), message: `${ROLES[t.role].label}? ${c.clubs[o.club].coach.name} riu, mas foi um riso educado. Esse papel ainda não é seu.`, offer: offerView(c, o) };
@@ -118,7 +124,7 @@ export function negotiate(c, id, terms) {
 }
 function closeTalk(c, o) {
   o.patience = 0;
-  if (o.kind === 'primeiro' || o.kind === 'renovacao' || o.kind === 'livre') { o.done = true; return 'final'; }
+  if (o.kind === 'primeiro' || o.kind === 'renovacao' || o.kind === 'livre' || eVista(c)) { o.done = true; return 'final'; } // em dupla ninguém derruba o pacote do outro
   c.me.offers = c.me.offers.filter((x) => x !== o);
   return 'retirada';
 }
@@ -159,21 +165,57 @@ export function refuseOffer(c, id) {
 }
 
 // Propostas que chegam numa semana de janela. Devolve as novas.
+// “Volto no meio do ano”: o homem do boné, que viu o teste e não chamou (rua.js), cumpre na
+// primeira semana da segunda janela. Traz proposta se você cresceu desde aquele dia.
+function promessa(c, r) {
+  const me = c.me, v = me.volto, p = myPlayer(c);
+  if (!v || windowOf(c.week) !== 2) return [];
+  me.volto = null;
+  if (p.club === v.club || p.loan) return [];
+  if (p.ovr < v.ovr + CRESCEU) { tell(c, 'voce', 'O homem do boné voltou', `Viu o jogo ${ofThe(p.club)} em pé, atrás do gol. Foi embora sem abrir o caderno.`); return []; }
+  return [{ ...makeOffer(c, r, v.club, 'compra', { sweet: 1.1 }), volto: true }];
+}
+// Em dupla, o clube quer os dois: cada proposta de um tem a irmã do outro, do mesmo clube.
+export const parDe = (c, o) => outro(c).me.offers.find((x) => x.club === o.club && x.kind === o.kind) || null;
+// Refaz a mesa do outro com os clubes da de quem trouxe as propostas. role: o papel dele (null: o que o clube enxerga).
+export function emPacote(c, r, lista, role = null) {
+  const ele = outro(c);
+  for (const o of lista) {
+    const k = makeOffer(ele, r, o.club, o.kind, { role: role && role(o), sweet: 1.06 });
+    if (o.kind === 'primeiro') k.years = k.base.years = o.years; // o primeiro contrato dos dois acaba junto
+    ele.me.offers.push(k);
+  }
+}
+// Mesa de primeiro contrato: valem os clubes de quem trouxe as propostas, com o mesmo papel para o outro.
+export function mesaDosDois(c) { const ele = outro(c); ele.me.offers = []; emPacote(c, rngOf(ele), c.me.offers, (o) => o.role); }
+// A semana de janela da dupla: um chama a atenção por vez, e o clube leva os dois se couber no caixa.
+export function propostasDaDupla(c) {
+  for (const v of c.week % 2 ? vistas(c) : vistas(c).reverse()) {
+    const ele = outro(v), p = myPlayer(v), q = myPlayer(ele), nova = offersWeek(v, rngOf(v)), cabe = nova.filter((o) => budgetOf(c, o.club).transfer * 1.4 > (askingPrice(c, p) + askingPrice(c, q)) * 0.6);
+    if (nova.length) v.me.offers = v.me.offers.filter((o) => !nova.includes(o) || cabe.includes(o));
+    if (!cabe.length) continue;
+    emPacote(v, rngOf(ele), cabe);
+    if (ele.me.volto && cabe.some((o) => o.club === ele.me.volto.club)) ele.me.volto = null;
+    return vistas(c).flatMap((x) => x.me.offers.filter((o) => cabe.some((k) => k.club === o.club && k.kind === o.kind)));
+  }
+  return [];
+}
 export function offersWeek(c, r) {
-  const p = myPlayer(c), me = c.me, out = [];
+  const p = myPlayer(c), me = c.me, out = me.volto ? promessa(c, r) : [];
+  if (out.length) { me.offers.push(...out); return out; }
   if (!windowOf(c.week) || p.loan || !p.club || me.offers.filter((o) => o.kind !== 'renovacao').length >= 3 || me.clubSince === c.year && !me.wantOut && c.week < 14) return out;
   const cur = c.clubs[p.club], s = [p.lg, p.cp], mins = s[0][2] + s[1][2], games = c.season.fx.filter((f) => f.s && f.k !== 'FRI' && (f.h === p.club || f.a === p.club)).length;
   const share = games ? mins / (games * 90) : ROLES[p.role].share, age = ageOf(p, c.year);
   const heat = 0.1 + (p.form - 6.4) * 0.16 + (me.fans - 50) / 300 + me.agent.level * 0.035 + (me.wantOut === 'transferencia' ? 0.38 : 0) + (p.until <= c.year ? 0.15 : 0);
   if (chance(r, clamp(heat, 0.04, 0.8))) {
     const list = Object.values(c.clubs).filter((k) => k.id !== p.club && !me.offers.some((o) => o.club === k.id) && !(me.said || []).includes(`${c.year}-${windowOf(c.week)}-${k.id}`) && budgetOf(c, k.id).transfer * 1.4 > askingPrice(c, p) * 0.6);
-    const fit = (k) => { const lvl = squadOf(c, k.id).reduce((q, x) => q + x.ovr, 0) / k.squad.length; const d = p.ovr + (age <= 22 ? (p.pot - p.ovr) * 0.22 : 0) - lvl; return d < -3 ? 0 : Math.exp(-(((k.rep - cur.rep - 5) / 11) ** 2)) + 0.03; };
+    const fit = (k) => { const lvl = squadOf(c, k.id).reduce((q, x) => q + x.ovr, 0) / k.squad.length; const d = p.ovr + (age <= 22 ? (p.pot - p.ovr) * 0.22 : 0) - lvl; return d < -3 ? 0 : Math.exp(-quad((k.rep - cur.rep - 5) / 11)) + 0.03; };
     const k = weighted(r, list, fit);
     if (k) out.push(makeOffer(c, r, k.id, 'compra', { sweet: 1.08 }));
   }
-  if (!out.length && age <= 23 && share < 0.35 && p.until > c.year && chance(r, me.wantOut === 'emprestimo' ? 0.7 : 0.25)) {
+  if (!out.length && !eVista(c) && age <= 23 && share < 0.35 && p.until > c.year && chance(r, me.wantOut === 'emprestimo' ? 0.7 : 0.25)) {
     const list = Object.values(c.clubs).filter((k) => k.id !== p.club && k.rep < cur.rep && k.squad.length < MAX_SQUAD && ['titular', 'estrela', 'rodizio'].includes(fairRole(c, k.id, p)));
-    const k = weighted(r, list, (x) => (x.rep / 60) ** 2);
+    const k = weighted(r, list, (x) => quad(x.rep / 60));
     if (k) out.push(makeOffer(c, r, k.id, 'emprestimo'));
   }
   for (const o of out) { me.offers.push(o); (me.said ||= []).push(`${c.year}-${windowOf(c.week)}-${o.club}`); }
@@ -196,6 +238,7 @@ export function askOut(c, kind) {
   if (!p.club) return { ok: false, message: 'Você está sem clube.' };
   if (kind && p.loan) return { ok: false, message: 'Você já está emprestado. Espere o fim da temporada.' };
   if (kind === me.wantOut) return { ok: false, message: 'Esse pedido já foi feito.' };
+  if (kind === 'emprestimo' && eVista(c)) return { ok: false, message: `Empréstimo leva um só, e ${nomes(c)[1 - quem(c)]} ficaria. Em dupla não tem.` };
   me.wantOut = kind || null;
   if (kind === 'transferencia') { me.trust = clamp(me.trust - 12, 0, 100); me.fans = clamp(me.fans - 10, 0, 100); tell(c, 'voce', `${p.name} pede para sair`, `O pedido chegou à diretoria ${ofThe(p.club)}. A torcida não gostou.`); return { ok: true, message: 'Pedido feito. As propostas devem aparecer na próxima janela.' }; }
   if (kind === 'emprestimo') { me.trust = clamp(me.trust - 2, 0, 100); return { ok: true, message: 'O clube topa emprestar se aparecer interessado com lugar no time.' }; }
@@ -454,7 +497,7 @@ export function bidsWeek(c, r) {
       continue;
     }
     const value = valueOf(p, c.year), list = Object.values(c.clubs).filter((k) => k.id !== c.clubId && budgetOf(c, k.id).transfer >= value * 0.7 && k.squad.length < MAX_SQUAD && appeal(c, p, k.id, 'titular') > 0.4);
-    const k = weighted(r, list, (q) => Math.exp(-(((q.rep - club(c).rep) / 16) ** 2)));
+    const k = weighted(r, list, (q) => Math.exp(-quad((q.rep - club(c).rep) / 16)));
     if (!k) continue;
     const want = L ? (L.price || value * 0.9) : askingPrice(c, p);
     const max = Math.round(Math.min(budgetOf(c, k.id).transfer, value * real(r, 0.9, L ? 1.25 : 1.75)));

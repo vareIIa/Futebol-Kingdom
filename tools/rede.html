@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Bancada da rede</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; background: #f4efe2; color: #1c2b22; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1100px; }
+  section { background: #fffdf6; border: 1px solid #cfc6ae; padding: 12px 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 0; }
+  button { font: inherit; padding: 4px 10px; margin: 4px 4px 4px 0; cursor: pointer; }
+  pre { white-space: pre-wrap; margin: 8px 0 0; max-height: 260px; overflow: auto; }
+  #saida { max-width: 1100px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<h1>Bancada da rede</h1>
+<p>Duas salas de verdade nesta página, contra <code>node tools/servidor.mjs</code> (127.0.0.1:5180).</p>
+<button id="tudo">Rodar tudo</button> <button id="cria">Criar e entrar</button> <button id="cai">Derrubar</button> <button id="sai">Sair</button>
+<main>
+  <section><h2>Dono</h2><div id="e0"></div><pre id="l0"></pre></section>
+  <section><h2>Convidado</h2><div id="e1"></div><pre id="l1"></pre></section>
+</main>
+<pre id="saida"></pre>
+<script type="module">
+import { Salas } from '../src/rede/salas.js';
+
+const $ = (id) => document.getElementById(id);
+const memoria = () => { const M = new Map(); return { getItem: (k) => M.get(k) ?? null, setItem: (k, v) => M.set(k, v), removeItem: (k) => M.delete(k) }; };
+const RS = [0, 1].map(() => new Salas({ memoria: memoria() }));
+const S = [null, null], ouvi = [[], []];
+const diz = (i, t) => { $('l' + i).textContent += `${(performance.now() / 1000).toFixed(2)}  ${t}\n`; };
+const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Espera uma condição, e devolve quantos ms levou.
+async function ate(fn, teto = 20000) {
+  const t0 = performance.now();
+  while (!fn()) { if (performance.now() - t0 > teto) throw new Error('demorou demais: ' + fn); await dorme(10); }
+  return Math.round(performance.now() - t0);
+}
+function liga(i, sala) {
+  S[i] = sala; ouvi[i] = [];
+  sala.onestado = (e) => { diz(i, `sala ${e}${sala.outro ? ' com ' + sala.outro.nome : ''}`); };
+  sala.elo.onestado = (e, m) => { diz(i, `elo ${e} ${JSON.stringify(m)}`); sala.novo = !!m.novo; };
+  sala.elo.onmsg = (o) => { ouvi[i].push(o); if (ouvi[i].length < 30) diz(i, 'chegou ' + JSON.stringify(o).slice(0, 80)); };
+  return sala;
+}
+setInterval(() => S.forEach((s, i) => { if (s) $('e' + i).textContent = `${s.codigo} · ${s.estado} · ida ${s.elo.ping.ida.toFixed(1)} ms · treme ${s.elo.ping.treme.toFixed(1)}`; }), 300);
+
+const cria = async (mais) => liga(0, await RS[0].cria({ nome: 'Rua de Cima', jogador: 'Dono', lista: true, ...mais }));
+const entra = async (mais) => liga(1, await RS[1].entra(S[0].codigo, { jogador: 'Visita', ...mais }));
+const abertas = () => S.every((s) => s.estado === 'aberta');
+const motivo = (p) => p.then(() => 'entrou', (e) => e.motivo);
+function sai() { for (const s of S) if (s) s.sai(); }
+
+async function tudo() {
+  const r = {};
+  await cria({ senha: 'bola' });
+  r.lista = (await RS[1].lista()).find((q) => q.codigo === S[0].codigo);
+  r.codigoErrado = await motivo(RS[1].entra('BBBBB', { jogador: 'x' }));
+  r.semSenha = await motivo(RS[1].entra(S[0].codigo, { jogador: 'x' }));
+  r.senhaErrada = await motivo(RS[1].entra(S[0].codigo, { jogador: 'x', senha: 'errada' }));
+  await dorme(1700);
+  const t0 = performance.now();
+  await entra({ senha: 'bola' });
+  await ate(abertas); r.abriuEm = Math.round(performance.now() - t0);
+  r.terceiro = await motivo(RS[1].entra(S[0].codigo, { jogador: 'x', senha: 'bola' }));
+  await dorme(1500); r.ida = S.map((s) => +s.elo.ping.ida.toFixed(2)); r.treme = S.map((s) => +s.elo.ping.treme.toFixed(2));
+
+  // Recado grande, ida e volta de texto difícil.
+  const grande = { nomes: Array.from({ length: 9000 }, (_, i) => `Zé ⚽ D'Ávila <b>${i}</b>`), n: [1 / 3, -0, 1e999] };
+  const t1 = performance.now(), igual = S[0].elo.manda(grande);
+  await ate(() => ouvi[1].length); r.grande = { letras: JSON.stringify(igual).length, ms: Math.round(performance.now() - t1), igual: JSON.stringify(igual) === JSON.stringify(ouvi[1][0]) };
+
+  // Canal rápido.
+  let n = 0; S[1].elo.oncomando = (b) => { if (b.length === 100 && b[7] === 7) n++; };
+  for (let i = 0; i < 300; i++) { S[0].elo.comanda(new Uint8Array(100).fill(7)); if (i % 10 === 9) await dorme(10); }
+  await dorme(200); r.rapido = `${n} de 300`;
+
+  // Queda: a conexão morre dos dois lados com recados no meio.
+  ouvi[0] = []; ouvi[1] = [];
+  const elos = S.map((s) => s.elo), quais = [];
+  for (let k = 0; k < 40; k++) { S[0].elo.manda({ k }); S[1].elo.manda({ k }); }
+  elos[0].con.pc.close(); elos[0].morreu(elos[0].con);
+  for (let k = 40; k < 60; k++) { S[0].elo.manda({ k }); S[1].elo.manda({ k }); }
+  r.religou = await ate(abertas);
+  await ate(() => ouvi.every((l) => l.length >= 60), 5000).catch(() => 0);
+  for (const l of ouvi) quais.push(l.length === 60 && l.every((o, k) => o.k === k));
+  r.recadosNaQueda = quais; r.mesmoElo = S.every((s, i) => s.elo === elos[i]);
+
+  // Silêncio: ninguém avisa, os pacotes só param de chegar.
+  const cala = elos[1].con; for (const c of [elos[0].con, cala]) { c.rapido.onmessage = c.certo.onmessage = null; }
+  r.notouQueda = await ate(() => S.some((s) => s.estado === 'caiu'), 8000);
+  r.religouDoSilencio = await ate(abertas);
+
+  // O dono recarrega a página: outra Sala, com a mesma memória.
+  const velho = S[0]; velho.some(); velho.elo.con && velho.elo.larga('con'); clearInterval(velho.elo.relogio); clearTimeout(velho.relogio); velho.estado = 'fechada';
+  removeEventListener('pagehide', velho.some);
+  const t2 = performance.now(); liga(0, await RS[0].volta());
+  await ate(abertas); r.voltouEm = Math.round(performance.now() - t2); r.visitaSoube = S[1].novo;
+  ouvi[1] = []; S[0].elo.manda({ oi: 1 }); await ate(() => ouvi[1].length); r.falaDepois = ouvi[1][0];
+
+  // O convidado sai, a vaga abre e outro entra.
+  S[1].sai(); r.donoSoube = await ate(() => S[0].estado === 'esperando');
+  const t3 = performance.now(); liga(1, await RS[1].entra(S[0].codigo, { jogador: 'Outra', senha: 'bola' })); await ate(abertas); r.outroEntrou = [Math.round(performance.now() - t3), S[0].outro.nome];
+  S[0].sai(); r.convidadoSoube = await ate(() => S[1].estado === 'fechada'); r.motivo = S[1].motivo;
+  r.sumiu = await motivo(RS[1].entra(S[0].codigo, { jogador: 'x' }));
+  return r;
+}
+window.rede = { S, RS, cria, entra, sai, tudo, ate, dorme };
+const mostra = (v) => { $('saida').textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); };
+const roda = (fn) => async () => { mostra('rodando…'); try { mostra(window.rede.r = (await fn()) || 'pronto'); } catch (e) { mostra(window.rede.r = 'erro: ' + (e.stack || e)); } };
+$('tudo').onclick = roda(tudo);
+$('cria').onclick = roda(async () => { await cria(); await entra(); await ate(abertas); });
+$('cai').onclick = () => { const e = S[0] && S[0].elo; if (e && e.con) { e.con.pc.close(); e.morreu(e.con); } };
+$('sai').onclick = sai;
+if (location.hash === '#tudo') $('tudo').click();
+</script>
+</body>
+</html>

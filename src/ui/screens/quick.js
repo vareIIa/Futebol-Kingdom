@@ -1,6 +1,7 @@
 // Partida rápida: o confronto, a escolha de cada time e o cartaz de abertura.
 import { button, item, crest, kitArt, duelBar, glyph, optionGrid, describe, esc } from '../kit.js';
 import { TEAM_DB, teamById } from '../../data/teams.js';
+import { destaquesDe } from '../../sim/squad.js';
 import { quickTeams, quickSpec, optionLabel, step, FORMATION_NAMES, CRAQUE_MODES } from '../setup.js';
 import { lastCraque, withCraque } from '../../data/craques.js';
 import { doll } from './craque/carta.js';
@@ -143,7 +144,8 @@ export function registerQuick(flow, app) {
 
   const clubFile = (t) => `<p class="linha-local">${esc([t.city, t.founded && `fundado em ${t.founded}`, t.stadium && `${t.stadium.name}, ${thousands(t.stadium.capacity)} lugares`].filter(Boolean).join(' · '))}</p>
     ${t.intro ? `<p class="frase">${esc(t.intro)}</p>` : ''}
-    <div style="--clube:${hex(themeOf(t).main)}">${RATINGS.map(([k, n]) => `<div class="medida"><span class="medida-nome">${n}</span><span class="medida-barra" style="--k:${(t.ratings[k] / 99).toFixed(3)}"><i></i></span><b class="medida-num">${t.ratings[k]}</b></div>`).join('')}</div>`;
+    <div style="--clube:${hex(themeOf(t).main)}">${RATINGS.map(([k, n]) => `<div class="medida"><span class="medida-nome">${n}</span><span class="medida-barra" style="--k:${(t.ratings[k] / 99).toFixed(3)}"><i></i></span><b class="medida-num">${t.ratings[k]}</b></div>`).join('')}</div>
+    <ul class="times-destaques">${destaquesDe(t).map((p) => `<li><b>${esc(p.name)}</b><span>${esc(p.jeito)}</span><em>${p.nota.nome} ${p.nota.nota}</em></li>`).join('')}</ul>`;
 
   // ---------- cartaz da partida ----------
 
@@ -157,7 +159,7 @@ export function registerQuick(flow, app) {
         <header class="abertura-topo papel"><b>${esc(P.title || f.derby || 'Amistoso')}</b>${esc(P.info || f.place)}</header>
         <span class="abertura-escudo abertura-escudo-a">${crest(l, 200)}</span><span class="abertura-escudo abertura-escudo-b">${crest(r, 200)}</span>
         <i class="carregando-barra"></i>
-        <footer class="abertura-pe"><span>${esc(optionLabel({ time: spec.time }, 'time'))}</span><span>${Math.round(spec.duration / 60)} minutos de jogo</span></footer></section>`;
+        <footer class="abertura-pe"><span>${esc(HORAS[spec.hora] || optionLabel({ time: spec.time }, 'time'))}</span><span>${Math.round(spec.duration / 60)} minutos de jogo</span></footer></section>`;
     },
     any: () => app.skipPoster(),
     theme: ({ spec }) => spec.teams[(spec.order || [0, 1])[0]],
@@ -171,6 +173,8 @@ function poser(T, craque, at) {
   return craque ? { ...doll(craque), kit: T.kit, ...o } : captain(T, o);
 }
 
+// Fora do estádio a hora é a do lugar (data/campos.js).
+const HORAS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
 // Só o que o cartaz usa: a cena é comparada em texto para saber se mudou.
 const slim = (t) => ({ id: t.id, name: t.name, kit: t.kit });
 

@@ -75,7 +75,7 @@ function makeNormalMap() {
   for (const r of [R.shortsL, R.shortsR]) add(r, (u, v) => noise(u, v, W2) * 0.2 - 0.9 * gs(v - 0.065, 0.012) + (v > 0.915 ? Math.sin(u * 6.283 * 32) * 0.7 : 0));
   // Meião: nervuras verticais finas; pele lisa em cima (some onde a meia baixa deixa a canela de fora).
   for (const r of [R.legL, R.legR]) add(r, (u, v) => (v < 0.27 ? Math.sin(u * 6.283 * 24) * 0.45 : v < 0.455 ? Math.sin(u * 6.283 * 24) * 0.12 : 0));
-  add(R.trim, (u) => Math.sin(u * 6.283 * 40) * 0.6);
+  // (A gola fica sem relevo: o desenho dela vai e volta, e o relevo riscaria cada dobra. O canelado é tinta.)
   add(R.glove, (u, v) => Math.sin(v * 50) * 0.3);
   // Altura → normal (escala diferente por região: tecido marcado, pele lisa).
   const data = new Uint8ClampedArray(N * N * 4);
@@ -156,9 +156,9 @@ export function paintPlayer(g, kit, look, scale = 1) {
       for (const v0 of [0.12, 0.36, 0.6, 0.84]) g.fillRect(0, PY(v0 + 0.07), w, h * 0.12);
     } else if (pat === 'faixa') {
       // Faixa diagonal: do ombro esquerdo ao quadril direito, na frente e nas costas.
-      const band = (ua, va, ub, vb) => { const d = 0.075; g.beginPath(); g.moveTo(PX(ua - d), PY(va)); g.lineTo(PX(ua + d), PY(va)); g.lineTo(PX(ub + d), PY(vb)); g.lineTo(PX(ub - d), PY(vb)); g.closePath(); g.fill(); };
-      band(0.43, 1.05, 0.08, -0.05);   // frente: ombro esquerdo (u maior) → quadril direito
-      band(0.57, 1.05, 0.92, -0.05);   // costas
+      const band = (ua, va, ub, vb) => { const d = 0.056; g.beginPath(); g.moveTo(PX(ua - d), PY(va)); g.lineTo(PX(ua + d), PY(va)); g.lineTo(PX(ub + d), PY(vb)); g.lineTo(PX(ub - d), PY(vb)); g.closePath(); g.fill(); };
+      band(0.377, 1.05, 0.093, -0.05);   // frente: ombro esquerdo (u maior) → quadril direito
+      band(0.623, 1.05, 0.907, -0.05);   // costas
     } else if (pat === 'ombros') {
       g.beginPath(); g.moveTo(0, PY(0.80)); g.lineTo(PX(0.25), PY(0.71)); g.lineTo(PX(0.5), PY(0.80)); g.lineTo(PX(0.75), PY(0.75)); g.lineTo(w, PY(0.80)); g.lineTo(w, 0); g.lineTo(0, 0); g.closePath(); g.fill();
     } else if (pat === 'metade') {
@@ -190,16 +190,17 @@ export function paintPlayer(g, kit, look, scale = 1) {
   const numS = look.suit ? '' : String(look.num);
   const back = numberInk(C, 'costas'), chest = numberInk(C, 'peito'), label = numberInk(C, 'nome');
   // Número grande (≈ 30 cm) e de traço grosso: é o que se lê de longe.
-  text(g, numS, tx + PX(0.75), ty + PY(0.57), 106, numS.length > 1 ? 1.0 : 1.22, back.fill, back.line, back.wide ? 12 : 7);
+  text(g, numS, tx + PX(0.75), ty + PY(0.57), 108, numS.length > 1 ? 0.98 : 1.25, back.fill, back.line, back.wide ? 12 : 7);
   if (look.name && !look.suit) {
     const nm = look.name.toUpperCase();
     g.save(); g.font = '800 21px "Arial Black", Impact, sans-serif';
     const wN = g.measureText(nm).width; g.restore();
-    const sx = Math.min(1.2, 120 / Math.max(1, wN));
+    const sx = Math.min(1.2, 124 / Math.max(1, wN));
     text(g, nm, tx + PX(0.75), ty + PY(0.87), 19, sx * 1.08, label.fill, label.wide ? label.line : null, 4, 800);
   }
   text(g, numS, tx + PX(0.25), ty + PY(0.645), 36, 1.2, chest.fill, chest.line, chest.wide ? 5.5 : 3);
-  drawCrest(g, tx + PX(0.315), ty + PY(0.822), 12, C.crest, C.shirt, C.p2);
+  // (Na pintura do tronco 1 cm mede 5,2 px de lado e 3,9 de altura: o escudo entra esticado para sair certo.)
+  g.save(); g.translate(tx + PX(0.334), ty + PY(0.822)); g.scale(1.3, 1); drawCrest(g, 0, 0, 12.5, C.crest, C.shirt, C.p2); g.restore();
   if (scale === 1) fabric(g, T, C.shirt, 11); // (ampliada, a trama é a do sombreador)
 
   // ---- mangas ----
@@ -290,7 +291,9 @@ export function paintPlayer(g, kit, look, scale = 1) {
   fillR(R.tape, 0xe9e3d6); g.fillStyle = '#d3ccbd'; for (let k = 0; k < 5; k++) g.fillRect(R.tape[0], R.tape[1] + 4 + k * 6, R.tape[2], 0.7);
   paintHair(g, look);
   fillR(R.trim, C.trim);
-  { const [x, y, w, h] = R.trim; g.fillStyle = hex(shade(C.trim, 0.8)); for (let k = 0; k < 16; k++) g.fillRect(x + k * w / 16, y, 1, h); }
+  { // Canelado (8 fios, repetidos em volta: camisa.js) e o ponto da costura.
+    const [x, y, w, h] = R.trim; g.fillStyle = hex(shade(C.trim, lum(C.trim) < 0.12 ? 1.35 : 0.84)); for (let k = 0; k < 8; k++) g.fillRect(x + (k + 0.62) * w / 8, y, w / 21, h);
+    g.fillStyle = hex(shade(C.trim, 0.7)); g.fillRect(x, y + h * 0.885, w, h * 0.035); }
   // Avesso: na sombra, mas o pano deixa passar luz (o branco não fica preto por dentro).
   fillR(R.inner, shade(C.shirt, 0.72));
   fillR(R.innerS, shade(C.shorts, 0.76));

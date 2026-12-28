@@ -1,46 +1,8 @@
-// Bola alta com o corpo em pé: domínio de peito e de coxa e o cabeceio sem salto (o que salta: acro.js).
+// Bola alta com o corpo em pé: o cabeceio sem salto (o que salta: acro.js; o domínio no peito e na coxa: dominio.js).
 import { angleDiff, clamp } from '../../../sim/util.js';
 import { lerp, smooth } from '../rig.js';
-import { bodyMeet } from '../../../sim/aerial.js';
 import { GOLPE, naTesta, tempo } from './acro.js';
 import { trk } from './kick.js';
-
-// Domínio com o corpo: a bola alta que vem nele é recebida no peito ou na coxa. O
-// corpo se arma antes (bodyMeet, sim/aerial.js), cede com ela no contato e a
-// acompanha descer até o pé. (O goleiro agarrando é de keeper.js.)
-const C_BACK = 0.42; // do contato até a corrida voltar (s)
-export function controlPose(v, t, dt, hasBall, ball) {
-  const p = v.p, C = v.ctrl || (v.ctrl = { w: 0, e: 9, chest: false, y: 1, leg: 1 }), had = v.hadBall;
-  v.hadBall = hasBall;
-  if (p.role === 'GK') return;
-  const free = p.action === 'none' && !(p.kickT > 0), mt = v.constructor.match;
-  const M = free && !hasBall && !(mt && mt.owner) ? bodyMeet(p, ball) : null;
-  if (M) {
-    const w = smooth(0.3, 0.05, M.t);
-    if (C.w < 0.05) C.leg = Math.cos(p.facing) * (ball.z - p.z) - Math.sin(p.facing) * (ball.x - p.x) >= 0 ? 1 : 0;
-    C.chest = M.y > 0.98; C.y = M.y; C.w = Math.max(w, C.w - 8 * dt); C.e = 9;
-  } else if (hasBall && !had && free && C.w > 0.3) C.e = 0; // encostou
-  else if (!(C.e < C_BACK)) C.w = Math.max(0, C.w - 8 * dt);
-  if (C.e < C_BACK) { C.e += dt; C.w = Math.min(C.w, 1 - smooth(0.14, C_BACK, C.e)); if (!free) C.e = 9; }
-  const w = C.w;
-  if (!(w > 0.01)) return;
-  // Cede com a bola: fundo a 0,1 s do contato.
-  const give = C.e < C_BACK ? Math.sin(Math.PI * clamp(C.e / 0.24, 0, 1)) : 0, down = C.e < C_BACK ? smooth(0.02, 0.2, C.e) : 0;
-  if (C.chest) {
-    // Peito aberto, costas arqueadas, cotovelos para fora; no contato o tronco
-    // recua e os joelhos dobram, e o queixo desce atrás da bola.
-    t.lean = lerp(t.lean, 0.2 + 0.16 * give - 0.22 * down, w); t.twist *= 1 - w; t.drop += (0.03 + 0.08 * give) * w;
-    t.nod = lerp(t.nod, -0.28 - 0.35 * down, w);
-    t.shL = lerp(t.shL, 0.1, w); t.shR = lerp(t.shR, 0.2, w); t.elL = lerp(t.elL, 0.9, w); t.elR = lerp(t.elR, 1.05, w);
-    t.abd = lerp(t.abd, 0.95 - 0.2 * down, w); t.abA *= 1 - w;
-  } else {
-    // Coxa: sobe até a altura em que a bola chega e desce com ela.
-    const K = C.leg ? 'R' : 'L', S = C.leg ? 'L' : 'R', up = lerp(0.75, 1.35, clamp((C.y - 0.6) / 0.35, 0, 1)) - 0.5 * down;
-    t['th' + K] = lerp(t['th' + K], up, w); t['kn' + K] = lerp(t['kn' + K], -1.35 + 0.35 * down, w);
-    t.lean = lerp(t.lean, 0.06, w); t.nod = lerp(t.nod, -0.5, w); t.drop += 0.03 * give * w;
-    t.abd = lerp(t.abd, 0.6, w); t['sh' + S] = lerp(t['sh' + S], 0.65, w); t['sh' + K] = lerp(t['sh' + K], -0.3, w);
-  }
-}
 
 // Cabeceio sem salto (heading.js, acroK 'cabecae'): as pernas seguem a passada, o tronco arma
 // para trás e vai buscar a bola, dobrado o quanto ela vier baixa, com os joelhos cedendo junto. A

@@ -11,7 +11,7 @@
   Os lugares, a cidade e os objetos de src/ui/arte, sem abrir o jogo.
     ?lugar=quarto&hora=noite    um lugar, 1280 x 720 (&w= &h=; &paisagem=; &semente=)
       &gente=2                  silhuetas cinza e a faixa de fala, para ver a composição
-      &placa=1 &goteira=1 &cor=c8312b &cidade=NOME &numero=41   o que cada lugar aceita a mais
+      &placa=1 &goteira=1 &festa=1 &jogo=1 &cor=c8312b &cidade=NOME &numero=41   o que cada lugar aceita a mais
     ?vitrine=carro&id=boto&cor=1&hora=noite    cartaz de carro ou casa (&papel=1: a folha branca por cima)
     ?folha=carros|casas|roupas|gente           miniaturas no papel e na tinta (&hora=)
     ?folha=vitrines&tipo=carro                 todos os cartazes de um tipo (&hora=, &cor=, &so=)
@@ -41,7 +41,7 @@ function quadro(W, H, hora, pinta) {
   const t0 = performance.now(); pinta(d.getContext('2d'), W, H); c.dataset.ms = (performance.now() - t0).toFixed(1);
   g.drawImage(d, 0, 0); return c;
 }
-const extras = { placa: q.has('placa'), goteira: q.has('goteira'), cidade: q.get('cidade') || undefined, numero: q.get('numero') || undefined, cor: q.has('cor') ? parseInt(q.get('cor'), 16) : undefined };
+const extras = { placa: q.has('placa'), festa: q.has('festa'), jogo: q.has('jogo'), goteira: q.has('goteira'), cidade: q.get('cidade') || undefined, numero: q.get('numero') || undefined, cor: q.has('cor') ? parseInt(q.get('cor'), 16) : undefined };
 const lugar = (id, hora, W, H, mais = {}) => quadro(W, H, hora, (g) => pintaLugar(g, W, H, { id, hora, paisagem: q.get('paisagem') || 'mar', semente: num('semente', 1), ...extras, ...mais }));
 const mapa = (paisagem, hora, W, H) => {
   const c = quadro(W, H, hora, (g) => pintaCidade(g, W, H, { paisagem, hora, semente: num('semente', 1), cor: extras.cor })), g = c.getContext('2d'); if (q.get('papel')) { g.fillStyle = '#f3f5f4'; g.fillRect(W * 0.656, 0, W, H); g.fillRect(0, 0, W, H * 0.1); }
@@ -71,7 +71,7 @@ else if (pedida === 'vitrines') {
 } else if (pedida === 'carros') minis(CARROS.flatMap((x) => x.cores.map((c, i) => ['carro', x.id, { cor: i }, `${x.nome} ${c[0]}`])));
 else if (pedida === 'casas') minis(CASAS.map((x) => ['casa', x.id, { hora: hora1 }, x.nome]));
 else if (pedida === 'roupas') minis(ROUPAS.flatMap((x) => x.cores.map((c) => ['roupa', x.id, { tipo: x.tipo, cor: c[1], cor2: c[2], arte: x.arte }, `${x.nome} ${c[0]}`])));
-else if (pedida === 'gente') minis('mae duda nonato marlene binho agente capitao joia tecnico banco oficina imobiliaria loja fa clube prefeitura'.split(' ').map((id) => ['gente', id, {}, id]));
+else if (pedida === 'gente') minis('mae duda nonato marlene binho olheiro agente capitao joia tecnico banco oficina imobiliaria loja fa clube prefeitura'.split(' ').map((id) => ['gente', id, {}, id]));
 else if (q.get('folha') === 'lugares') {
   const so = q.get('so') ? q.get('so').split(',') : Object.keys(LUGARES), box = document.createElement('div'); box.className = 'varios'; box.style.setProperty('--col', num('col', 3)); document.body.append(box);
   for (const id of so) for (const hora of (q.get('hora') || 'manha').split(',')) { const f = document.createElement('figure'), c = lugar(id, hora, 800, 450); f.append(c); f.insertAdjacentHTML('beforeend', `<figcaption>${id} · ${hora} · ${c.dataset.ms} ms</figcaption>`); box.append(f); }

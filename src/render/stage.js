@@ -2,9 +2,13 @@
 // câmera a partir dos módulos de src/render/env/. Quem usa só conhece isto.
 //
 // createStage() devolve { renderer, scene, camera, nets, crowd, ballShadow, turf, sun,
-// render, setTimeOfDay, setQuality, timeOfDay, quality }. Desenhar com
+// render, setTimeOfDay, setQuality, timeOfDay, quality, usaCampo, campo }. Desenhar com
 // renderer.render(scene, camera) continua funcionando (sem pós-processamento):
 // o que precisa acontecer a cada quadro roda em scene.onBeforeRender.
+//
+// await stage.usaCampo(campo, hora) troca o lugar da partida (data/campos.js): o estádio sai de
+// cena e entra a quadra (quadras/index.js), ou o contrário. nets, turf e crowd passam a ser os de
+// lá: quem usa lê do stage a cada quadro.
 import * as THREE from 'three';
 import { Lighting } from './env/light.js';
 import { buildPitch } from './env/pitch.js';
@@ -18,6 +22,9 @@ import { Turf } from './env/turf.js';
 import { PostFX } from './env/post.js';
 import { Ritmo } from './env/ritmo.js';
 import { TIMES, TOWERS } from './env/times.js';
+import { tagEnv } from './env/common.js';
+import { ESTADIO } from '../data/campos.js';
+import { montaQuadra } from './quadras/index.js';
 
 export { Nets } from './env/nets.js';
 export { Crowd } from './env/torcida/index.js';
@@ -59,6 +66,9 @@ export function createStage() {
   camera.position.set(0, 30, 62);
   const beira = new Beira(scene, { camera, bola: () => ballShadow.mesh.position }); crowd.junto.push(beira);
   const post = new PostFX(renderer, scene, camera), ritmo = new Ritmo(renderer.getContext());
+  // O estádio num grupo só, para sair de cena inteiro quando a partida é numa quadra.
+  const estadio = tagEnv(new THREE.Group()); estadio.name = 'estadio'; scene.add(estadio);
+  estadio.add(pitch, stadium.group, crowd.figuras, crowd.cadeiras, crowd.bandeiras, beira.grupo, ...nets.goals.map((g) => g.grp), ...turf.pedacos.malhas, turf.volume.fio, turf.volume.disco);
 
   // Trabalho por quadro, preso à cena: roda com renderer.render direto ou com
   // o pós-processamento (o passe de cena chama renderer.render também).
@@ -66,26 +76,53 @@ export function createStage() {
     actors.update();
     light.update(cam);
     contacts.update(actors.players);
-    turf.view(r, cam);
-    nets.view(r, cam);
+    if (Q) Q.view(r, cam); else { turf.view(r, cam); nets.view(r, cam); }
   };
 
   let tod = 'dusk', level = 'high';
+  let Q = null, pedido = 0, times = null; // a quadra em uso, a troca mais nova e os uniformes que a torcida veste
 
+  // O que muda para todo mundo com a hora: luz, bonecos, sombra curta e revelação da imagem.
+  // focos: as torres que não são a luz principal e riscam sombra no pé dos bonecos.
+  const ilumina = (p, focos) => {
+    light.set(p);
+    actors.setRim(p.rim.color, p.rim.strength); actors.setShade(p.shade.color, p.shade.level);
+    contacts.set(p.contact.blob, p.contact.spokes, p.contact.spokes > 0 ? focos : []);
+    post.set(p);
+  };
   const setTimeOfDay = (id) => {
     const p = TIMES[id];
+    // Na quadra a hora é a do lugar; a do estádio fica guardada para a volta.
+    if (Q) { if (p) tod = id; if (Q.horas.includes(id)) { Q.poeHora(id); ilumina(Q.luz, Q.luz.focos || []); } return; }
     if (!p) return;
     tod = id;
-    light.set(p);
+    ilumina(p, TOWERS.filter((t) => t !== p.sun.pos));
     pitch.userData.sheen.value = p.sheen;
-    actors.setRim(p.rim.color, p.rim.strength); actors.setShade(p.shade.color, p.shade.level);
     stadium.setLights(p.lamps, p.glow, p.screen, p.stands, p.boards);
     crowd.setShade(p.stands);
-    // Raios de sombra das torres que não são a luz principal.
-    const others = p.contact.spokes > 0 ? TOWERS.filter((t) => t !== p.sun.pos) : [];
-    contacts.set(p.contact.blob, p.contact.spokes, others);
-    post.set(p);
     turf.setTime(p); nets.setTime(p);
+  };
+
+  // Lado do mapa de sombra: na quadra, metade já dá mais pontos por metro do que o estádio tem.
+  const sombra = () => QUALITY[level].shadow / (Q?.area ? 2 : 1);
+  // Põe a quadra q (ou o estádio, sem q) no lugar do que está em cena.
+  const entra = (q) => {
+    const antes = Q; Q = q;
+    const novo = q || { nets, turf, crowd }; novo.turf.heard = stage.turf.heard;
+    stage.nets = novo.nets; stage.turf = novo.turf; stage.crowd = novo.crowd; if (times) novo.crowd.setTeams(...times);
+    estadio.visible = !q; if (q) scene.add(q.group); light.usaArea(q?.area); light.setShadowSize(sombra());
+    if (antes) antes.dispose();
+  };
+  const usaCampo = async (campo = ESTADIO, hora = '') => {
+    const meu = ++pedido;
+    if (campo.lugar === ESTADIO.lugar) { if (Q) entra(null); setTimeOfDay(TIMES[hora] ? hora : tod); return null; }
+    if (Q?.campo !== campo) {
+      const q = await montaQuadra(stage, campo, hora, { vivo: () => meu === pedido });
+      if (!q) return Q;      // pediram outro lugar no meio
+      entra(q); q.setQuality(level);
+    } else Q.poeHora(hora);
+    ilumina(Q.luz, Q.luz.focos || []);
+    return Q;
   };
 
   const applySize = () => {
@@ -101,17 +138,17 @@ export function createStage() {
   const setQuality = (q, queda = false) => {
     if (!QUALITY[q]) return;
     if (ORDER.indexOf(q) > ORDER.indexOf(cap)) q = cap;
-    const Q = QUALITY[q];
+    const N = QUALITY[q];
     // Nível escolhido na tela de opções volta ao tamanho cheio; na queda, a cena segue pequena
     // e cresce sozinha se couber.
     if (q !== level) { if (queda) ritmo.recomeca(); else ritmo.zera(); post.setScale(ritmo.escala); }
     level = q;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
-    light.setShadowSize(Q.shadow);
-    post.bloomScale = Q.bloom;
-    turf.setQuality(q); nets.setQuality(q);
-    if (Q.post) post.ready(); // monta antes de precisar
-    if (TIMES[tod]) post.set(TIMES[tod]);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, N.dpr));
+    light.setShadowSize(sombra());
+    post.bloomScale = N.bloom;
+    turf.setQuality(q); nets.setQuality(q); Q?.setQuality(q);
+    if (N.post) post.ready(); // monta antes de precisar
+    post.set(Q ? Q.luz : TIMES[tod]);
     applySize();
   };
 
@@ -150,13 +187,17 @@ export function createStage() {
 
   const stage = {
     renderer, scene, camera, nets, crowd, ballShadow, turf, sun: light.sun,
-    render, setTimeOfDay, setQuality,
+    render, setTimeOfDay, setQuality, usaCampo,
+    campo: () => (Q ? Q.campo : ESTADIO),
+    quadra: () => Q,
     timeOfDay: () => tod,
     quality: () => level,
     autoQuality: true,
     // Para depurar pelo console: partes internas.
     _env: { light, post, ritmo, actors, contacts, stadium, pitch, beira },
   };
+  const veste = crowd.setTeams; // (a quadra que entrar depois veste as mesmas cores)
+  crowd.setTeams = (a, b) => { times = [a, b]; veste.call(crowd, a, b); };
   setTimeOfDay(tod);
   setQuality(level);
   scene.userData.stage = stage; // alcançável pelo console (__game.scene.userData.stage)

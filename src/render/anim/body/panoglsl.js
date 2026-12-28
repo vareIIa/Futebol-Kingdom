@@ -10,7 +10,7 @@ import { PECAS } from './pecas.js';
 // Ossos que vestem alguma roupa, na ordem em que vão em tPose (4 pontos cada). Depois deles,
 // as cápsulas das coxas (agora e no quadro anterior), o "para cima" do corpo (w: quanto ele está
 // abrigado do vento, como no banco do kart) e a velocidade dele.
-export const OSSOS = ['body', 'waist', 'spine', 'clavL', 'clavR', 'dltL', 'dltR', 'shL', 'shR', 'elhL', 'elhR', 'elL', 'elR', 'haL', 'haR',
+export const OSSOS = ['body', 'waist', 'lomb', 'meio', 'spine', 'clavL', 'clavR', 'dltL', 'dltR', 'shL', 'shR', 'elhL', 'elhR', 'elL', 'elR', 'haL', 'haR',
   'hiphL', 'hiphR', 'hipL', 'hipR', 'knhL', 'knhR', 'knL', 'knR'];
 export const CAP = OSSOS.length * 4, CIMA = CAP + 8, LARGO = CAP + 12;
 

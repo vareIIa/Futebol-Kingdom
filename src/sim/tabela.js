@@ -9,13 +9,15 @@
 // tabJ 'pique' | 'lado' · tabCom com quem · tabX de onde saiu (m, no rumo do ataque: a corrida é
 // para a frente ou para o lado) · tabEm quando refaz a conta (passo) · depR para
 // onde aponta (rad, no mundo) · olhaAte até quando quem o marcava fica olhando a bola (m.time)
-import { PITCH, PLAYER, AI_PLAY as AP } from '../config.js';
+import { Math } from '../core/mat.js';
+import { PLAYER, AI_PLAY as AP } from '../config.js';
+import { HL, HW } from './campo.js';
 import { SAIDA, acaso } from './after.js';
 import { tempoAte } from './motion.js';
 import { attackDir } from './sides.js';
 import { angleDiff, clamp, distPointSeg } from './util.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth, V = PLAYER.sprintSpeed * 0.95;
+const V = PLAYER.sprintSpeed * 0.95;
 // Os lugares que ele olha: um leque em volta do rumo do ataque, a três distâncias.
 const RAIO = [5.5, 9.5, 14], LEQUE = 5, ABRE = 0.36;
 
@@ -52,7 +54,7 @@ function vaiPara(m, p, S) {
   // Perto, para o lado e sem ninguém na disputa: não precisa virar as costas para a bola, vai
   // trotando de lado, de frente para ela.
   const d = Math.hypot(S.x - p.x, S.z - p.z), lado = Math.abs(angleDiff(p.depR, Math.atan2(m.ball.z - p.z, m.ball.x - p.x)));
-  p.tabJ = d < 11 && (S.x - p.x) * attackDir(p.team) < 0.85 * d && lado > 0.55 && lado < 2.3 && p.speed < 6.5 && semPressa(m, p, S) ? 'lado' : 'pique';
+  p.tabJ = d < 11 && (S.x - p.x) * attackDir(p.team) < 0.85 * d && lado > 0.55 && lado < 2.3 && p.speed < 5.7 && semPressa(m, p, S) ? 'lado' : 'pique';
 }
 // Trotando ele ainda chega antes de todos?
 function semPressa(m, p, S) {
@@ -101,5 +103,5 @@ export function correTabela(m, p, dt) {
     const k = (l > 0 ? -1.2 : 1.2) * (1 - f / 4) * (1.5 - Math.abs(l)) / 1.5, a = ux, b = uz;
     ux = a - b * k; uz = b + a * k;
   }
-  m.steerTo(p, p.x + ux * d, p.z + uz * d, PLAYER.sprintSpeed, dt, d > 4 ? 6.5 : 2.5);
+  m.steerTo(p, p.x + ux * d, p.z + uz * d, PLAYER.sprintSpeed, dt, d > 4 ? 6 : 2.5);
 }

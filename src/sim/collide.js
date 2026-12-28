@@ -5,9 +5,10 @@
 // Funções puras em relação à partida: recebem a bola, os jogadores e um gerador
 // de números (rng) e devolvem o que aconteceu. Quem chama decide o que fazer
 // com isso (último toque, evento, som).
-import { PITCH, BALL } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL } from '../config.js';
+import { HL, GHW, GH } from './campo.js';
 
-const HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth, GH = PITCH.goalHeight;
 export const POST_RADIUS = 0.06;
 
 // Número com distribuição em sino, média 0 e desvio ~1, limitado a ±3.
@@ -170,7 +171,7 @@ export function onBounce(ball, rng) {
   if (hs < 0.5) return;
   const top = ball.topSpin || 0;
   const keep = Math.max(0.6, Math.min(1.12, 1 + 0.02 * top));
-  const turn = 0.002 * (ball.spinY || 0) + (rng ? gauss(rng) * 0.012 * Math.min(1, hs / 10) : 0);
+  const g = rng ? gauss(rng) : 0, turn = 0.002 * (ball.spinY || 0) + g * 0.012 * Math.min(1, hs / 10) + g * BALL.torto;
   const c = Math.cos(turn), s = Math.sin(turn);
   const vx = (ball.vx * c - ball.vz * s) * keep, vz = (ball.vx * s + ball.vz * c) * keep;
   ball.vx = vx; ball.vz = vz;

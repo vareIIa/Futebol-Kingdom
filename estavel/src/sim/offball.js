@@ -6,6 +6,7 @@
 // e sem pressa, recua de costas; perto da bola, quem marca vai de lado, de base
 // baixa; só no pique o corpo aponta para onde corre. De lado, só esse último: o
 // passo lateral de quem está longe do lance parece caranguejo.
+import { Math } from '../core/mat.js';
 import { PLAYER, SIM_DT } from '../config.js';
 import { attackDir } from './sides.js';
 import { rumoDe } from './motion.js';
@@ -29,7 +30,7 @@ export function orientOffBall(m, dt) {
   for (const p of m.players) {
     // Só quem está livre: com a bola, na mira do passe, cercando, em gesto ou no
     // comando do humano, quem manda no rumo é a jogada.
-    if (p === m.owner || p === m.passTarget || p === m.controlled || p.role === 'GK' || p.sentOff || p.wall || p.setPiece
+    if (p === m.owner || p === m.passTarget || p.hum || p.role === 'GK' || p.sentOff || p.wall || p.setPiece
       || p.action !== 'none' || p.kickT > 0 || p.jockey || p.duel || p.runT > 0 || p.foolT > 0) { p.openS = 0; p.back = false; continue; }
     const v = p.speed;
     if (v < 0.6 && Math.hypot(p.tvx, p.tvz) < 0.6) continue;

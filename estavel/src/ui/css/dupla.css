@@ -1,0 +1,72 @@
+/* A carreira em dupla. A cor de cada um é a da sala (online.css): o dono amarelo, o convidado
+   azul. dupla/faixa.js põe em #screen --meu e --dele, para o que é dele acender na cor dele. */
+.dupla-rosto { border-width: .22rem; } .dupla-p0 { border-color: var(--p0); } .dupla-p1 { border-color: var(--p1); }
+
+/* ---------- o parceiro, no canto da barra ---------- */
+/* Um crachá de papel preso na barra. Quando ele quer alguma coisa, o crachá sobe e pega a cor dele. */
+#parceiro { position: absolute; right: var(--margem); bottom: 0; height: calc(var(--barra) - .5rem); width: 19rem; box-sizing: border-box; display: none; align-items: center; gap: .7rem; padding: 0 .8rem 0 .4rem; background: var(--papel); color: var(--tinta); border-top: .28rem solid var(--dele); z-index: 7; transition: transform .16s cubic-bezier(.2, 1.3, .4, 1); }
+#parceiro.show { display: flex; } #parceiro .foto { --w: 2rem !important; border-width: .15rem; }
+#parceiro > span:not(.foto) { min-width: 0; flex: 1; line-height: 1.08; } #parceiro :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#parceiro b { font-size: 1.25rem; font-weight: 840; font-stretch: 78%; } #parceiro small { font-size: 1.08rem; font-weight: 560; font-stretch: 86%; color: var(--tinta-2); } #parceiro .on-barras { font-style: normal; }
+#parceiro.chama { background: var(--dele); transform: translateY(-.55rem); padding-bottom: .1rem; box-shadow: 0 .55rem 0 var(--tinta), 0 0 0 .18rem var(--tinta); animation: dupla-chama .5s cubic-bezier(.2, 1.4, .4, 1); } #parceiro.chama small { color: var(--tinta); font-weight: 760; }
+#parceiro.longe .foto { filter: grayscale(1); opacity: .6; } #parceiro.longe { border-top-style: dashed; }
+@keyframes dupla-chama { 0% { transform: translateY(0); } 45% { transform: translateY(-1rem) rotate(-1.5deg); } }
+#comandos:has(+ #parceiro.show) { padding-right: calc(var(--margem) + 20rem); overflow: hidden; }
+body:has(#parceiro.chama) #avisos { bottom: calc(var(--barra) + 2rem); }
+#screen:has(.jg) #parceiro { display: none; } /* jogando, a tela é só do jogo */
+
+/* ---------- a escolha de cada um ---------- */
+/* O rosto fica colado no canto do botão, como figurinha. */
+.botao:has(> .dupla-votos) { position: relative; } .dupla-votos { position: absolute; right: -.5rem; top: 50%; display: flex; gap: .1rem; transform: translateY(-50%) rotate(3deg); animation: dupla-cola .2s cubic-bezier(.2, 1.5, .4, 1); }
+.dupla-votos .foto { box-shadow: 0 .2rem .5rem rgba(21, 24, 28, .45); } .dupla-votos .foto + .foto { margin-left: -.7rem; transform: rotate(-5deg) translateY(.2rem); }
+.dia-acoes .botao:has(> .dupla-votos), .botao-cheio:has(> .dupla-votos) { padding-right: 3.4rem; } .dia-acoes .botao:has(> .dupla-votos .foto + .foto), .botao-cheio:has(> .dupla-votos .foto + .foto) { padding-right: 5rem; }
+.mural-acoes .botao:not(.botao-cheio) .dupla-votos { top: 0; right: -.3rem; } .mural-acoes .botao:not(.botao-cheio) .dupla-rosto { --w: 1.8rem !important; border-width: .16rem; }
+@keyframes dupla-cola { from { transform: translateY(-50%) rotate(-14deg) scale(1.5); opacity: 0; } }
+.dupla-recado { font-size: 1.2rem; font-weight: 600; line-height: 1.28; padding: .3rem .8rem .3rem .7rem; border-left: .45rem solid var(--fio-forte); }
+.dupla-recado.chama { border-color: var(--dele); background: var(--papel-2); font-weight: 760; animation: dupla-pisca .7s steps(2) 2; } @keyframes dupla-pisca { 50% { background: var(--dele); } }
+
+/* ---------- ele numa linha ---------- */
+.dupla-segue { align-items: flex-start; padding: .9rem 1rem; background: var(--papel-2); border-left: .45rem solid var(--dele); } .dupla-segue b { display: block; font-size: 1.55rem; } .dupla-segue small { display: block; margin-top: .25rem; font-size: 1.2rem; line-height: 1.3; }
+.dupla-linha { display: flex; align-items: center; gap: .8rem; font-size: 1.3rem; line-height: 1.22; } .dupla-linha > span:not(.foto) { min-width: 0; } .dupla-linha b { font-weight: 800; font-stretch: 84%; } .dupla-linha > i { margin-left: auto; font-style: normal; font-size: 2.2rem; font-weight: 880; font-stretch: 66%; line-height: 1; }
+.dupla-sumula { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--fio-forte); display: grid; gap: .35rem; } .dupla-sumula .aparte { font-size: 1.15rem; }
+.dupla-sumula .estado > span, .dupla-juntos .estado > span { font-stretch: 86%; } /* "Entrosamento" cabe na coluna das outras */
+.dupla-assinou { display: flex; align-items: center; gap: .6rem; padding-top: .5rem; font-size: 1.2rem; line-height: 1.15; text-align: left; } .dupla-assinou b { font-size: inherit; font-weight: 780; font-stretch: 86%; }
+
+/* ---------- o mapa: onde cada um está ---------- */
+/* Pino redondo o do dono, quadrado o do convidado, como na sala. */
+.ponto-dupla { position: absolute; left: 50%; bottom: 3rem; display: flex; gap: .5rem; transform: translateX(-50%); pointer-events: none; z-index: 2; } .ponto-dupla > i { position: relative; display: block; filter: drop-shadow(0 .3rem .35rem rgba(21, 24, 28, .45)); animation: dupla-pino .28s cubic-bezier(.2, 1.4, .4, 1); }
+.ponto-dupla > i::after { content: ""; position: absolute; left: 50%; bottom: -.62rem; margin-left: -.55rem; border: .55rem solid transparent; border-bottom: 0; border-top-color: var(--p0); } .ponto-dupla > .pino-1::after { border-top-color: var(--p1); }
+.ponto-dupla .foto { width: 3.5rem; aspect-ratio: 1; border-width: .32rem; box-shadow: none; } .ponto-dupla .foto img { height: 133%; } .ponto-dupla .pino-0 .foto { border-radius: 50%; }
+.ponto:has(.ponto-quem) .ponto-dupla { bottom: 2.4rem; } @keyframes dupla-pino { from { transform: translateY(-1.6rem); opacity: 0; } }
+.cidade-atos i .dupla-rosto { display: inline-block; vertical-align: middle; margin-right: .5rem; border-width: .14rem; }
+
+/* ---------- programas para dois ---------- */
+.dupla-vai { display: inline-flex; vertical-align: middle; margin-right: .6rem; } .dupla-vai .foto { border-width: .16rem; } .dupla-vai .foto + .foto { margin-left: -.35rem; transform: translateY(.2rem) rotate(4deg); } .dupla-vai.chama .foto + .foto { animation: dupla-espera .9s ease-in-out infinite; } @keyframes dupla-espera { 50% { opacity: .25; } }
+.lugar-folha .valor { min-height: 2.6rem; border-bottom: 1px solid var(--fio); } .ato > .aparte { display: block; font-size: 1.12rem; }
+.dupla-convite { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 1.6rem; align-items: center; } .dupla-convite .foto { transform: rotate(-2.5deg); } .dupla-convite b { display: block; font-size: 2.1rem; font-weight: 840; font-stretch: 74%; line-height: 1.05; } .dupla-convite p { font-size: 1.35rem; line-height: 1.32; margin-top: .4rem; }
+
+/* ---------- a sala por cima da carreira ---------- */
+.dupla-pausa header { display: flex; justify-content: space-between; align-items: center; gap: 2rem; padding-bottom: .7rem; border-bottom: .2rem solid var(--tinta); } .dupla-pausa h2 { margin: 0; }
+.dupla-gente { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; padding: 1.2rem 0 1rem; } .dupla-gente li { display: flex; align-items: center; gap: 1.2rem; min-width: 0; } .dupla-gente li > span:last-child { min-width: 0; }
+.dupla-gente b { display: block; font-size: 2.3rem; font-weight: 860; font-stretch: 70%; line-height: 1; } .dupla-gente small { display: block; font-size: 1.25rem; color: var(--tinta-2); padding: .25rem 0 .3rem; } .dupla-gente em { display: block; font-style: normal; font-size: 1.3rem; font-weight: 720; line-height: 1.2; }
+.dupla-juntos { padding: .5rem 0 .3rem; border-top: 1px solid var(--fio-forte); } .dupla-codigo { display: flex; align-items: center; justify-content: space-between; gap: 1.6rem; margin-top: .8rem; padding: .9rem 1.1rem; background: var(--papel-2); } .dupla-codigo > div { display: flex; gap: .7rem; }
+
+/* ---------- espera ---------- */
+.tela-espera { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); padding-block: 0; } .tela-espera > .folha { align-self: center; width: 100%; margin: 1.4rem 0; padding: 1.8rem 2.2rem 1.9rem; display: grid; gap: 1.1rem; }
+.dupla-porque { font-size: 1.55rem; line-height: 1.34; text-wrap: pretty; } .dupla-dele { display: flex; align-items: center; gap: 1.4rem; padding: 1rem 1.2rem; background: var(--papel-2); border-left: .5rem solid var(--dele); } .dupla-dele b { font-size: 2.1rem; font-weight: 850; font-stretch: 72%; line-height: 1; } .dupla-dele p { font-size: 1.4rem; font-weight: 640; padding-top: .25rem; } .dupla-dele small { font-size: 1.2rem; color: var(--tinta-2); }
+.dupla-enquanto, .dupla-acoes { display: flex; flex-wrap: wrap; gap: .8rem; }
+.tela-fecha { display: grid; place-items: center; } .tela-fecha .tira { padding: 1rem 2rem .9rem; } .tela-fecha .tira b { font-size: 2.4rem; }
+
+/* ---------- a abertura ---------- */
+.dupla-abrindo { display: flex; align-items: flex-end; justify-content: center; } .dupla-abrindo > .papel { padding: 1.1rem 2.2rem 1.2rem; text-align: center; transform: rotate(-.6deg); box-shadow: 0 .3rem 0 rgba(21, 24, 28, .35); }
+.dupla-abrindo b { display: block; font-size: 3.4rem; font-weight: 880; font-stretch: 64%; line-height: .95; text-transform: uppercase; word-spacing: .08em; } .dupla-abrindo p { font-size: 1.45rem; font-weight: 600; padding-top: .3rem; } .dupla-abrindo .botao { margin-top: .9rem; } .dupla-abrindo .carregando-barra { bottom: 0; }
+
+/* ---------- as vagas e o começo ---------- */
+.vaga-dupla { flex: none; display: flex; } .vaga-dupla .foto + .foto { margin: .7rem 0 -.7rem -1.7rem; transform: rotate(3deg); }
+.modo-dupla { position: absolute; left: 50%; bottom: 2.6rem; width: 27rem; margin-left: -13.5rem; box-sizing: border-box; padding: .9rem 1.4rem 1.1rem; text-align: center; border-top: .5rem solid; border-image: linear-gradient(90deg, var(--p0) 50%, var(--p1) 50%) 1; transition: transform var(--t-foco); } .modo-dupla b { display: block; font-size: 2.7rem; font-weight: 880; font-stretch: 64%; line-height: 1; } .modo-dupla span { display: block; font-size: 1.3rem; line-height: 1.3; padding-top: .3rem; }
+.modo-dupla.foco { background: var(--tinta); color: var(--papel); transform: translateY(-.4rem); }
+
+@media (max-aspect-ratio: 3/2) {
+  #parceiro { width: 16rem; } #comandos:has(+ #parceiro.show) { padding-right: calc(var(--margem) + 17rem); gap: 1.5rem; }
+  .tela-espera { grid-template-columns: minmax(0, 32fr) minmax(0, 68fr); } .modo-dupla { bottom: auto; top: 1.6rem; } .dupla-gente { gap: 1rem; } .dupla-gente b { font-size: 1.9rem; }
+}

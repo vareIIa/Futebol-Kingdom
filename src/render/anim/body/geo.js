@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { R, uvOf } from './atlas.js';
 
-export const BONES = ['body', 'waist', 'spine', 'neck', 'head',
+export const BONES = ['body', 'waist', 'lomb', 'meio', 'spine', 'neck', 'head',
   'clavL', 'clavR', 'shL', 'shR', 'elhL', 'elhR', 'elL', 'elR',
   'hiphL', 'hiphR', 'hipL', 'hipR', 'knhL', 'knhR', 'knL', 'knR', 'anhL', 'anhR', 'anL', 'anR',
   'hem', 'slvL', 'slvR', 'shoL', 'shoR', 'dltL', 'dltR', 'jaw', 'bck',
@@ -11,22 +11,41 @@ export const BONES = ['body', 'waist', 'spine', 'neck', 'head',
 export const BI = Object.fromEntries(BONES.map((n, i) => [n, i]));
 export const sb = (n, s) => BI[n + (s < 0 ? 'L' : 'R')];
 
-// Eixo da malha do braço (z): 3,5 cm para dentro da junta do ombro de rig.js
-// (0,27), para os ombros não ficarem largos demais. Os ossos que a pele do
-// braço usa (index.js) têm o pivô aqui, e não na junta: o braço gira em torno
-// do próprio eixo e não orbita ao abrir.
-export const ARM_Z = 0.222;
+// Eixo da malha do braço (z): 5 cm para dentro da junta do ombro de rig.js
+// (JUNTA_Z). Os ossos que a pele do braço usa (index.js) têm o pivô aqui, e não na
+// junta: o braço gira em torno do próprio eixo e não orbita ao abrir. De braço a
+// braço dá uns 52 cm com a camisa, o de um jogador de 1,82 m.
+export const ARM_Z = 0.197, JUNTA_Z = ARM_Z + 0.048;
+export const CABECA = 1.06; // tamanho da cabeça desenhada: o osso cresce a partir da nuca (a malha e as medidas dela ficam em 1)
 // A malha é modelada com o braço aberto neste ângulo (rad) e presa ao esqueleto
 // nessa pose (index.js): fica a meio caminho entre o braço caído e o braço para o
 // alto, então o ombro deforma metade para cada lado e a axila existe de verdade.
 export const BIND_A = 0.85;
 // Mão articulada (gestures/reach.js): pulso, base dos dedos e meio dos dedos, a
 // partir do ombro (d, como em ARM); os dedos dobram para a palma em duas juntas.
-export const WRIST_D = 0.555, KNUCKLE_D = 0.652, FTIP_D = 0.685;
+export const WRIST_D = 0.555, KNUCKLE_D = 0.660, FTIP_D = 0.694;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---------- alturas ----------
+// As peças do tronco são escritas em alturas de molde (h). Do peito para cima o corpo de
+// verdade fica DESCE metros abaixo do molde: o ombro na altura certa e o pescoço à mostra.
+// altura(hs): Y leva do molde ao corpo (hs: tronco esticado, só acima da cintura) e yOf volta.
+const DESCE = 0.028, C0 = 1.06, C1 = 1.46;
+export const baixa = (h) => h - DESCE * smooth(C0, C1, h);
+export const OMBRO_Y = baixa(1.49) - 1.03; // a junta do ombro, a partir da base da coluna
+export function altura(hs) {
+  return {
+    Y: (h) => (h > 1.03 ? 1.03 + (baixa(h) - 1.03) * hs : h),
+    yOf: (y) => {
+      if (y <= 1.03) return y;
+      const b = 1.03 + (y - 1.03) / hs; if (b >= C1 - DESCE) return b + DESCE; if (b <= C0) return b;
+      let h = b; for (let i = 0; i < 4; i++) h = b + DESCE * smooth(C0, C1, h); return h;
+    },
+  };
+}
 
 // ---------- perfis ----------
 // keys: [[t, valores...]] com t crescente; devolve os valores em t (Catmull-Rom).
@@ -102,6 +121,7 @@ export class Geo {
   //           cls?: número ou (x, y, z) => número, ao?: número ou (x, y, z, k) => número,
   //           mat?: [pele, rugosidade], seam?: (x, y, z) => distância até a costura (< 0 some),
   //           tuck?: passa por baixo da outra peça depois da costura,
+  //           ut?: u da pintura em cada ponto, quando ela não segue o anel por igual,
   //           pn?: (u, x, y, z) => ponto na grade do tecido solto (pecas.js),
   //           fundo?: número ou (x, y, z) => número: quanto (m) a peça recua só na profundidade,
   //           para quem está por baixo de outra não aparecer por uma sobra de milímetros,
@@ -121,7 +141,7 @@ export class Geo {
         const w = typeof r.w === 'function' ? r.w(k, u, x, y, z) : r.w;
         const cls = typeof r.cls === 'function' ? r.cls(x, y, z) : (r.cls || 0);
         const ao = typeof r.ao === 'function' ? r.ao(x, y, z, k) : (r.ao ?? 1);
-        const i = this.vtx(x, y, z, r.rect, u, r.vs ? r.vs[k] : r.v, w, cls, ao, r.mat);
+        const i = this.vtx(x, y, z, r.rect, r.ut ? r.ut[k] : u, r.vs ? r.vs[k] : r.v, w, cls, ao, r.mat);
         if (r.pn) { const q = r.pn(r.us ? u : k / N, x, y, z, k); for (let c = 0; c < 3; c++) this.PN[i * 4 + c] = q[c]; }
         if (r.fundo) this.PN[i * 4 + 3] = typeof r.fundo === 'function' ? r.fundo(x, y, z) : r.fundo;
         const d = r.seam ? r.seam(x, y, z) : 1; this.HP.push(d, r.tuck ? 1 : 0, r.seam ? smooth(1.32, 1.42, y) : 0, 0); // (z: força da linha do ponto; na axila ela some na dobra)

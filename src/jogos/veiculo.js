@@ -9,6 +9,8 @@
 // Unidades: metro, segundo, radiano. O rumo (yaw) é o mesmo `facing` dos jogadores: a frente é
 // (cos, sin) em (x, z) e a direita é (-sin, cos). u anda para a frente, v escorrega para a
 // direita, r gira para a direita.
+import { Math } from '../core/mat.js';
+
 const G = 9.81;
 const lim = (v, a, b) => (v < a ? a : v > b ? b : v);
 const macio = (a, b, v) => { const t = lim((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -74,7 +76,7 @@ export class Veiculo {
     // a de frear ou puxar. (Quase parado o ângulo encolhe junto com a velocidade: roda virada não freia.)
     this.af = Math.atan2(this.v + T.a * this.r, um) - this.d * sinal * (au / um); this.ar = Math.atan2(this.v - T.b * this.r, um);
     const curva = (al) => Math.sin(T.queda * Math.atan((al / T.pico) * Math.tan(Math.PI / 2 / T.queda)));
-    const sobra = (F, M) => Math.sqrt(Math.max(0.12, 1 - (F / M) ** 2));
+    const sobra = (F, M) => { const q = F / M; return Math.sqrt(Math.max(0.12, 1 - q * q)); };
     const yf = -mf * curva(this.af) * sobra(xf, mf), yr = -mr * curva(this.ar) * sobra(xr, mr), cd = Math.cos(this.d), sd = Math.sin(this.d);
 
     const fx = xr + xf * cd - yf * sd - segura, fy = yf * cd + xf * sd + yr;

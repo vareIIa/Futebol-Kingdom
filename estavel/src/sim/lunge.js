@@ -1,6 +1,7 @@
 // O corpo de quem se joga na bola (bote e carrinho): mais forte que o da corrida,
 // mas ainda corpo. O impulso cresce em poucos passos até PLAYER.lungeAcc, o giro até
 // PLAYER.lungeYaw, e o pé leva o tempo de a perna esticar para chegar ao alcance todo.
+import { Math } from '../core/mat.js';
 import { PLAYER, SIM_DT } from '../config.js';
 import { angleDiff, clamp, smoothstep } from './util.js';
 

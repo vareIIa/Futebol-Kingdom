@@ -110,7 +110,7 @@
 .inscricao-carta { display: flex; justify-content: center; padding: .2rem 0 1rem; }
 .inscricao-carta .carteirinha { transform: rotate(-.8deg); } .carteirinha.nome-longo .cart-nome { font-size: 1.75rem; line-height: 1; white-space: normal; }
 .tela-inscricao > .folha { margin: 0; max-height: 100%; }
-.tela-inscricao .valor { min-height: 4rem; }
+.tela-inscricao .valor { min-height: 3.6rem; } .tela-inscricao:has([data-nav="comeco"]) .inscricao-carta { zoom: .82; } /* cinco regras embaixo dela */
 
 /* ---------- peneira ---------- */
 .peneira-folha .fala { margin-bottom: 1rem; }
@@ -124,7 +124,7 @@
 
 /* ---------- propostas e contrato ---------- */
 .tela-propostas { display: flex; flex-direction: column; gap: 1.1rem; padding-left: 27%; padding-top: 2rem; }
-.tela-propostas > .tira { align-self: flex-start; }
+.mesa-topo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; } .mesa-topo .tira { margin: 0; }
 .tela-propostas.vazia { padding-left: 45%; justify-content: center; }
 .mesa { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem; align-items: start; }
 .mesa-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; } .mesa-1 { grid-template-columns: minmax(0, 30rem); } .mesa-2 { grid-template-columns: repeat(2, minmax(0, 28rem)); }
@@ -295,7 +295,7 @@
 /* ---------- pós-jogo ---------- */
 .tela-pos { display: grid; grid-template-columns: minmax(0, 41fr) minmax(0, 59fr); padding-block: 0; }
 .pos-cartaz { position: relative; color: var(--letra); } .pos-cartaz .tira { position: absolute; top: 1.7rem; left: 0; }
-.pos-nota { position: absolute; left: 52%; right: 1rem; top: 36%; } .pos-nota b { display: block; font-size: 14rem; font-weight: 900; font-stretch: 62%; line-height: .74; letter-spacing: -.02em; } .pos-nota span { display: block; font-size: 1.6rem; font-weight: 760; font-stretch: 86%; padding-top: 1rem; }
+.pos-nota { position: absolute; left: 52%; right: 1rem; top: 36%; } .pos-nota b { display: block; font-size: 14rem; font-weight: 900; font-stretch: 62%; line-height: .74; letter-spacing: -.02em; } .pos-nota span { display: block; font-size: 1.6rem; font-weight: 760; font-stretch: 86%; padding-top: 2.1rem; }
 .pos-frase { position: absolute; left: 52%; right: 1rem; top: 66%; font-size: 1.45rem; font-weight: 640; line-height: 1.3; }
 /* Sem nota (o técnico, ou quem não jogou): o boneco vai para a direita, e a frase fica à esquerda dele. */
 .pos-sem-nota .pos-frase { left: 0; right: 53%; top: 58%; }
@@ -339,6 +339,9 @@
 /* Quem passou por muitos clubes: duas colunas, sem a régua dos anos. */
 .caminho.em-colunas { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--linhas), auto); grid-auto-columns: minmax(0, 1fr); gap: 0 1.6rem; } .caminho.em-colunas li { grid-template-columns: auto minmax(0, 1fr); padding: .4rem 0; } .caminho.em-colunas i { display: none; }
 
+/* Tela baixa: a letra não encolhe junto, então a notícia fica só no título. */
+@media (max-height: 800px) { .semana-folha.folha { padding-block: 1rem; gap: .5rem; } .semana-folha .noticia p { display: none; } }
+
 /* Tela mais quadrada (4:3): menos cartaz, mais folha. */
 @media (max-aspect-ratio: 3/2) {
   .fim-vida { grid-template-columns: 1fr 1fr; gap: .6rem 1.4rem; }
@@ -346,7 +349,7 @@
   .treino-folha, .dossie { margin-left: 0; }
   .tela-propostas { padding-left: var(--margem); }
   .car-topo p span { display: none; }
-  .pos-nota b { font-size: 11.4rem; } .pos-nota span { padding-top: 2.1rem; }
+  .pos-nota b { font-size: 11.4rem; }
   .lista-nomes { gap: 0 1.3rem; } .lista-nomes li { gap: .5rem; font-stretch: 78%; } .lista-nomes b { font-size: 1.25rem; font-stretch: 74%; }
   .liga-folha .cinco, .liga-cab > span { display: none; }
   .liga-linha { grid-template-columns: 2.4rem auto minmax(0, 1fr) 2rem 2.8rem 2.6rem; gap: .7rem; } .liga-cab { grid-template-columns: minmax(0, 1fr) 2rem 2.8rem 2.6rem; gap: .7rem; }

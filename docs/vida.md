@@ -77,7 +77,7 @@ Folgas: 3 em semana sem tabela, 2 em semana de jogo, −1 com jogo no meio, +1 m
 
 ```js
 { id: 'rede', fio: 'raiz', passo: 1, lugar: 'bairro', espera: 4, chama: ['nonato', 'Aqui é o Nonato. A rede furou.'],   // visita (fios.js)
-  // na linha principal (historia.js), no lugar disso: cap: 2, abre: true, em: 'semana' | 'jogo' | 'ano' | 'convoca', quando: (x) => ...
+  // na linha principal (historia.js), no lugar disso: cap: 2, abre: true, em: 'semana' | 'jogo' | 'ano' | 'convoca' | 'rua' (na fase do bairro), quando: (x) => ...
   titulo: 'Rede furada', sub: 'Campinho do Bairro Novo', resumo: 'O que se perde ao pular, em uma ou duas frases.',
   falas: [
     { lugar: 'campinho', hora: 'tarde', gente: ['nonato', 'eu'], p: {} },     // enquadramento: até três pessoas
@@ -89,7 +89,7 @@ Folgas: 3 em semana sem tabela, 2 em semana de jogo, −1 com jogo no meio, +1 m
 - Fala de até 120 caracteres; `hora`: `madrugada manha tarde noite`; `lugar`: um id de `src/ui/arte/lugares/`; `p` vai para o desenho (placa, número, nome).
 - Sempre sobram **duas respostas que dá para dar**: se uma tem `se` ou custa dinheiro, escreva outra que caiba. `tools/carreira.html?so=vida` acusa quem esquece.
 - `jogo: 'baliza'` na cena abre um programa jogável depois da resposta (o índice dela chega como `modo`).
-- `gente` aceita `eu mae duda binho nonato marlene instrutor medica agente coach capitao joia colega garoto`. Quem tem ficha no mundo aparece com o rosto dele; quem saiu do mundo vira figurante com o mesmo nome.
+- `gente` aceita `eu mae duda binho nonato marlene instrutor medica olheiro agente coach capitao joia colega garoto`. Quem tem ficha no mundo aparece com o rosto dele; quem saiu do mundo vira figurante com o mesmo nome.
 - A cena fica igual toda vez que abre: os nomes sorteados moram na parada (`stop.v`).
 
 **Pular.** Enter completa a fala e segue; Esc pula para a pergunta com o `resumo`; depois da resposta, encerra. A opção **Só o resumo** (`setOptions(c, { scenes: 'resumo' })`, na cena ou em Celular › História) já começa na pergunta, e "Ver a cena" mostra a inteira.
@@ -130,7 +130,7 @@ Consultar não muda nada; as ações gravam em `c` na hora, como no resto da car
 ## 8. Conferir
 
 - `tools/carreira.html?teste&so=vida&n=4`: carreiras inteiras com escolhas malucas. Acusa texto quebrado, cena sem saída e lista cenas, recados e programas que nunca apareceram.
-- `tools/carreira-telas.html?teste`, no console: `T.novo(7); T.vida(2)` vive semanas abrindo tudo e devolve, por tela, `[vezes, textos cortados, itens sem alcance]`; `T.cenas()` passa as 33 cenas com cada resposta, e `T.programas()`, o cartaz e o resultado de cada jogo. Rode em 1600×900 e em 1200×900.
+- `tools/carreira-telas.html?teste`, no console: `T.novo(7); T.vida(2)` vive semanas abrindo tudo e devolve, por tela, `[vezes, textos cortados, itens sem alcance]`; `T.cenas()` passa as 40 cenas com cada resposta, e `T.programas()`, o cartaz e o resultado de cada jogo. Rode em 1600×900 e em 1200×900.
 - `tools/arte.html`: os desenhos, um a um.
 - `index.html?teste`: as cenas e o provador com os bonecos. O que é de composição se julga na imagem.
 

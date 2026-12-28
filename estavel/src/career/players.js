@@ -1,5 +1,7 @@
 // O jogador da carreira: criação, atributos, valor, salário, especialidades e a
 // ficha que as telas leem.
+import { eVista, outro } from './duo.js';
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { POS, ATTR_KEYS, GK_KEYS, ATTR_LABELS, overallExact, toSim } from './positions.js';
 import { clamp, round, int, chance, pick, gauss, hash } from './rng.js';
 import { rollName } from './names.js';
@@ -139,7 +141,8 @@ export function makePlayer(r, { id, year, pos, ovr, age, club = null, last = nul
 
 // Arredonda como gente: 47.310 vira 47.500.
 export function nice(v) {
-  const k = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
+  let k = 1;
+  while (v >= k * 100) k *= 10;
   return Math.round(v / (k / 2)) * (k / 2);
 }
 // Salário por mês que o mercado paga por essa nota.
@@ -186,7 +189,7 @@ export function playerView(c, p) {
     morale: Math.round(p.morale), moraleLabel: moraleLabel(p.morale), form: round(p.form, 1), energy: Math.round(p.energy),
     injury: p.inj ? { ...p.inj } : null, suspended: p.ban, yellows: p.yel, listed: p.listed || null,
     league: statView(p.lg), cup: statView(p.cp), career: { apps: p.tot[0], goals: p.tot[1], assists: p.tot[2] },
-    isMe: !!(c.me && c.me.id === p.id),
+    isMe: !!(c.me && c.me.id === p.id), ...(eVista(c) ? { parceiro: outro(c).me.id === p.id } : null),
   };
 }
 

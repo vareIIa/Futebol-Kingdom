@@ -17,6 +17,7 @@
 // passinhos no lugar, o peso indo de um pé ao outro; no escanteio, o braço
 // levantado (sinal) e as mãos na cintura.
 import * as THREE from 'three';
+import { SAIDA } from '../../../config.js';
 import { clamp } from '../../../sim/util.js';
 import { lerp, smooth } from '../rig.js';
 import { sample } from '../timeline.js';
@@ -179,8 +180,10 @@ function hips(v, t, w) {
 
 export function setPiecePose(v, t, hasBall, ball, dt) {
   const p = v.p;
-  const kind = p.setPiece && hasBall && !(p.kickT > 0) && p.role !== 'GK' ? p.setPiece : '';
-  if (kind !== v.spKind) { v.spKind = kind; v.spT = 0; }
+  // (Na saída de bola, só depois do aquecimento, e já nos passinhos: sim/saida.js.)
+  const S = v.constructor.match && v.constructor.match.saida, cedo = p.setPiece === 'kickoff' && (!!v.aq || !!S && S.t < S.dur - SAIDA.pronto);
+  const kind = p.setPiece && hasBall && !(p.kickT > 0) && p.role !== 'GK' && !cedo ? p.setPiece : '';
+  if (kind !== v.spKind) { v.spKind = kind; v.spT = kind === 'kickoff' ? 2 : 0; }
   v.spW = (v.spW || 0) + ((kind ? 1 : 0) - (v.spW || 0)) * (1 - Math.exp(-8 * dt));
   if (kind) v.spT += dt;
   // Mãos que seguram a bola do lateral: chegam a ela aos poucos (ela sobe até as mãos).

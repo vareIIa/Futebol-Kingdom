@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Jogos da cidade a dois: duas máquinas numa página</title>
+<!-- Kart, recorde, altinha e baliza com os dois lados na mesma página, ligados por uma rede de mentira
+     (tools/rede/par.js) e com o tempo contado por quem testa: tools/jogos-dupla.js. ?um=0 ou ?um=1 mostra só
+     esse lado, na página inteira. A conta sem tela, muito mais rápida: node tools/jogos-dupla.mjs -->
+<style>
+  body { margin: 0; background: #15181c; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; height: 100vh; overflow: hidden; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  body.um { display: block; } body.um iframe { position: absolute; inset: 0; width: 100vw; height: 100vh; } body.um iframe.atras { visibility: hidden; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<body>
+<iframe src="../index.html?teste&dupla=0"></iframe><iframe src="../index.html?teste&dupla=1"></iframe>
+<script type="module">
+  import * as D from './jogos-dupla.js';
+  const um = new URLSearchParams(location.search).get('um'); if (um !== null) D.mostra(+um);
+  window.D = D;
+</script>
+</body>
+</html>

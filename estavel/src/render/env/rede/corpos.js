@@ -1,27 +1,26 @@
 // Corpos dentro do gol: goleiro ou jogador que cai ou corre contra a rede empurra os nós.
 // Cada boneco vira poucas cápsulas nas juntas dele; só os que estão junto do pano contam.
 // O empurrão é de um lado só: a rede cede, o boneco (que é da simulação) não.
-import { Z, D } from './malha.js';
-
 const MAX = 4, CAPS = 11, NUM = 7; // corpos, cápsulas por corpo, números por cápsula
 const ALCANCE = 1.25;              // do quadril ao que o corpo alcança (m)
 
 export class Corpos {
-  constructor() {
+  constructor(G) {
+    this.G = G;
     this.lista = Array.from({ length: MAX }, () => ({ v: null, c: new Float32Array(CAPS * NUM), a: new Float32Array(CAPS * NUM), nos: new Uint16Array(900), n: 0 }));
     this.n = 0;
     this.lado = new Map(); // boneco → 1 dentro do gol, -1 fora, 0 atravessou a rede
   }
 
-  // Junta os bonecos perto da rede do gol do lado s (HL: linha do gol).
-  reune(views, s, HL) {
-    let n = 0;
+  // Junta os bonecos perto da rede do gol do lado s.
+  reune(views, s) {
+    const { HL, Z, D } = this.G; let n = 0;
     if (views) for (let i = 0; i < views.length && n < MAX; i++) {
       const v = views[i], p = v.root.position, d = p.x * s - HL;
-      if (d < -0.7 || d > D + ALCANCE || Math.abs(p.z) > Z + ALCANCE || v.off || !v.root.visible || !this.conta(v, s, HL)) continue;
+      if (d < -0.7 || d > D + ALCANCE || Math.abs(p.z) > Z + ALCANCE || v.off || !v.root.visible || !this.conta(v, s)) continue;
       const q = this.lista[n++], novo = q.v !== v, t = q.a;
       q.v = v; q.a = q.c; q.c = t;
-      this.capsulas(v, q.c, s, HL);
+      this.capsulas(v, q.c, s);
       if (novo) q.a.set(q.c);
     }
     for (let i = n; i < this.n; i++) this.lista[i].v = null;
@@ -30,15 +29,15 @@ export class Corpos {
 
   // A simulação não conhece a rede: quem passa para o outro lado do pano deixa de
   // empurrar até se afastar dela (arrastá-la para sempre seria pior).
-  conta(v, s, HL) {
-    const e = v.body.matrixWorld.elements, g = Math.min(D - (e[12] * s - HL), Z - Math.abs(e[14])), lado = g > 0 ? 1 : -1, era = this.lado.get(v);
+  conta(v, s) {
+    const { HL, Z, D } = this.G, e = v.body.matrixWorld.elements, g = Math.min(D - (e[12] * s - HL), Z - Math.abs(e[14])), lado = g > 0 ? 1 : -1, era = this.lado.get(v);
     if (era === undefined || Math.abs(g) > ALCANCE) this.lado.set(v, lado);
     else if (era !== lado && Math.abs(g) > 0.4) this.lado.set(v, 0);
     return Math.abs(g) <= ALCANCE && this.lado.get(v) !== 0;
   }
 
-  capsulas(v, c, s, HL) {
-    let k = 0;
+  capsulas(v, c, s) {
+    const { HL } = this.G; let k = 0;
     const poe = (A, ax, ay, az, B, bx, by, bz, r) => {
       const a = A.matrixWorld.elements, b = B.matrixWorld.elements;
       c[k] = (a[0] * ax + a[4] * ay + a[8] * az + a[12]) * s - HL; c[k + 1] = a[1] * ax + a[5] * ay + a[9] * az + a[13]; c[k + 2] = a[2] * ax + a[6] * ay + a[10] * az + a[14];

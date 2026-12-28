@@ -12,13 +12,14 @@
 //   depA  rumo da bola, no mundo · depF com que pé · depV0, depH velocidade e rumo dele no contato
 //   depB  de onde sai o passo de quem bateu parado: o embalo ou, se ele vinha de lado ou recuando, o corpo
 //   depR  tabela: rumo do lugar onde ele quer a bola de volta (tabela.js)
-import { BALL, PITCH, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER } from '../config.js';
+import { HL, ALCANCE } from './campo.js';
 import { attackDir } from './sides.js';
 import { balanceOf, pressureOn } from './execution.js';
 import { angleDiff, clamp, smoothstep, stepLength } from './util.js';
 import { cair } from './queda.js';
 
-const HL = PITCH.halfLength;
 export const CHUTE = new Set(['shot', 'finesse', 'chip']);
 const EMBALO = 0.35;   // nos primeiros instantes o corpo só segue, mesmo que a bola tenha sobrado para ele (s)
 const CAI_EM = 0.07;   // do contato até o apoio falhar (s)
@@ -64,7 +65,7 @@ function doChute(m, p, q, P, s, a) {
   const cai = corre * (0.015 + 0.05 * forte + 0.12 * torto * (0.4 + forte) + 0.07 * aperto * torto), trope = corre * (0.05 + 0.1 * forte + 0.2 * torto), r = a(3);
   if (r < cai) return 'cai';
   if (r < cai + trope) return 'tropeca';
-  return Math.hypot(attackDir(p.team) * HL - p.x, p.z) < 16 && a(5) < 0.55 ? 'rebote' : 'freia';
+  return Math.hypot(attackDir(p.team) * HL - p.x, p.z) < 16 * ALCANCE && a(5) < 0.55 ? 'rebote' : 'freia';
 }
 
 // Passe correndo: embalado ele segue; de lado ou para trás, abre o corpo e acompanha a
@@ -118,7 +119,7 @@ export function depoisMove(m, p, dt) {
       olhando(r, J === 'olha' ? 1.7 : 1.15, 4.6);
       return true;
     }
-    case 'rebote': m.steerTo(p, attackDir(p.team) * (HL - 5), 0.65 * p.z, Math.max(5, 0.92 * p.depV0), dt, 2.5); return true;
+    case 'rebote': m.steerTo(p, attackDir(p.team) * (HL - 5 * ALCANCE), 0.65 * p.z, Math.max(5, 0.92 * p.depV0), dt, 2.5); return true;
     case 'tropeca': vai(h + (p.depF ? -1 : 1) * 0.28 * Math.sin(7 * t) * (1 - u), Math.max(1.4, p.depV0 * (1 - 0.62 * smoothstep(0.05, 0.65, t)))); return true;
     default: m.coast(p, dt); return true; // 'cai': o apoio ainda vai falhar
   }

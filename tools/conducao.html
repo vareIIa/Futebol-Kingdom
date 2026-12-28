@@ -61,6 +61,7 @@
   -->
   <script type="module">
     import * as THREE from 'three';
+    import { costas } from './coluna.js';
     const q = new URLSearchParams(location.search);
     const raiz = q.get('raiz') || new URL('../src', location.href).pathname;
     const { Match, IDLE_INPUT } = await import(raiz + '/sim/match.js');
@@ -267,7 +268,7 @@
         if (p.speed > 0.8 && p.ax * p.vx + p.az * p.vz < -6 * p.speed) { freia++; if (!apoio || (chao.length === 2 && Math.hypot(chao[0][0] - chao[1][0], chao[0][1] - chao[1][1]) < 0.15)) solto++; }
         if (s !== SUB) return;
         // Articulações, por passo.
-        const J = [pv.body, pv.spine, pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow].map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]);
+        const J = [pv.body, costas(pv), pv.head, pv.legL.hip, pv.legR.hip, pv.legL.knee, pv.legR.knee, pv.armL.shoulder, pv.armR.shoulder, pv.armL.elbow, pv.armR.elbow].map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]);
         const NJ = ['corpo', 'coluna', 'cabeça', 'coxaE', 'coxaD', 'joelhoE', 'joelhoD', 'ombroE', 'ombroD', 'cotovE', 'cotovD'];
         const GR = ['tronco', 'tronco', 'cabeca', 'pernas', 'pernas', 'pernas', 'pernas', 'bracos', 'bracos', 'bracos', 'bracos'];
         J[0][1] += pv.root.rotation.y; // o giro do corpo inteiro conta com o do quadril: é o que se vê
@@ -285,7 +286,7 @@
           if (Math.max(w.tronco, w.bracos, w.cabeca) > 6) estalos++;
         }
         xD = DJ; xJ = J;
-        hipY.push(pv.body.rotation.y); shY.push(pv.body.rotation.y + pv.spine.rotation.y);
+        hipY.push(pv.body.rotation.y); shY.push(pv.body.rotation.y + costas(pv).rotation.y);
         arm.push(pv.armL.shoulder.rotation.z); hipL.push(pv.body.position.z); hipV.push(pv.body.position.y);
       });
       // Toque: a chuteira mais perto da bola no instante do contato (fim do passo
@@ -305,7 +306,7 @@
       };
     }
     // Um passe ou chute em 6 momentos da passada.
-    const CIMA = (v) => [['t', v.body], ['t', v.spine], ['c', v.head], ['b', v.armL.shoulder], ['b', v.armR.shoulder], ['b', v.armL.elbow], ['b', v.armR.elbow], ['p', v.legL.hip], ['p', v.legR.hip], ['p', v.legL.knee], ['p', v.legR.knee]];
+    const CIMA = (v) => [['t', v.body], ['t', costas(v)], ['c', v.head], ['b', v.armL.shoulder], ['b', v.armR.shoulder], ['b', v.armL.elbow], ['b', v.armR.elbow], ['p', v.legL.hip], ['p', v.legR.hip], ['p', v.legL.knee], ['p', v.legR.knee]];
     window.medeChute = (nome, fases = 6) => {
       const R = [];
       for (let f = 0; f < fases; f++) {
@@ -427,7 +428,7 @@
         const c = Math.cos(p.facing), q = Math.sin(p.facing);
         if (s === SUB) {
           // Do quadril para cima: braço ou cabeça acima de 8 graus, tronco acima de 4.
-          const O = [['corpo', v.body, 4], ['coluna', v.spine, 4], ['cabeça', v.head, 8], ['ombroE', v.armL.shoulder, 8], ['ombroD', v.armR.shoulder, 8], ['cotovE', v.armL.elbow, 8], ['cotovD', v.armR.elbow, 8]];
+          const O = [['corpo', v.body, 4], ['coluna', costas(v), 4], ['cabeça', v.head, 8], ['ombroE', v.armL.shoulder, 8], ['ombroD', v.armR.shoulder, 8], ['cotovE', v.armL.elbow, 8], ['cotovD', v.armR.elbow, 8]];
           const A = O.map(([, o]) => [o.rotation.x, o.rotation.y, o.rotation.z]), D2 = cA && A.map((r, j) => r.map((w, e) => wrap(w - cA[j][e])));
           if (cD) D2.forEach((r, j) => r.forEach((w, e) => { const t = (w - cD[j][e]) * 180 / Math.PI; if (Math.abs(t) > O[j][2]) L.push(`${i} CIMA ${O[j][0]}${'xyz'[e]} ${t.toFixed(0)} (vale ${(A[j][e] * 180 / Math.PI).toFixed(0)}) · v${p.speed.toFixed(1)} vira ${(v.turnW || 0).toFixed(2)} toque ${(v.toqW || 0).toFixed(2)}`); }));
           cA = A; cD = D2;

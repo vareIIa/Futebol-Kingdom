@@ -93,7 +93,7 @@ const FRAG = /* glsl */`
 
 const VERT_SOMBRA = /* glsl */`
   ${NO}
-  uniform vec3 uSol; uniform float uForca;
+  uniform vec3 uSol; uniform float uForca, uRente;
   varying float vE, vA;
   void main() {
     vec3 a = no(fio.x), b = no(fio.y);
@@ -101,7 +101,7 @@ const VERT_SOMBRA = /* glsl */`
     a -= uSol * (a.y / uSol.y); b -= uSol * (b.y / uSol.y);
     vec3 T = b - a, p = mix(a, b, position.x); T.y = 0.0;
     float l = length(T); T = l > 1e-3 ? T / l : vec3(1.0, 0.0, 0.0);
-    p.y = 0.034; // por cima dos fios de grama, que têm altura de perto (grama/chao.js)
+    p.y = uRente; // na grama, por cima dos fios, que têm altura de perto (grama/chao.js)
     vec3 C = cameraPosition - p;
     float px = uPx * length(C) / max(0.25, C.y / length(C)), r = raio();
     float meia = max(r + 0.005 * h / uSol.y, 0.75 * px) * 1.5;
@@ -114,14 +114,14 @@ const FRAG_SOMBRA = /* glsl */`
   varying float vE, vA;
   void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, vA * (1.0 - abs(vE))); }`;
 
-// Uniformes iguais nos dois gols (luz, câmera, vento).
+// Uniformes iguais nos dois gols (luz, câmera, vento). rente: altura da sombra no chão (m).
 export class Luz {
-  constructor() {
+  constructor(rente = 0.034) {
     const v = () => new THREE.Vector3(), c = () => new THREE.Color();
     this.u = {
       uPx: { value: 0.001 }, uT: { value: 0 }, uNevoa: { value: 1.4 },
       uDir: { value: [v(), v(), v()] }, uCor: { value: [c(), c(), c()] }, uCeu: { value: c() }, uGrama: { value: c() },
-      uSol: { value: v() },
+      uSol: { value: v() }, uRente: { value: rente },
     };
     this.escura = 0.5; // força da sombra de perto (horário)
   }

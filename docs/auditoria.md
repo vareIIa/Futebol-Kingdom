@@ -349,7 +349,7 @@ Qualquer agente consegue repetir, sem alterar o jogo.
    ```
 
    Nomes de arquivo: só minúsculas, dígitos, `_` e `-`.
-2. **Abrir uma aba própria** em `http://localhost:5173/` (em segundo plano; não
+2. **Abrir uma aba própria** em `http://localhost:5184/` (em segundo plano; não
    usar a aba do dono). Recarregar a aba depois de mudar código: os módulos
    ficam em cache.
 3. **No console da aba** (ou pela ferramenta de JavaScript):

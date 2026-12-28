@@ -19,6 +19,7 @@
 //   plans: [{ id, label, desc, tactics }]          estilos prontos (sem eles, PLANS)
 import { selector, item, describe, kitArt, esc, nav } from '../kit.js';
 import { FORMATION_NAMES, step } from '../setup.js';
+import { notasDe, perfilDe } from '../../sim/attributes.js';
 
 export const POS_NAME = { GOL: 'Goleiro', ZAG: 'Zagueiro', LD: 'Lateral-direito', LE: 'Lateral-esquerdo', VOL: 'Volante', MC: 'Meia', MEI: 'Meia-atacante', PD: 'Ponta-direita', PE: 'Ponta-esquerda', ATA: 'Centroavante' };
 const LINE = { GOL: 0, ZAG: 1, LD: 1, LE: 1, VOL: 2, MC: 2, MEI: 2, PD: 3, PE: 3, ATA: 3 }; // setor, para sugerir o reserva
@@ -240,7 +241,7 @@ export function matchSource(app, flow) {
     return {
       ...base, name: m.nameOf(p), number: p.number ?? p.slot + 1, value: comma(rate), energy: p.stamina, me, yellow: !!p.yellow && !p.sentOff, red: p.sentOff, hurt: p.hurt, tag: q ? 'Vai sair' : '',
       off: p.sentOff ? 'Foi expulso: ninguém entra no lugar.' : null,
-      note: p.sentOff ? `${m.nameOf(p)} foi expulso.` : `${POS_NAME[pos]}. ${facts}.`,
+      note: p.sentOff ? `${m.nameOf(p)} foi expulso.` : `${POS_NAME[pos]}${perfilDe(p) ? `, ${perfilDe(p).toLowerCase()}` : ''} (${notasDe(p).slice(0, 3).map((n) => `${n.nome} ${n.nota}`).join(', ')}). ${facts}.`,
     };
   };
 

@@ -1,11 +1,12 @@
 // Jogo aéreo: para onde a cabeçada sai (quem sobe, quando e onde: heading.js), o voleio e a
 // intenção do humano para o lance de primeira. Métodos da partida.
-import { PITCH, BALL, PLAYER } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, PLAYER } from '../config.js';
+import { HL, GHW, GH, ALCANCE } from './campo.js';
 import { clamp, angleDiff } from './util.js';
 import { attackDir } from './sides.js';
 import { bateu } from './after.js';
 
-const HL = PITCH.halfLength, GHW = PITCH.goalHalfWidth;
 
 // Bola solta e alta a caminho do corpo de p (vindo pela frente dele): em quanto
 // tempo t (s) e a que altura y encosta na coxa ou no peito. null: não vai encostar.
@@ -31,7 +32,7 @@ export const aerialMethods = {
     if (this.passTarget !== p || this.crossAim) return false;
     if (this.humanIntent(p)) return false;
     const dir = attackDir(p.team);
-    if (Math.hypot(dir * HL - p.x, p.z) < 13) return false;
+    if (Math.hypot(dir * HL - p.x, p.z) < 13 * ALCANCE) return false;
     for (const q of this.players) if (q.team !== p.team && Math.hypot(q.x - p.x, q.z - p.z) < 2.5) return false;
     return true;
   },
@@ -39,9 +40,10 @@ export const aerialMethods = {
   // Intenção do humano para um lance de primeira (cabeceio ou voleio):
   // 'shoot', 'pass' ou null (sem comando, a IA decide por ele).
   humanIntent(p) {
-    if (p !== this.controlled || this.demo) return null;
-    const i = this.input, buf = this.buf ? this.buf.kind : null;
-    if (buf === 'shoot' || i.shootHeld || i.shootPressed || i.shootReleased || this.charge > 0) return 'shoot';
+    const u = p.hum;
+    if (!u) return null;
+    const i = u.input, buf = u.buf ? u.buf.kind : null;
+    if (buf === 'shoot' || i.shootHeld || i.shootPressed || i.shootReleased || u.charge > 0) return 'shoot';
     if (buf || i.passPressed || i.throughPressed || i.lobPressed) return 'pass';
     return null;
   },
@@ -49,16 +51,16 @@ export const aerialMethods = {
   // O que p faz com a cabeça numa bola em (x, z): { kind, mate, ax, az }. kind 'goal' (para o gol),
   // 'clear' (afasta), 'pass' (para mate) ou 'flick' (à frente, na direção ax, az).
   querCabeca(p, x, z) {
-    const dir = attackDir(p.team), dGoal = Math.hypot(dir * HL - x, z), want = this.humanIntent(p);
-    const pede = p === this.controlled && !this.demo && Math.hypot(this.input.moveX, this.input.moveZ) > 0.3;
+    const dir = attackDir(p.team), dGoal = Math.hypot(dir * HL - x, z) / ALCANCE, want = this.humanIntent(p);
+    const I = p.hum ? p.hum.input : null, pede = !!I && Math.hypot(I.moveX, I.moveZ) > 0.3;
     // Sem comando, só arrisca de onde a cabeça faz gol; de mais longe, escora para quem vem livre.
     const escora = !want && dGoal < 20 && (dGoal > 12 || Math.abs(z) > 8) ? this.paraEscorar(p) : null;
     if (want === 'shoot' || (!want && !escora && dGoal < 16 && Math.abs(z) < 11)) return { kind: 'goal' };
     if (!want && x * dir < -HL * 0.35 && !pede) return { kind: 'clear' };
-    let ax = pede ? this.input.moveX : dir, az = pede ? this.input.moveZ : -z * 0.02;
+    let ax = pede ? I.moveX : dir, az = pede ? I.moveZ : -z * 0.02;
     const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
     let mate = escora || this.pickPassTarget(p, ax, az, 4, 24);
-    if (mate && mate.x * dir > this.offLine[p.team] + 0.3 && !(p === this.controlled && !this.demo)) mate = null; // não escora para impedido
+    if (mate && mate.x * dir > this.offLine[p.team] + 0.3 && !p.hum) mate = null; // não escora para impedido
     return { kind: mate ? 'pass' : 'flick', mate, ax, az };
   },
 
@@ -88,7 +90,7 @@ export const aerialMethods = {
     this.lastHow = 'header'; this.crossAim = null;
     this.noPickupT = 0.25;
     if (mate && p.headKind !== 'raspa') this.afterPass(p, mate);
-    if (p === this.controlled) this.buf = null; // (o pedido já foi atendido)
+    if (p.hum) p.hum.buf = null; // (o pedido já foi atendido)
     p.headKind = kind; p.headCd = 0.5;
     this.events.push({ type: 'header', aim: kind, team: p.team, id: p.id, duel });
     if (kind === 'goal') { this.tiroAte = this.time + 0.8; this.events.push({ type: 'shot', team: p.team, header: true, id: p.id }); }
@@ -113,7 +115,7 @@ export const aerialMethods = {
   // lado, com o atacante colado), a bola sai pela linha de fundo, ao lado do gol. Só a IA.
   // h: velocidade. Devolve a velocidade da bola, ou null (afasta para a frente).
   cedeEscanteio(p, h) {
-    if (p === this.controlled && !this.demo) return null;
+    if (p.hum) return null;
     const b = this.ball, dir = attackDir(p.team), C = PLAYER.cornerOut;
     if (HL + p.x * dir > C.line) return null;
     const olha = Math.cos(p.facing) * dir;
@@ -128,9 +130,9 @@ export const aerialMethods = {
   // ele, e na IA, é o longe do goleiro. Sai forte e certa de quem chegou no embalo e livre;
   // parado, de longe ou com alguém no corpo, mais fraca e espalhada (às vezes por cima).
   headAtGoal(p, duel = false) {
-    const b = this.ball, gx = attackDir(p.team) * HL, human = p === this.controlled && !this.demo, H = PLAYER.head;
+    const b = this.ball, gx = attackDir(p.team) * HL, human = !!p.hum, H = PLAYER.head;
     const mz = human ? this.input.moveZ : 0, sorte = () => this.rng() + this.rng() - 1; // (-1 a 1, mais no meio)
-    let tz = (Math.abs(mz) > 0.35 ? Math.sign(mz) : this.farSide(this.keeper(1 - p.team))) * (GHW - 0.6) * (0.6 + 0.4 * this.rng());
+    let tz = (Math.abs(mz) > 0.35 ? Math.sign(mz) : this.farSide(this.keeper(1 - p.team))) * (GHW - Math.min(0.6, 0.35 * GHW)) * (0.6 + 0.4 * this.rng());
     const err = (H.err + Math.hypot(gx - b.x, tz - b.z) * H.errPerM) * (1.4 - 0.7 * this.attr(p, 'heading')) * (duel ? H.duel : 1) * (human ? H.human : 1);
     tz += err * sorte();
     const d = Math.hypot(gx - b.x, tz - b.z) || 1;
@@ -138,7 +140,7 @@ export const aerialMethods = {
     const h = (H.still + (H.run - H.still) * Math.min(1, p.speed / 6)) * (duel ? 0.9 : 1) * (0.92 + 0.16 * this.rng()) + Math.min(2.5, b.speed * 0.1);
     const T = d / h * (1 + 0.0065 * d); // o arrasto atrasa a chegada
     // Altura ao cruzar a linha. Negativo = quica antes dela (a física do quique leva a bola para dentro).
-    const ty = Math.min(-0.8 + 1.6 * this.rng() + 1.1 * err * Math.max(-0.4, sorte()), 4);
+    const ty = Math.min((-0.8 + 1.6 * this.rng()) * (GH / 2.44) + 1.1 * err * Math.max(-0.4, sorte()), 4);
     return [(gx - b.x) / d * h, (ty - b.y) / T + 0.5 * BALL.gravity * T, (tz - b.z) / d * h];
   },
 
@@ -146,9 +148,9 @@ export const aerialMethods = {
   // própria área, com atacante em cima); null: não (domina).
   volleyChoice(p) {
     const dir = attackDir(p.team);
-    const human = p === this.controlled && !this.demo;
+    const human = !!p.hum;
     const ga = Math.atan2(-p.z, dir * HL - p.x);
-    const dGoal = Math.hypot(dir * HL - p.x, p.z);
+    const dGoal = Math.hypot(dir * HL - p.x, p.z) / ALCANCE;
     if (dGoal < 22 && Math.abs(p.z) < 15 && Math.cos(p.facing - ga) > -0.2
       && (human ? this.humanIntent(p) === 'shoot' : this.rng() < PLAYER.volleyChance)) return false;
     if (!human && this.inOwnBox(p) && this.rng() < 0.7
@@ -193,7 +195,7 @@ export const aerialMethods = {
         const t = (i + 1) / 60, x = P.x[i], y = P.y[i], z = P.z[i];
         if (y > PLAYER.headLow || Math.hypot(x - p.x - p.vx * t, z - p.z - p.vz * t) > 1.3 || (p.id === this.noPickupId && this.noPickupT > t)) continue;
         // A IA decide uma vez por bola; o humano pode apertar o chute depois.
-        if (p.volleySeq !== ks || (!A && p === this.controlled && !this.demo)) { p.volleySeq = ks; p.volleyVai = this.volleyChoice(p); }
+        if (p.volleySeq !== ks || (!A && p.hum)) { p.volleySeq = ks; p.volleyVai = this.volleyChoice(p); }
         if (p.volleyVai === null) break;
         const ang = p.volleyVai ? Math.atan2(Math.sign(p.z || 1) * 0.5, dir) : Math.atan2(-z, dir * HL - x), C = this.poseVoleio(p, x, y, z, t, ang);
         if (C && (!A || C.nota < A.nota)) { A = C; W = i + 2; mira = ang; }

@@ -1,22 +1,25 @@
 // A bola dentro da rede: voa, quica, rola e troca empurrão com os nós (nos dois sentidos).
 // Tudo nas medidas do gol (malha.js): x = quanto passou da linha, já espelhado.
-import { BALL, PITCH } from '../../../config.js';
-import { CHAO, POSTE, TUBO, Z, D } from './malha.js';
+import { BALL } from '../../../config.js';
+import { CHAO, POSTE, TUBO } from './malha.js';
 
-const R = BALL.radius, GH = PITCH.goalHeight;
+const R = BALL.radius;
 const WB = 1 / 0.43;       // massa inversa da bola
 const GIRA = 1.5;          // R²·M/I: quanto o atrito gira a bola em vez de freá-la (casca oca)
 const PANO = 0.45;         // atrito do fio na bola
 const GRAMA = 0.45;        // e da grama
 const FREIO = 20;          // quanto o trançado segura a bola que entra nele (1/s)
-const FUNDO = 5.4 - R, VAO = 6.5, PLACA = 0.9 + R, DEGRAU = 8.4 - R;
 // Armação (d, y, z de cada ponta e raio): a bola não atravessa os tubos.
-const TUBOS = [];
-for (const c of [-Z, Z]) TUBOS.push([0, 0, c, 0, GH, c, POSTE], [D, 0, c, D, GH, c, TUBO], [0, GH, c, D, GH, c, TUBO]);
-TUBOS.push([0, GH, -Z, 0, GH, Z, POSTE], [D, GH, -Z, D, GH, Z, TUBO]);
+function armacao({ GH, Z, D }) {
+  const T = [];
+  for (const c of [-Z, Z]) T.push([0, 0, c, 0, GH, c, POSTE], [D, 0, c, D, GH, c, TUBO], [0, GH, c, D, GH, c, TUBO]);
+  T.push([0, GH, -Z, 0, GH, Z, POSTE], [D, GH, -Z, D, GH, Z, TUBO]);
+  return T;
+}
 
 export class BolaNaRede {
-  constructor() {
+  constructor(G) {
+    this.tubos = armacao(G); this.volta = G.volta;
     this.rc = 0.116;
     this.x = this.y = this.z = this.px = this.py = this.pz = 0;
     this.vx = this.vy = this.vz = 0;
@@ -102,7 +105,7 @@ export class BolaNaRede {
 
   // Tubos da armação e chão.
   armacao() {
-    for (const T of TUBOS) {
+    for (const T of this.tubos) {
       const ax = T[3] - T[0], ay = T[4] - T[1], az = T[5] - T[2];
       const t = Math.min(1, Math.max(0, ((this.x - T[0]) * ax + (this.y - T[1]) * ay + (this.z - T[2]) * az) / (ax * ax + ay * ay + az * az)));
       const dx = this.x - T[0] - ax * t, dy = this.y - T[1] - ay * t, dz = this.z - T[2] - az * t, d = Math.hypot(dx, dy, dz), r = R + T[6];
@@ -110,9 +113,10 @@ export class BolaNaRede {
       const s = (r - d) / d;
       this.x += dx * s; this.y += dy * s; this.z += dz * s;
     }
-    // Atrás do gol: as placas do lado e o primeiro degrau (as medidas de sim/parada.js).
-    if (this.x > FUNDO && this.y < PLACA && Math.abs(this.z) > VAO) { if (this.px <= FUNDO) this.x = FUNDO; }
-    if (this.x > DEGRAU) this.x = DEGRAU;
+    // Atrás do gol: as placas do lado e o primeiro degrau (campos.js, volta).
+    const V = this.volta, fundo = V.fundo - R, degrau = V.degrauF - R;
+    if (this.x > fundo && this.y < V.altura + R && Math.abs(this.z) > V.vao) { if (this.px <= fundo) this.x = fundo; }
+    if (this.x > degrau) this.x = degrau;
     if (this.y < R) { this.y = R; this.caiu = 1; }
   }
 

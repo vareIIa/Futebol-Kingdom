@@ -1,10 +1,10 @@
-// Gramado que responde ao jogo: lê os bonecos (onde o pé está: view.ankW) e a
+// Chão que responde ao jogo. Pisada lê os bonecos (onde o pé está: view.ankW) e a
 // simulação (o peso: p.ax, p.az; o que cada um faz: p.action), percebe a passada, a
 // freada, o corte, a arrancada, o carrinho, a queda e o chute, e conta a quem trata de
-// cada consequência: a marca que fica (dano.js), a grama e a terra que voam
-// (grama/pedacos.js), o som e a vibração (heard).
+// cada consequência, o som e a vibração inclusive (heard). Turf é o gramado: a marca que fica
+// (dano.js), a grama e a terra que voam (grama/pedacos.js). O chão da quadra é quadras/solo.js.
 //
-// A repetição não refaz nada disso: o gramado volta ao que era na hora do lance.
+// A repetição não refaz nada disso: o chão volta ao que era na hora do lance.
 import * as THREE from 'three';
 import { MATCH } from '../../config.js';
 import { BATE } from '../../sim/queda.js';
@@ -22,50 +22,25 @@ const { smoothstep, clamp } = THREE.MathUtils;
 const GASTA = 0.04, ARRANCA = 0.10, REF = 360;
 const TRECHO = 0.24; // o carrinho é carimbado a cada tanto que desliza (m)
 
-export class Turf {
-  // env: { renderer, pitch } (pitch.js)
-  constructor(scene, { renderer, pitch }) {
-    this.t = 0;                            // relógio do gramado: para na pausa e na repetição
+// Quem estende diz o que acontece com o chão:
+//   passo(x, z, rumo, rapidez)                             uma passada
+//   marca(tipo, x, z, rumo, comp, larg, força, gasta)      um lance que marca (TIPO, dano.js)
+//   arrasta(tipo, S, ate, e)                               mais um trecho do deslize S, de S.feito até `ate`
+//   solta(x, z, ux, uz, quanto, rapidez, alto, mais)       o que voa do chão
+//   mostra(T, aoVivo)                                      o chão como estava na hora T
+export class Pisada {
+  constructor() {
+    this.t = 0;                            // relógio do chão: para na pausa e na repetição
     this.seen = new Map();                 // o que se lembra de cada jogador
     this.ball = { x: 0, z: 0, vx: 0, vy: 0, vz: 0, novo: true };
     this.volta = false;                    // mostrando uma repetição
-    this.U = pitch.userData.grama;
-    this.dano = new Dano(renderer, this.U);
-    this.pedacos = new Pedacos(scene);
-    this.volume = new Volume(scene, this.U);
-    this.scene = scene;
     // (kind, p, x, z, força 0..1): quem quiser ouvir ou sentir o pé no chão. kind: 'step'
     // (passada; a força é o ritmo), 'cut', 'brake', 'go' (arranque), 'slide' ou 'fall'.
     this.heard = null;
   }
 
-  setQuality(q) { this.dano.setQuality(q); this.pedacos.setQuality(q); this.volume.setQuality(q); this.U.uNivel.value = q === 'low' ? 0 : q === 'medium' ? 1 : 2; }
-
-  // Horário (times.js): de que lado vem o sol e quanto a sombra se alonga.
-  setTime(p) { const [x, y, z] = p.sun.pos, h = Math.hypot(x, z) || 1; this.U.uSol.value.set(x / h, z / h, h / y); }
-
-  // Antes de cada desenho: a grama em volume vai para onde a câmera está, e as sombras
-  // rentes ao chão (contact.js e a das chuteiras) sobem para cima dela.
-  view(renderer, camera) {
-    const y = this.volume.view(renderer, camera), pes = this.scene.userData.footShadows;
-    for (const m of RENTES) m.matrixWorld.elements[13] = m.position.y + y;
-    if (pes) pes.mesh.matrixWorld.elements[13] = pes.mesh.position.y + y;
-  }
-
-  // Partida nova: gramado limpo.
-  clear() { this.t = 0; this.volta = false; this.seen.clear(); this.ball.novo = true; this.dano.clear(); this.pedacos.clear(); this.pedacos.relogio(0, 0); }
-
-  // ---------- o que cada lance deixa ----------
-
-  marca(tipo, x, z, rumo, comp, larg, forca, gasta = 1) { this.dano.marca(tipo, x, z, rumo, comp, larg, forca, Math.random(), this.t, 0, forca, gasta); }
-
-  passo(x, z, rumo, sp) {
-    const k = REF / MATCH.duration;
-    if (Math.random() > k) return;
-    this.dano.marca(TIPO.passo, x, z, rumo, 0.9, 0.9, smoothstep(sp, 1, 7), Math.random(), this.t, 0, 0, GASTA * Math.max(1, k) * (0.6 + 0.6 * smoothstep(sp, 2, 8)));
-  }
-
-  // ---------- quando ----------
+  // Partida nova: chão limpo.
+  clear() { this.t = 0; this.volta = false; this.seen.clear(); this.ball.novo = true; }
 
   // Um quadro. views: bonecos já postos na pose deste quadro; dt: tempo do jogo (na
   // câmera lenta, menor; parado, zero); atras: quantos segundos antes de agora é o quadro
@@ -73,19 +48,19 @@ export class Turf {
   update(dt, views, ball, atras = 0) {
     if (atras > 0) {
       this.volta = true;
-      this.dano.ate(this.t - atras, false); this.pedacos.relogio(this.t, this.t - atras);
+      this.mostra(this.t - atras, false);
       return;
     }
     if (this.volta) { // de volta ao vivo: os bonecos pularam de lugar, nada disso é lance
       this.volta = false; this.ball.novo = true;
       for (const s of this.seen.values()) s.on = false;
-      this.dano.ate(this.t, false);
+      this.mostra(this.t, false);
     }
     if (!(dt > 0)) return;
     this.t += dt;
     for (const v of views) this.watch(v, dt, ball);
     this.kicked(ball);
-    this.dano.ate(this.t); this.pedacos.relogio(this.t, this.t);
+    this.mostra(this.t, true);
   }
 
   watch(v, dt, ball) {
@@ -130,7 +105,7 @@ export class Turf {
     const force = smoothstep(s.a, 8.5, 16), along = sp > 0.5 ? (s.ax * p.vx + s.az * p.vz) / sp : 1;
     if (force <= 0.05 || s.wait > 0) {
       // Pique: de vez em quando a trava leva um fiapo.
-      if (!down && sp > 6.8 && Math.random() < 0.3) this.pedacos.burst(w.x, w.z, -p.vx / sp, -p.vz / sp, 1, 1.4, 1.5);
+      if (!down && sp > 6.8 && Math.random() < 0.3) this.solta(w.x, w.z, -p.vx / sp, -p.vz / sp, 1, 1.4, 1.5);
       return;
     }
     const goes = along > 0.45;
@@ -139,7 +114,7 @@ export class Turf {
     const f = force * (goes ? 0.6 : smoothstep(sp, 1.2, 5.5)), e = f * (1 - 0.55 * s.far);
     if (e < 0.2) return;
     s.wait = 0.09;
-    this.pedacos.burst(w.x, w.z, -s.ax, -s.az, 1.5 + 9 * e, 1.3 + 1.5 * e, 1.3 + 1.1 * e, { torroes: 1.4 * Math.max(0, e - 0.45) });
+    this.solta(w.x, w.z, -s.ax, -s.az, 1.5 + 9 * e, 1.3 + 1.5 * e, 1.3 + 1.1 * e, { torroes: 1.4 * Math.max(0, e - 0.45) });
     // A freada do pique risca o chão no rumo da corrida; o corte, para fora.
     const brake = along < -0.6;
     this.say(goes ? 'go' : brake ? 'brake' : 'cut', p, w, e);
@@ -162,7 +137,7 @@ export class Turf {
       // O calcanhar vai à frente do corpo; a marca cresce com ele, um trecho por vez.
       const len = (p.x - S.x) * S.ux + (p.z - S.z) * S.uz, ate = len + (joelhos ? 0.15 : 0.5), e = pesa * clamp(sp / 8.5, 0.25, 1);
       if (ate - S.feito > TRECHO) {
-        this.dano.marca(joelhos ? TIPO.joelhos : TIPO.carrinho, S.x, S.z, S.ang, ate - S.feito, 0.66, S.e, S.semente, this.t, S.feito, e);
+        this.arrasta(joelhos ? TIPO.joelhos : TIPO.carrinho, S, ate, e);
         S.feito = ate; S.e = e;
       }
       // Grama levantada pelo caminho, dos dois lados.
@@ -182,7 +157,7 @@ export class Turf {
     }
   }
 
-  voa(s, ...a) { if (!s.mudo) this.pedacos.burst(...a); }
+  voa(s, ...a) { if (!s.mudo) this.solta(...a); }
   say(kind, p, w, e, s = null) { if (this.heard && !(s && s.mudo)) this.heard(kind, p, w.x, w.z, e); }
 
   // Bola batida rente ao chão: a chuteira leva um pouco de grama junto; no chute forte,
@@ -195,10 +170,52 @@ export class Turf {
     if (cut) { L.vx = b.vx; L.vy = b.vy; L.vz = b.vz; return; }
     if (hit > 8 && sp > 13 && b.py < 0.3) { // (de onde ela saiu: no voleio o pé nem chega perto da grama)
       const e = smoothstep(sp, 12, 28), forte = sp > 18.5, ux = b.vx / sp, uz = b.vz / sp, ang = Math.atan2(uz, ux);
-      this.pedacos.burst(b.px, b.pz, ux, uz, 2 + 8 * e, 1.8 + 2.2 * e, 1.5 + 1.2 * e, { wide: 0.7, torroes: forte ? 0.8 + 2 * e : 0 });
+      this.solta(b.px, b.pz, ux, uz, 2 + 8 * e, 1.8 + 2.2 * e, 1.5 + 1.2 * e, { wide: 0.7, torroes: forte ? 0.8 + 2 * e : 0 });
       if (forte) this.marca(TIPO.chute, b.px, b.pz, ang, 0.66, 0.36, e);
       else this.marca(TIPO.travas, b.px, b.pz, ang, 0.24, 0.14, 0.3 + 0.4 * e);
-    } else if (L.vy < -6 && b.vy > 1 && b.y < 0.5) this.pedacos.burst(b.x, b.z, b.vx, b.vz, clamp(-L.vy * 0.3, 1, 4), 1, 1.3, { wide: 3 });
+    } else if (L.vy < -6 && b.vy > 1 && b.y < 0.5) this.solta(b.x, b.z, b.vx, b.vz, clamp(-L.vy * 0.3, 1, 4), 1, 1.3, { wide: 3 });
     L.vx = b.vx; L.vy = b.vy; L.vz = b.vz;
   }
+}
+
+export class Turf extends Pisada {
+  // env: { renderer, pitch } (pitch.js)
+  constructor(scene, { renderer, pitch }) {
+    super();
+    this.U = pitch.userData.grama;
+    this.dano = new Dano(renderer, this.U);
+    this.pedacos = new Pedacos(scene);
+    this.volume = new Volume(scene, this.U);
+    this.scene = scene;
+  }
+
+  setQuality(q) { this.dano.setQuality(q); this.pedacos.setQuality(q); this.volume.setQuality(q); this.U.uNivel.value = q === 'low' ? 0 : q === 'medium' ? 1 : 2; }
+
+  // Horário (times.js): de que lado vem o sol e quanto a sombra se alonga.
+  setTime(p) { const [x, y, z] = p.sun.pos, h = Math.hypot(x, z) || 1; this.U.uSol.value.set(x / h, z / h, h / y); }
+
+  // Antes de cada desenho: a grama em volume vai para onde a câmera está, e as sombras
+  // rentes ao chão (contact.js e a das chuteiras) sobem para cima dela.
+  view(renderer, camera) {
+    const y = this.volume.view(renderer, camera), pes = this.scene.userData.footShadows;
+    for (const m of RENTES) m.matrixWorld.elements[13] = m.position.y + y;
+    if (pes) pes.mesh.matrixWorld.elements[13] = pes.mesh.position.y + y;
+  }
+
+  clear() { super.clear(); this.dano.clear(); this.pedacos.clear(); this.pedacos.relogio(0, 0); }
+
+  // ---------- o que cada lance deixa ----------
+
+  marca(tipo, x, z, rumo, comp, larg, forca, gasta = 1) { this.dano.marca(tipo, x, z, rumo, comp, larg, forca, Math.random(), this.t, 0, forca, gasta); }
+
+  passo(x, z, rumo, sp) {
+    const k = REF / MATCH.duration;
+    if (Math.random() > k) return;
+    this.dano.marca(TIPO.passo, x, z, rumo, 0.9, 0.9, smoothstep(sp, 1, 7), Math.random(), this.t, 0, 0, GASTA * Math.max(1, k) * (0.6 + 0.6 * smoothstep(sp, 2, 8)));
+  }
+
+  // Um trecho do carrinho, com a força do começo (S.e) e a do fim (e).
+  arrasta(tipo, S, ate, e) { this.dano.marca(tipo, S.x, S.z, S.ang, ate - S.feito, 0.66, S.e, S.semente, this.t, S.feito, e); }
+  solta(...a) { this.pedacos.burst(...a); }
+  mostra(T, aoVivo) { this.dano.ate(T, aoVivo); this.pedacos.relogio(this.t, T); }
 }

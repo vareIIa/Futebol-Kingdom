@@ -1,11 +1,13 @@
 // Indicadores de leitura de jogo, discretos:
 // - seta no chão do jogador controlado, na direção do direcional (ou do corpo);
-//   carregando o chute ela cresce e esquenta de cor;
+//   carregando o chute ela cresce e esquenta de cor, e depois do segundo aperto diz se foi na hora;
 // - marcador sobre o companheiro que vai receber o passe (prévia fraca antes do
 //   toque, cheia depois);
 // - número e posição acima do jogador controlado (rótulo em HTML); fora do
 //   quadro, o rótulo encosta na borda da tela e aponta para ele;
 // - bola fora do quadro: seta na borda, do lado em que ela está.
+// - o outro humano (dois na partida): anel no pé e nome em cima, na cor dele;
+// - na quadra sem goleiro, armando o chute de longe demais: "De longe não vale".
 // Na carreira de jogador (match.lock), mais três:
 // - zona da função no chão, que só aparece quando ele se afasta dela;
 // - linha de impedimento, quando ele está à frente dela com o time em posse;
@@ -17,6 +19,7 @@ import { angleDiff } from '../sim/util.js';
 
 const ROLE = { GK: 'GOL', DF: 'DEF', MF: 'MEI', FW: 'ATA' };
 const WHY = { marcado: 'Marcado', longe: 'Longe demais', perto: 'Perto demais', impedido: 'Impedido', girando: 'Sem ângulo', '': 'Não deu' };
+const NO_TEMPO = [0, 0.13, 0.36]; // matiz da seta depois do chute no tempo: cedo ou tarde, quase, na hora
 const _p = new THREE.Vector3();
 
 export class Indicators {
@@ -89,6 +92,13 @@ export class Indicators {
 
     this.label = document.getElementById('plabel');
     this.labelText = '';
+    // O outro humano da partida.
+    this.par = this.flat(new THREE.RingGeometry(0.46, 0.6, 32), 0xffffff, 2);
+    this.parNome = document.createElement('div');
+    this.parNome.className = 'par-nome';
+    if (this.label && this.label.parentNode) this.label.parentNode.appendChild(this.parNome);
+    this.gente = []; // [{ nome, cor }] na ordem de match.users (session.js, spec.gente)
+    this.matiz = 0.15; // da seta: a cor de quem joga aqui
     // Seta da bola fora do quadro.
     this.ballTip = document.createElement('div');
     this.ballTip.setAttribute('aria-hidden', 'true');
@@ -118,7 +128,13 @@ export class Indicators {
     return { x: (nx * 0.5 + 0.5) * W, y: (-ny * 0.5 + 0.5) * H, out, a: Math.atan2(-ny * H, nx * W) };
   }
 
-  hide() {
+  poeCor(cor) {
+    const h = {}; this.aimMat.color.set(cor).getHSL(h); this.matiz = h.h;
+  }
+
+  hide() { this.semMeu(); this.par.visible = false; this.parNome.classList.remove('show'); }
+  // Só o que é de quem joga aqui.
+  semMeu() {
     this.arrow.visible = this.mark.visible = this.ring.visible = this.aim.visible = false;
     this.cueArrow.visible = this.cueRing.visible = false;
     this.zone.visible = this.offside.visible = this.wave.visible = false;
@@ -126,9 +142,21 @@ export class Indicators {
     if (this.label) this.label.classList.remove('show');
   }
 
+  // Quem mais joga, e com quem está agora.
+  outro(match, alpha) {
+    const u = match.users.length > 1 ? match.users.find((q) => q !== match.U) : null, p = u && u.controlled, G = u && this.gente[u.n];
+    const on = !!(p && G) && match.phase !== 'goal' && match.phase !== 'fulltime';
+    this.par.visible = on; this.parNome.classList.toggle('show', on);
+    if (!on) return;
+    const x = p.px + (p.x - p.px) * alpha, z = p.pz + (p.z - p.pz) * alpha, s = this.onScreen(x, 2.2, z, 26);
+    this.par.position.set(x, 0.035, z); this.par.material.color.set(G.cor); this.par.material.opacity = 0.85;
+    if (this.parNome.textContent !== G.nome) { this.parNome.textContent = G.nome; this.parNome.style.setProperty('--cor', G.cor); }
+    this.parNome.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.out ? -50 : -100}%)`;
+  }
+
   // Orientação de quem controla um jogador só. (x, z): onde ele está desenhado.
   solo(match, x, z, dt) {
-    const S = match.soloSpot, on = !!match.lock && match.phase === 'play' && match.owner !== match.controlled;
+    const S = match.soloSpot, on = !!match.lock && match.phase === 'play' && !match.saida && match.owner !== match.controlled;
     const away = on && S ? Math.hypot(S.x - x, S.z - z) : 0;
     const zm = this.zone.material, want = on && !match.spState ? Math.min(0.34, Math.max(0, away - 5) * 0.045) : 0;
     zm.opacity += (want - zm.opacity) * (1 - Math.exp(-4 * dt));
@@ -156,7 +184,9 @@ export class Indicators {
   update(match, alpha, dt, move, enabled) {
     this.t += dt;
     const c = match.controlled;
-    if (!enabled || !c || match.phase === 'goal' || match.phase === 'fulltime') { this.hide(); return; }
+    if (!enabled || match.phase === 'goal' || match.phase === 'fulltime') { this.hide(); return; }
+    this.outro(match, alpha);
+    if (!c) { this.semMeu(); return; } // quem assiste ainda vê onde o outro está
     const x = c.px + (c.x - c.px) * alpha, z = c.pz + (c.z - c.pz) * alpha;
 
     // Direção: direcional se estiver sendo usado; senão, para onde o corpo olha.
@@ -173,16 +203,19 @@ export class Indicators {
     this.arrow.rotation.y = -Math.atan2(this.dirZ, this.dirX);
     const len = 1 + charge * 1.2;
     this.arrow.scale.set(len, 1, 1 + charge * 0.3);
-    if (pas > 0) this.arrowMat.color.setHSL(0.15 + 0.43 * pas, 1, 0.62);
-    else this.arrowMat.color.setHSL(0.15 - 0.15 * charge, 1, 0.6);
+    const h = this.matiz;
+    if (pas > 0) this.arrowMat.color.setHSL(h + (0.58 - h) * pas, 1, 0.62);
+    else this.arrowMat.color.setHSL(h - h * charge, 1, 0.6);
     this.arrowMat.opacity = match.owner === c ? 0.85 : 0.45;
+    // Chute no tempo (tempo.js): verde na hora, amarelo quase, vermelho cedo ou tarde.
+    if (match.time < c.tempoAte) { this.arrowMat.color.setHSL(NO_TEMPO[c.tempoG + 1], 1, 0.55); this.arrowMat.opacity = 1; this.arrow.scale.set(1.9, 1, 1.9); }
 
     // Receptor: passe já em viagem, chute armado com alvo, ou prévia pela mira
     // (a mesma do toque curto: o mais perto na direção).
     let target = match.passTarget, firm = !!target;
     for (const p of match.players) if (p.kick && p.kick.mate && p.team === c.team) { target = p.kick.mate; firm = true; }
     if (!target && match.owner === c && typeof match.pickPassTarget === 'function') {
-      try { target = match.pickPassTarget(c, this.dirX, this.dirZ, 3, 45, typeof match.prefDist === 'function' ? match.prefDist(0) : -1); } catch { target = null; }
+      try { target = match.pickPassTarget(c, this.dirX, this.dirZ, 3, 45, match.prefDist(0)); } catch { target = null; }
     }
     if (target && target.team === c.team) {
       const tx = target.px + (target.x - target.px) * alpha, tz = target.pz + (target.z - target.pz) * alpha;
@@ -226,7 +259,8 @@ export class Indicators {
     }
 
     // Rótulo acima do controlado: número e posição (ou o que o pedido deu).
-    const say = this.solo(match, x, z, dt);
+    const longe = match.rua && match.charge > 0 && match.owner === c && !match.naZona(c);
+    const say = longe ? 'De longe não vale' : this.solo(match, x, z, dt);
     if (this.label) {
       const s = this.onScreen(x, 2.25, z, 26);
       let text = say || (match.lock ? `${c.number ?? c.slot + 1} · ${match.posOf(c)}` : `${c.number ?? c.slot + 1} · ${ROLE[c.role] || ''}`);

@@ -2,9 +2,9 @@
 // cada parte do corpo, o quique no cimento, a gente dos telhados e a cidade ao fundo. A percussão é a
 // da trilha dos menus (audio/music.js); o resto é sintetizado aqui.
 //
-//   const s = new SomAltinha(sound, roda)   o andamento e a batida são os da roda
+//   const s = new SomAltinha(sound, roda, lado)   o andamento e a batida são os da roda · lado: o lugar de quem ouve
 //   s.quadro()                todo quadro: marca o que toca nos próximos instantes
-//   s.toque(parte, nota, pan) · s.erra() · s.cai(ultima) · s.quica(f, pan) · s.rua() · s.vira(nivel) · s.brinde() · s.acaba(f)
+//   s.toque(parte, nota, pan) · s.erra() · s.cai(ultima) · s.quica(f, pan) · s.rua() · s.vira(nivel) · s.brinde()
 import { BASS, LAYERS, SWING, amostra, cavaquinho, kitPronto } from '../../audio/music.js';
 import { SomJogo } from '../som.js';
 
@@ -25,8 +25,8 @@ const CORPO = { pe: { de: 205, ate: 92, dur: 0.1, a: 0.62, hz: 1700, r: 0.3 }, c
 const perto = (L, m) => L.reduce((b, q, i) => (Math.abs(q - m) < Math.abs(L[b] - m) ? i : b), 0);
 
 export class SomAltinha extends SomJogo {
-  constructor(sound, roda) {
-    super(sound, 0.9); Object.assign(this, { R: roda, passo: null, dif: null, certos: 0, nivel: 0, conta: 0 });
+  constructor(sound, roda, lado = 0) {
+    super(sound, 0.9); Object.assign(this, { R: roda, lado, passo: null, dif: null, certos: 0, nivel: 0, conta: 0 });
     this.kit = { ...kitPronto(), ...Object.fromEntries(CORDAS.map((m, i) => [`cavaco${i}`, [cavaquinho(hz(m))]])) };
   }
 
@@ -43,8 +43,9 @@ export class SomAltinha extends SomJogo {
     const caiu = R.fase !== 'roda'; N.mf.frequency.setTargetAtTime(caiu ? 420 : 15000, agora, caiu ? 0.08 : 0.25); N.mg.gain.setTargetAtTime(MUSICA * (caiu ? 0.7 : 1), agora, 0.12);
     const ate = agora + ANTES; if (this.passo === null) this.passo = Math.ceil(R.batida(R.t + 0.02) * 4);
     for (let k = 0; k < 32; k++) { const n = this.passo, t = R.tempo(Math.floor(n / 4) + SWING[mod(n, 4)]) + this.dif; if (t > ate) break; if (t > agora - 0.01) this.toca(n, Math.max(t, agora + 0.002)); this.passo++; }
-    // Os toques dos outros caem cravados na batida: entram na mesma marcação.
-    for (const q of R.fila) if (q.auto && !q.som && q.t + this.dif < ate) { q.som = true; this.corpo(q.parte, Math.max(q.t + this.dif, agora + 0.002), 0.55, lim(q.x / 3.2, -0.6, 0.6)); }
+    // Os toques dos outros caem cravados na batida: entram na mesma marcação. (O de outra pessoa soa quando
+    // a bola chega ao corpo dela, mesmo que a notícia do aperto ainda esteja a caminho.)
+    for (const q of R.fila) if ((q.auto || q.q !== this.lado) && !q.som && q.t + this.dif < ate) { q.som = true; this.corpo(q.parte, Math.max(q.t + this.dif, agora + 0.002), 0.55, lim(q.x / 3.2, -0.6, 0.6)); }
   }
 
   // ---------- a música ----------
@@ -95,5 +96,4 @@ export class SomAltinha extends SomJogo {
     for (let i = 0; i < 8; i++) if (em(b + i / 8) > this.c.currentTime) this.bate(i > 3 ? 'caixa1' : 'caixa0', 'caixa', em(b + i / 8), 0.35 + 0.08 * i); this.bate('agogo1', 'agogo', em(b + 1), 1.3); this.bate('surdo3', 'corte', em(b + 1), 1);
   }
   brinde() { if (!this.liga()) return; const t = this.c.currentTime + 0.002; [76, 81, 88].forEach((m, i) => this.corda(t + i * 0.07, m, 1.5, 0.45, { para: this.N.sai })); }
-  acaba(f) { if (f) this.festa(f); }
 }

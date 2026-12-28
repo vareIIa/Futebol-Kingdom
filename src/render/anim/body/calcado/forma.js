@@ -144,15 +144,16 @@ export function colunas(F, n) {
 }
 
 // Língua: do lado de dentro do bico até a frente da canela. q: x, y, meia largura.
-const LINGUA = [[0, 0.118, 0.0100, 0.012], [0.12, 0.106, 0.0150, 0.015], [0.32, 0.084, 0.0270, 0.0195], [0.52, 0.0635, 0.0378, 0.0235], [0.70, 0.0500, 0.0475, 0.0262], [0.84, 0.0445, 0.0580, 0.0268], [0.94, 0.0420, 0.0668, 0.0255], [1, 0.0412, 0.0720, 0.0225]];
+const LINGUA = [[0, 0.118, 0.0100, 0.012], [0.12, 0.106, 0.0150, 0.015], [0.32, 0.084, 0.0270, 0.0195], [0.52, 0.0635, 0.0378, 0.0235], [0.70, 0.0500, 0.0475, 0.0262], [0.84, 0.0436, 0.0575, 0.0268], [0.94, 0.0396, 0.0655, 0.0258], [1, 0.0378, 0.0700, 0.0240]];
 const LINGUA_ALTA = [...LINGUA.slice(0, 4), [0.66, 0.0535, 0.0500, 0.0262], [0.80, 0.0470, 0.0680, 0.0272], [0.92, 0.0435, 0.0880, 0.0270], [1, 0.0425, 0.1010, 0.0235]];
 const _l = [0, 0, 0], _m = [0, 0, 0];
 export function lingua(F, q, k, sobe = 0) {
   const T = F.M.alto ? LINGUA_ALTA : LINGUA, c = prof(T, q, _l), x = c[0], y = c[1], w = c[2], a = prof(T, Math.max(0, q - 0.01), _m), ax = a[0], ay = a[1], b = prof(T, Math.min(1, q + 0.01), _m);
   const tx = b[0] - ax, ty = b[1] - ay, l = Math.hypot(tx, ty) || 1, n = [ty / l, -tx / l, 0], z = k * w, baixo = F.M.baixo * (1 - smooth(0.6, 0.85, q));
-  const cai = z * z / (2 * lerp(0.028, 0.036, q)), z0 = -0.002 + F.M.lado * smooth(0.05, 0.3, q) * (1 - 0.6 * smooth(0.7, 1, q));
+  const raio = lerp(0.028, 0.036, q) - 0.011 * smooth(0.72, 1, q), cai = z * z / (2 * raio) + (F.M.alto ? 0 : 0.0065 * smooth(0.80, 1, q) * k * k * k * k), // em cima abraça a canela e tem os cantos redondos
+     z0 = -0.002 + F.M.lado * smooth(0.05, 0.3, q) * (1 - 0.6 * smooth(0.7, 1, q));
   // A normal acompanha a curva de lado a lado.
-  const g = z / lerp(0.028, 0.036, q), m = Math.hypot(1, g);
+  const g = z / raio, m = Math.hypot(1, g);
   const nn = [n[0] / m, n[1] / m, g / m];
   return { p: [x - n[0] * cai + nn[0] * sobe, y - baixo - n[1] * cai + nn[1] * sobe, z0 + z + nn[2] * sobe], n: nn };
 }

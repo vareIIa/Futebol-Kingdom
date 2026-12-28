@@ -1,4 +1,5 @@
 // Dinheiro dos clubes: bilheteria, cotas, salários, prêmios e o acerto de fim de ano.
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { teamById } from '../data/teams.js';
 import { clamp, hash } from './rng.js';
 import { COMPS } from './calendar.js';

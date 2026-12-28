@@ -113,14 +113,14 @@ class Motor {
 
   // Matrizes dos ossos e coxas do boneco na linha dele de tPose.
   escreve(p) {
-    const { v, st } = p, sk = v.bodyMesh.skeleton, o = p.i * LARGO * 4, A = this.pose, wL = 1 + 0.12 * st.look.b;
+    const { v, st } = p, sk = v.bodyMesh.skeleton, o = p.i * LARGO * 4, A = this.pose, wL = 1 + 0.045 * st.look.b;
     for (let k = 0; k < OI.length; k++) { _m.multiplyMatrices(sk.bones[OI[k]].matrixWorld, sk.boneInverses[OI[k]]); A.set(_m.elements, o + k * 16); }
     const c = o + CAP * 4, legs = v.legs || (v.legs = [v.legL, v.legR]);
     if (!p.novo) A.copyWithin(c + 16, c, c + 16);
     for (let i = 0; i < 2; i++) {
       const M = legs[i].hip.matrixWorld;
-      _p.set(0.004, -0.02, 0).applyMatrix4(M).toArray(A, c + i * 8); A[c + i * 8 + 3] = 0.086 * wL;
-      _p.set(0.005, -st.THIGH + 0.01, 0).applyMatrix4(M).toArray(A, c + i * 8 + 4); A[c + i * 8 + 7] = 0.056 * wL;
+      _p.set(0.008, -0.02, i ? -0.006 : 0.006).applyMatrix4(M).toArray(A, c + i * 8); A[c + i * 8 + 3] = 0.080 * wL; // (a coxa de perna.js)
+      _p.set(0.005, -st.THIGH + 0.01, 0).applyMatrix4(M).toArray(A, c + i * 8 + 4); A[c + i * 8 + 7] = 0.058 * wL;
     }
     if (p.novo) A.copyWithin(c + 16, c, c + 16);
     const e = v.body.matrixWorld.elements, u = o + CIMA * 4; A[u] = e[4]; A[u + 1] = e[5]; A[u + 2] = e[6]; A[u + 3] = v.abrigo || 0;

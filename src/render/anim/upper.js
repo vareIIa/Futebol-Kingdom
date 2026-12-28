@@ -13,6 +13,7 @@
 // g: o que a passada calculou neste quadro (locomotion.js) — run, spr, lat, back,
 // wg (0 parado a 1 andando), s (m/s), lp e msL (fase), yaw (rumo do quadril),
 // turn (quanto falta virar até o rumo pedido, rad).
+import { MOVE } from '../../config.js';
 import { angleDiff, clamp, lerpAngle } from '../../sim/util.js';
 import { TAU, lerp, smooth } from './rig.js';
 
@@ -36,7 +37,7 @@ const M = (x = 0) => ({ x, v: 0 });
 // Limite macio: quase igual até perto de L, e nunca passa dele.
 const macio = (x, L) => L * Math.tanh(x / L);
 
-const DEITA = 0.345, DEITA_A = 12; // teto da inclinação (rad) e a aceleração (m/s²) que a leva a ¾ dele
+const DEITA = 0.345, DEITA_A = 9; // teto da inclinação (rad) e a aceleração (m/s²) que a leva a ¾ dele
 const QUADRIL = 0.68;             // de lado: quanto dela é do quadril (o resto é a coluna)
 const BAQUE = 0.34;               // trombada: giro (rad/s) que o tronco leva por m/s² que ele não pediu
 
@@ -63,7 +64,8 @@ export function bodyLean(v, t, dt, g) {
   let ax = p.ax, az = p.az;
   const jx = ax - U.pax, jz = az - U.paz; U.pax = ax; U.paz = az;
   if (!p.busy && !(p.kickT > 0)) {
-    const dx = p.tvx - p.vx, dz = p.tvz - p.vz, d = Math.hypot(dx, dz) + 1e-6, quer = Math.min(d / 0.085, 15);
+    const dx = p.tvx - p.vx, dz = p.tvz - p.vz, d = Math.hypot(dx, dz) + 1e-6, C = MOVE.calmo, f = C.forca + (1 - C.forca) * p.pressa;
+    const quer = Math.min(d / (MOVE.tau * (C.tau + (1 - C.tau) * p.pressa)), MOVE.go * f); // (o mesmo que a corrida vai fazer: motion.js)
     const tem = (ax * dx + az * dz) / d, vem = (jx * dx + jz * dz) / d;
     // A aceleração cresce contra o que ele quer: levou um tranco. O tronco vai na
     // direção dele, passa do ponto e volta; os braços soltam (upperPose).
@@ -83,15 +85,17 @@ export function bodyLean(v, t, dt, g) {
   const bF = U.bx.x * cy + U.bz.x * sy, bS = U.bS = U.bz.x * cy - U.bx.x * sy;
   const F = U.F = U.ax.x * cy + U.az.x * sy + bF, S = U.S = (U.az.x * cy - U.ax.x * sy) * st.lean2 + bS;
   t.roll += QUADRIL * S;
-  // O tronco da corrida: um pouco à frente, mais no pique; freando, ele larga isso.
-  // De costas, o peso na ponta dos pés, sem curvar.
-  const base = -(0.03 + 0.095 * run * (1 - 0.7 * back) + 0.1 * spr + 0.05 * back) * wg * (1 - 0.8 * clamp(-F / 0.3, 0, 1)) + st.lean * (0.4 + 0.6 * wg);
+  // O tronco da corrida: um pouco à frente, mais no pique. De costas, o peso na ponta dos pés, sem curvar.
+  // Freando, quem vai para trás é o corpo por cima dos pés (locomotion.js põe os pés na frente); o tronco fica
+  // quase em pé. Deitado para trás com o joelho dobrado, ele parecia sentar numa cadeira.
+  const freia = clamp(-F / 0.3, 0, 1) * (1 - back), kF = (1 - 0.35 * back) * (1 - 0.7 * freia);
+  const base = -(0.03 + 0.095 * run * (1 - 0.7 * back) + 0.1 * spr + 0.05 * back) * wg * (1 - 0.25 * freia) + st.lean * (0.4 + 0.6 * wg);
   mola(U.base, base, 10, 1, dt);
-  U.lean = U.base.x - F * (1 - 0.35 * back);
+  U.lean = U.base.x - F * kF;
   // (O que a coluna segue atrasada, layers.js: o tranco não, ele chega pelos ombros.)
-  U.colF = U.lean + bF * (1 - 0.35 * back); U.colS = S - bS;
+  U.colF = U.lean + bF * kF; U.colS = S - bS;
   // Fôlego: enche correndo forte e demora a passar; respiração mais funda e mais rápida.
-  U.fol += (smooth(4.5, 8, s) - U.fol) * (1 - Math.exp(-(s > 5 ? 0.16 : 0.09) * dt));
+  U.fol += (smooth(4, 7.4, s) - U.fol) * (1 - Math.exp(-(s > 4.6 ? 0.16 : 0.09) * dt));
   U.br += dt * (1.7 + 2.2 * U.fol);
   // A cada pisada o tronco cede um pouco e volta.
   t.lean = U.lean + Math.sin(U.br) * (0.012 + 0.03 * U.fol) * (1 - 0.8 * wg)
@@ -130,8 +134,9 @@ export function upperPose(v, t, dt, g) {
   // Os ombros vêm um pouco depois do quadril. E, virando, eles já abrem para o rumo
   // novo enquanto o quadril ainda está chegando.
   const osc = wg * (1 - 0.7 * side) * (1 - 0.5 * back) * (1 - 0.45 * brake) * st.twist;
-  const qd = -(0.06 + 0.03 * run + 0.03 * spr) * osc * Math.sin(lp);
-  const om = (0.06 + 0.1 * run + 0.05 * spr + 0.05 * go) * osc * Math.sin(lp - 0.25);
+  // (Parado, o quadril aponta um pouco para o lado da perna que descansa.)
+  const qd = -(0.085 + 0.04 * run + 0.015 * spr) * osc * st.quadril * Math.sin(lp) - 1.1 * v.idleShift * (1 - wg);
+  const om = (0.075 + 0.125 * run + 0.04 * spr + 0.05 * go) * osc * Math.sin(lp - 0.25);
   // (O atraso do quadril, v.lagP, não vale para eles: seguem o giro da simulação. Do que ele
   // abre para a corrida, v.abre, o tronco leva uma parte: a cintura não torce tudo.)
   const lead = macio(mola(U.lead, 0.32 * clamp(q, -1.7, 1.7), 15, 0.9, dt) + (p.action === 'none' ? 0.9 * v.lagP + 0.2 * v.abre.x : 0), 1);
@@ -140,23 +145,41 @@ export function upperPose(v, t, dt, g) {
 
   // A coluna compensa a queda do quadril, acompanha a deitada em curva e, a cada
   // pisada, o ombro do lado do apoio cai.
-  t.sway = -(t.roll - QUADRIL * U.S) * 0.7 + (1.05 - QUADRIL) * U.S + 0.3 * U.bS
-    - (0.02 + 0.03 * run) * wg * (1 - lat) * st.sway * Math.cos(lp - msL - 0.3);
+  // (Parado com o peso numa perna, os ombros caem para o lado dela: o contrário do quadril.)
+  t.sway = -(t.roll - QUADRIL * U.S) * (1.42 - 0.57 * wg) + (1.05 - QUADRIL) * U.S + 0.3 * U.bS
+    - (0.02 + 0.025 * run) * wg * (1 - lat) * st.sway * Math.cos(lp - msL - 0.3);
+  // Ninguém fica parado de verdade: o corpo oscila devagar por cima dos pés, cada um no seu tempo.
+  const qt = 1 - wg, c = v.clock, n = p.id * 1.3;
+  t.sway += 0.014 * Math.sin(0.47 * c + n) * qt; t.lean += (0.011 * Math.sin(0.61 * c + n) + 0.006 * Math.sin(1.13 * c + 2 * n)) * qt;
+  t.twist += (0.035 * Math.sin(0.37 * c + 0.7 * n) - 0.6 * v.idleShift) * qt;
+  // A lombar: curva de gente em pé; arredonda quando ele se encolhe para arrancar ou frear, e abre um
+  // pouco a cada empurrão.
+  t.arco = st.arco + (0.03 * run - 0.1 * go - 0.12 * brake + 0.025 * run * Math.cos(2 * (lp - msL) - 2.2)) * wg;
   // O queixo não segue o tronco: os olhos ficam no campo. Arrancando, olha mais para baixo.
   t.nod = -0.03 * run - 0.1 * go - t.lean * 0.9 - st.headF * 0.5 + st.chin * spr;
 
   // ---- braços ----
-  // Contra as pernas. Andando, soltos e quase esticados; trotando, cotovelo a uns
-  // 70–80°, a mão do bolso ao peito; no pique, do bolso ao queixo. Arrancando, já
-  // bombeiam no primeiro passo.
-  const aph = lp - 0.42, corre = Math.max(run, 0.85 * go), amp = (0.27 + 0.28 * corre + 0.34 * spr + 0.26 * go) * st.swing
-    * (1 - 0.6 * side) * (1 - 0.5 * back) * (1 - 0.55 * brake) * wg;
-  const el = mola(U.el, lerp(lerp(0.24, 1.32, corre) + 0.14 * spr + 0.28 * go, 1.1, brake) + 0.25 * side + st.elbow * (0.35 + 0.65 * run), 11, 0.75, dt);
-  const sh0 = 0.03 - (0.15 * run + 0.05 * spr) * (1 - back) + 0.1 * back * wg + st.carry;
-  const ab0 = 0.1 + 0.05 * run + 0.03 * spr + 0.3 * side + 0.38 * brake + 0.06 * go + 0.4 * eq + st.abd;
+  // Contra as pernas, com as curvas de gente correndo (ângulo do ombro em relação ao peito):
+  //  andando, -18° a +10°, cotovelo quase solto, a mão passando rente à coxa;
+  //  correndo, -49° a +8°, cotovelo de 80° (mão no bolso) a 115° (mão no meio do peito, subindo);
+  //  no pique, -63° a +29°. Arrancando, já bombeiam no primeiro passo.
+  // O cotovelo anda junto das costelas: quem abre o braço é o desequilíbrio, não a corrida. (A mão da frente
+  // que passa muito do peito, ou o antebraço deitado na horizontal, é braço de boneco.)
+  const aph = lp - 0.42, corre = Math.max(run, 0.85 * go), amp = (lerp(0.25 * clamp(g.s / 1.4, 0.5, 1.15), 0.5, corre) + 0.3 * spr + 0.12 * go) * st.swing
+    * (1 - 0.55 * side) * (1 - 0.5 * back) * (1 - 0.7 * brake) * wg;
+  // (Parando, o cotovelo abre junto com a velocidade, e não com a forma da corrida, que demora mais.)
+  const dobra = corre * (1 - (1 - go) * (1 - smooth(0.3, 2.6, g.s)));
+  const el = mola(U.el, lerp(lerp(0.3, 1.66, dobra) + 0.03 * spr, 0.74, brake) + 0.25 * side * (1 - run) + st.elbow * (0.6 - 0.35 * run), 11, 0.75, dt);
+  // (Parado ou andando com o tronco à frente, o braço continua caindo reto.)
+  const cai = clamp(-0.8 * t.lean, -0.1, 0.35) * (1 - corre);
+  const sh0 = lerp(-0.02, lerp(-0.07, -0.36, corre) + 0.06 * spr + 0.12 * back, wg) + cai + st.carry * (1 - 0.55 * run);
+  const ab0 = lerp(0.07, 0.125, run) + 0.1 * side + 0.15 * brake + 0.03 * go + 0.4 * eq + st.abd;
   const br = Math.sin(U.br - 0.5) * (0.02 + 0.03 * U.fol) * (1 - wg);
-  // (Freando, o tronco vai para trás e leva os braços: eles descem, para não apontar.)
-  const frente = -0.34 * brake + 0.16 * side;
+  // (Freando, os braços descem e o cotovelo abre: dobrado a 90° com o corpo já parando, um deles apontava.)
+  const frente = -0.2 * brake + 0.1 * side - 0.85 * Math.max(0, t.lean) * wg;
+  // Peito muito virado (a curva, de olho na bola): o braço da frente iria junto e cruzava a barriga
+  // inteira. A mão fica do lado dela: o antebraço abre o tanto que o peito fechou além do giro do passo.
+  const peito = om - lead - (v.trkY || 0);
   let abL = 0, abR = 0;
   for (let i = 0; i < 2; i++) {
     const sg = i ? 1 : -1, K = i ? 'R' : 'L';
@@ -164,26 +187,33 @@ export function upperPose(v, t, dt, g) {
     const fora = Math.max(0, -sg * cur), dentro = Math.max(0, sg * cur);
     const A = amp * (1 + sg * st.asy) * (1 - 0.12 * fora - 0.3 * dentro);
     const w = sg * Math.sin(aph), wl = sg * Math.sin(aph - 0.5); // o antebraço vem atrasado
-    const alto = brake * (sg === st.hand ? 0.16 : -0.1);         // (freando, um sobe mais que o outro)
-    t['sh' + K] = sh0 + frente + alto + A * w + 0.1 * fora - 0.16 * dentro + br;
+    const alto = brake * (sg === st.hand ? 0.07 : -0.07);        // (freando, um sobe mais que o outro)
+    // (Parado, o do lado da perna do peso cai reto; o outro fica mais solto, à frente, com a mão na coxa. E
+    // nenhum fica imóvel: cada um balança um pouco, no seu tempo.)
+    const mole = -sg * v.idleShift / 0.078 * qt, vivo = qt * Math.sin(0.55 * c + n + 2.3 * i), vivoE = qt * Math.sin(0.43 * c + 1.7 * n + 3.1 * i);
+    t['sh' + K] = sh0 + frente + alto + A * w + 0.1 * fora - 0.16 * dentro + br + 0.08 * mole + 0.025 * vivo;
     // Fecha com a mão à frente, abre quando ela passa pelo bolso.
-    const e = el + (0.1 + 0.17 * run + 0.06 * spr) * wl * (1 - 0.5 * brake) + 0.22 * dentro;
-    t['el' + K] = Math.max(0.05, 1.82 - macioBaixo(1.82 - e));
-    const ab = macio(ab0 - 0.05 * run * w + 0.26 * fora - 0.06 * dentro, 0.85);
+    const e = el + (0.12 + 0.3 * run + 0.05 * spr) * wl * (1 - 0.65 * brake) + 0.15 * dentro + 0.17 * mole + 0.045 * vivoE;
+    t['el' + K] = Math.max(0.05, 2.12 - macioBaixo(2.12 - e));
+    // (Atrás o cotovelo sai um pouco do corpo; à frente ele raspa nas costelas.)
+    const ab = macio(ab0 - 0.075 * run * w + 0.17 * fora - 0.04 * dentro + 0.03 * mole, 0.8);
     if (i) abR = ab; else abL = ab;
     // À frente a mão busca o meio do peito; atrás, o cotovelo vai reto.
-    t['tw' + K] = lerp(0.42, 0.13 + st.armIn * 1.5, run) + 0.13 * run * w - 0.25 * fora - 0.35 * brake;
+    t['tw' + K] = lerp(0.2, 0.28 + st.armIn * 0.8, run) + 0.16 * Math.max(0, mole) + 0.22 * run * w - 0.15 * fora - 0.2 * brake
+      - 0.85 * Math.max(0, sg * peito - 0.16) * (0.6 + 0.4 * w) * wg;
   }
   t.abd = (abL + abR) / 2; t.abA = (abL - abR) / 2;
   t.head = 0; t.drop = 0; t.fwdS = 0; t.pitch = 0;
 }
-// (O cotovelo não fecha além de ~104°: dali em diante a manga esmagava.)
+// (O cotovelo não fecha além de ~118°: dali em diante a manga esmagava.)
 const macioBaixo = (d) => 0.5 * (d + Math.sqrt(d * d + 0.03));
 
 // Para onde a cabeça vira (v.lookY0: rumo pedido por um gesto ou pela olhada em volta).
-// São quatro alvos; dentro de cada um ela acompanha sem atraso, e ao trocar de um para o
-// outro guarda a posição e a velocidade que tinha e desfaz a diferença aos poucos. Tudo
-// em relação ao corpo: de um ombro ao outro ela só tem o caminho pela frente.
+// São quatro alvos; ao trocar de um para o outro ela guarda a posição e a velocidade que tinha
+// e desfaz a diferença aos poucos. Dentro de cada um acompanha sem atraso, mas com o peso dela: o
+// toque muda a bola de rumo num instante, e quem salta para lá são os olhos. (Colada na bola, a
+// cabeça dava um tranco a cada toque.) Tudo em relação ao corpo: de um ombro ao outro ela só tem
+// o caminho pela frente.
 const FRENTE = 0, BOLA = 1, VOLTA = 2, PEDIDO = 3;
 export function lookPose(v, t, dt, alpha, ball) {
   const p = v.p, U = v.up, O = U.olhar, yaw = lerpAngle(p.pFacing, p.facing, alpha);
@@ -206,6 +236,8 @@ export function lookPose(v, t, dt, alpha, ball) {
   if (!O.ok || !(dt > 0)) { O.ok = true; O.h = T[modo]; O.hv = 0; O.d.x = O.d.v = 0; }
   else {
     if (modo !== O.modo || salto) { O.d.x = O.h - T[modo]; O.d.v = O.hv - (salto ? 0 : passo); }
+    else if (O.pa !== undefined) O.d.v -= passo - O.pa;
+    O.pa = salto ? undefined : passo;
     // Virando, o olhar vai na frente de tudo; à toa, mais devagar (a olhada rápida é dos olhos).
     mola(O.d, 0, modo === VOLTA ? 17 : 8.5 - 1.5 * (v.offW || 0), 1, dt);
     const h = T[modo] + O.d.x;

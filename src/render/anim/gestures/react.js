@@ -102,7 +102,7 @@ const M = {
   bronca: (v, t, w, T, D, k) => {
     const i = v.style.hand > 0 ? 1 : 0;
     if (k & 1) { both(t, w, 0.8, 0.8); openArms(v, 0, w, 0.12 + 0.03 * Math.sin(T * 9)); openArms(v, 1, w, 0.12 + 0.03 * Math.sin(T * 9)); }
-    else { arm(t, i, w, 0.9, 0.3); const a = v.p.facing + SG(i) * 0.35, j = 0.1 * Math.max(0, Math.sin(T * 9)); pointTo(v, i, w, Math.cos(a), -0.75 + j, Math.sin(a)); }
+    else { arm(t, i, w, 0.8, 0.6); const a = v.p.facing + SG(i) * 0.35, j = 0.1 * Math.max(0, Math.sin(T * 9)); pointTo(v, i, w, Math.cos(a), -0.75 + j, Math.sin(a), -1, 0, 0.5); }
     at(v, t, v.p, w); t.nod += 0.05 * w; face(v, 0.5, 0.3, 0.4, 0, w);
   },
   // Valeu o passe: palmas no alto, ou aponta para quem deu.
@@ -111,7 +111,7 @@ const M = {
     if (k & 1) { both(t, w, 2.0, 1.0); clapHands(v, w, 0.5 - 0.5 * Math.cos(T * 12), 0.7, 0.36); t.nod += 0.06 * w; }
     else {
       const i = r > 0 ? 1 : 0, dx = v.p.moodX - v.p.x, dz = v.p.moodZ - v.p.z, d = Math.hypot(dx, dz) || 1;
-      arm(t, i, w, 1.5, 0.3); pointTo(v, i, w, dx / d, 0.22 + 0.05 * Math.sin(T * 8), dz / d); t.twist -= SG(i) * 0.12 * w; t.nod -= 0.1 * bell((T - 0.5) / 0.4) * w;
+      arm(t, i, w, 1.2, 0.7); pointTo(v, i, w, dx / d, 0.1 + 0.05 * Math.sin(T * 8), dz / d, -1, 0, 0.49); t.twist -= SG(i) * 0.12 * w; t.nod -= 0.1 * bell((T - 0.5) / 0.4) * w;
     }
     face(v, 0.1, 0.3, 0, 0.7, w);
   },
@@ -120,7 +120,7 @@ const M = {
     const p = v.p, i = v.style.hand > 0 ? 1 : 0, n = k % 5, dx = p.moodX - p.x, dz = p.moodZ - p.z, d = Math.hypot(dx, dz) || 1;
     if (n === 0) { both(t, w, 0.9, 1.15); clapHands(v, w, 0.5 - 0.5 * Math.cos(T * 13), 0.24, 0.36); } // duas palmas
     else if (n === 1) { const g = Math.max(0, Math.sin((T - 0.2) * 9)); arm(t, i, w, 0.5 + 0.35 * g, 1.8, 0.3); v.hands.fist[i] = Math.max(v.hands.fist[i], w); t.lean -= 0.05 * g * w; t.nod -= 0.1 * g * w; } // punho curto
-    else if (n === 2) { arm(t, i, w, 1.4, 0.3); pointTo(v, i, w, dx / d, 0.12 + 0.06 * Math.sin(T * 8), dz / d); } // aponta quem recebeu
+    else if (n === 2) { const r = at(v, t, p, 0), j = Math.abs(r) < 0.3 ? i : r > 0 ? 1 : 0; arm(t, j, w, 1.1, 0.7); pointTo(v, j, w, dx / d, 0.04 + 0.06 * Math.sin(T * 8), dz / d, -1, 0, 0.48); } // aponta quem recebeu
     else if (n === 3) { arm(t, i, w, 1.7, 0.9); raised(v, i, w, 0.62, 0.34, 0.3); t.nod += 0.05 * w; } // palma erguida: isso!
     else { t.nod -= 0.16 * Math.max(0, Math.sin((T - 0.15) * 10)) * w; arm(t, i, w * 0.7, 0.35, 1.2); } // só acena com a cabeça
     at(v, t, p, 0.8 * w); face(v, 0.15, 0.3, 0, 0.6, w);
@@ -173,9 +173,16 @@ const M = {
     if (a > 0) { both(t, a, 0.9, 1.1); clapHands(v, a, 0.5 - 0.5 * Math.cos(T * 12), 0.2, 0.36); }
     if (b > 0) {
       const an = v.p.facing + s * lerp(0.35, 0.8, smooth(1.7, 1.95, T)), j = 0.12 * Math.max(0, Math.sin(T * 10));
-      arm(t, i, b, 1.4, 0.3); pointTo(v, i, b, Math.cos(an), 0.04 + j, Math.sin(an), -1, 1); t.twist -= s * 0.15 * b; t.head += s * 0.45 * b;
+      arm(t, i, b, 1.2, 0.5); pointTo(v, i, b, Math.cos(an), j - 0.04, Math.sin(an), -1, 1, 0.51); t.twist -= s * 0.15 * b; t.head += s * 0.45 * b;
     }
     t.lean -= 0.06 * w; t.drop += 0.02 * w; face(v, 0.8 * Math.max(0, Math.sin(T * 5)), 0.2, 0.5, 0, w);
+  },
+  // Pronto para a saída: base firme, tronco à frente, na ponta dos pés; uns quicam, outros balançam de lado.
+  pronto: (v, t, w, T, D, k) => {
+    const b = Math.sin(v.clock * (k ? 6.2 : 9.5) + v.p.id), u = v.p.hum ? 0.7 : 1;
+    both(t, w, 0.1, 0.8, 0.4); t.abd += 0.06 * w; t.drop += (0.045 + (k === 1 ? 0.004 : 0.011) * b) * w * u; t.lean -= 0.13 * w * u; t.nod += 0.09 * w;
+    if (k === 1) { t.shift += 0.028 * b * w; t.sway += 0.03 * b * w; }
+    t.shL += 0.05 * b * w; t.shR -= 0.05 * b * w;
   },
   // Sentiu: anda curvado com a mão na coxa.
   sentiu: (v, t, w, T, D, k) => {
@@ -248,11 +255,11 @@ export function tropeco(v, t, ka, lado = 0) {
   if (!lado && R.id !== v.actStart) { R.id = v.actStart; R.s = Math.abs(l) > 2 ? Math.sign(l) : p.id & 1 ? 1 : -1; }
   const s = lado || R.s, k = 0.45 + 0.55 * smooth(1, 5, v.sp);
   const e = smooth(0, 0.3, ka) * (1 - smooth(0.42, 1, ka)) * k, volta = bell((ka - 0.5) * 2) * k; // vai, e volta um pouco além
-  t.lean += -0.42 * e + 0.06 * volta; t.roll += s * 0.1 * e; t.sway += s * 0.08 * e; t.twist -= s * 0.2 * e;
+  t.lean += -0.27 * e + 0.05 * volta; t.roll += s * 0.1 * e; t.sway += s * 0.08 * e; t.twist -= s * 0.2 * e;
   t.drop += 0.06 * e; t.nod += 0.16 * e;
   const alto = s > 0 ? 0 : 1; // sobe o braço do lado contrário ao da queda
   for (let i = 0; i < 2; i++) { const S = i ? 'R' : 'L'; t['sh' + S] += (i === alto ? 0.75 : 0.3) * e; t['el' + S] = lerp(t['el' + S], 0.7, 0.7 * e); t['tw' + S] -= 0.3 * e; }
-  t.abd += 0.5 * e; t.abA += (alto ? -0.12 : 0.12) * e;
+  t.abd += 0.26 * e; t.abA += (alto ? -0.12 : 0.12) * e;
   face(v, 0.5, 0.4, 0.3, 0, e);
 }
 
@@ -272,6 +279,7 @@ export function reactPose(v, t, dt, free) {
   const e = same ? smooth(0.05, 0.4, R.T) * (1 - smooth(R.D - 0.42, R.D, R.T)) : 0;
   R.w += (e - R.w) * (1 - Math.exp(-(e > R.w ? 22 : 13) * dt));
   if (R.w < 0.004 && !same) { R.w = 0; R.name = ''; return 0; }
-  M[R.name](v, t, R.w, R.T, R.D, R.k);
+  // (Correndo forte, quem manda nos braços é a corrida: a reação fica no rosto e na cabeça.)
+  M[R.name](v, t, R.w * (1 - 0.92 * smooth(3.4, 5.2, v.sp)), R.T, R.D, R.k);
   return R.w;
 }

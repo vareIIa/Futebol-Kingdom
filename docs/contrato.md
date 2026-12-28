@@ -31,12 +31,13 @@ Vale de 1280×720 a ultralargo, e continua usável em 1024×768. Tudo funciona c
 | **Menus** | `index.html`, `src/main.js`, `src/ui/**` (menos os de Jogo e as telas da carreira), `src/audio/**`, `src/core/input.js`, `tools/interface.html` |
 | **Rosto** (aparência e vitrine) | `src/render/showcase.js`, `src/data/looks.js`, `src/data/crests.js`, `tools/rosto.html` |
 | **Gráfico** (corpo, roupa, chuteira, gramado, rede, estádio, modelos e luz; `docs/grafico.md`) | `src/render/anim/body/**`, `src/render/env/**` (menos `camera.js`), `src/render/stage.js`, `src/render/modelos/**`, `assets/modelos/`, `tools/grafico.html`, `tools/grafico/`, `tools/modelos/` |
+| **Clube** (time do coração e clube criado; `docs/clube.md`) | `src/data/clubes.js`, `src/ui/screens/clube/**`, `src/ui/css/clube.css` |
 | **Carreira** (motor, sem tela) | `src/career/**`, `src/data/teams.js`, `docs/carreira.md`, `tools/carreira.html` |
 | **Vida** (cidade, casa, celular, roupa e cenas; `docs/vida.md`, `docs/historia.md`) | `src/career/{vida,cenas,conta,historia,fios,passeios,recados,resenha}.js`, `src/data/{bens,roupas}.js`, `src/ui/arte/**`, `src/ui/screens/carreira/vida/**`, `src/ui/css/vida.css`, `tools/{arte,roupas,carreira-telas}.html` |
 | **Jogos da cidade** (kart, baliza, altinha; `docs/jogos.md`) | `src/jogos/**`, `src/career/jogos.js`, `src/ui/screens/carreira/vida/jogo*.js`, `src/ui/css/jogos.css`, `tools/{jogos,baliza,altinha,jogo3d}.html`, `tools/{dirige,ouve}.js` |
-| **Jogo** (partida, movimento e IA; `docs/movimento.md`) | `src/app/session.js`, `src/sim/**` (menos os de Bola e Corpo; inclui `tabela.js` e `crosses.js`), `src/ui/{indicators,stats,watch,replay}.js`, `src/render/env/camera.js`, `src/config.js`, `tools/{validate,posicao,giro,tatico}.html`, `tools/inteira.js` |
-| **Bola** (animação com bola e pernas) | `src/render/anim/{locomotion,passos,contact,layers,ball,rig,timeline,style}.js`, `gestures/{dribble,kick,after,feet,skill,skillplans}.js`, `src/sim/{carry,touch,kicks,passes,after,skills,execution}.js`, `tools/{conducao,filmstrip,dribles,varias,lance}.html`, `tools/{passes,depois,pernas,toque,estalos}.js`, `docs/bateria.js` |
-| **Corpo** (animação sem bola, goleiro, reações, poses) | `src/render/anim/{view,upper}.js`, `tools/corpo.html`, `gestures/{offball,defense,keeper,aerial,acro,queda,throwin,reach,hands,celebrate,react,menu}.js`, `src/sim/{keeper,celebration,aerial,heading,acrobatics,queda}.js`, `tools/pebola.js` |
+| **Jogo** (partida, movimento e IA; `docs/movimento.md`) | `src/app/{session,festa-cam}.js`, `src/sim/**` (menos os de Bola e Corpo; inclui `tabela.js`, `crosses.js`, `receive.js`, `attributes.js` e `squad.js`), `src/ui/{indicators,stats,watch,replay,festa}.js`, `src/render/env/camera.js`, `src/config.js`, `tools/{validate,posicao,giro,tatico}.html`, `tools/{inteira,humano,notas}.js` |
+| **Bola** (animação com bola e pernas) | `src/render/anim/{locomotion,passos,pernas,contact,layers,ball,rig,timeline,style}.js`, `gestures/{dribble,kick,after,feet,skill,skillplans,skillplans-novos,dominio}.js`, `src/sim/{carry,touch,direcional,adianta,dominio,kicks,passes,after,skills,skills-novos,comandos,modos,embaixada,tempo,execution}.js`, `tools/{conducao,filmstrip,dribles,varias,lance}.html`, `tools/{passes,depois,pernas,toque,estalos,costas,dribles-regras,dribles-fichas}.js`, `tools/dribles.mjs`, `docs/bateria.js` |
+| **Corpo** (animação sem bola, goleiro, reações, poses) | `src/render/anim/{view,upper}.js`, `tools/corpo.html`, `gestures/{offball,defense,keeper,aerial,acro,queda,throwin,reach,hands,celebrate,festejos,juntos,outros,react,menu}.js`, `src/sim/{keeper,celebration,celebration-mates,festa,aerial,heading,acrobatics,queda}.js`, `tools/pebola.js` |
 
 Fora da sua lista: só edição de poucas linhas, relendo o trecho na hora, e contada no relatório. `estavel/`, `PLANO.md` e o git são do coordenador.
 
@@ -67,6 +68,8 @@ look = {
 
 ### Time e elenco na partida — Jogo
 
+Um clube da primeira divisão pode estar mudado por quem joga (`src/data/clubes.js`, `docs/clube.md`): leia nome, artigo, cores e escudo sempre do objeto do time, nunca escreva o nome de um clube num texto.
+
 O time de `src/data/teams.js` mais, se houver, `squad` (índice = vaga da formação) e `bench` (até 7):
 
 ```js
@@ -76,7 +79,7 @@ O time de `src/data/teams.js` mais, se houver, `squad` (índice = vaga da forma�
   tactics: { mentality: -1..1, press: 0..1, line: 0..1, width: 0..1 } }   // 0 / 0,5 = o jogo de hoje
 ```
 
-`attrs` na escala da simulação (0..1, 0,5 = nota 70; `fromRating` em `sim/attributes.js`). Na partida rápida ele vem de `clubSquad` (`src/career/index.js`), com os mesmos craques da carreira. Sem `squad`, o elenco é sorteado pela nota do time. Em campo cada jogador guarda `p.pid` (o `id` de cima).
+`attrs` na escala da simulação (0..1, 0,5 = nota 70; `fromRating` em `sim/attributes.js`). Na partida rápida ele vem de `clubSquad` (`src/career/index.js`), com os mesmos craques da carreira. Sem `squad`, o elenco sai do clube (`elencoDe`, `sim/squad.js`) e é o mesmo em todo jogo, com o jeito de cada um. Em campo cada jogador guarda `p.pid` (o `id` de cima).
 
 - `pos` é o código da **vaga**: `GOL ZAG LD LE VOL MC MEI PD PE ATA`. `stamina` é o fôlego com que ele chega (0,55 a 1).
 - `squad` vem completo (11). Banco, desgaste, lesão e trocas só existem no time que tem elenco (`match.real[team]`).
@@ -101,12 +104,14 @@ Sai (`session.report()`), sempre com o time do jogador no índice 0:
 `session.live()` dá à tela o que muda durante o jogo: `{ minute, lock: null | { id, name, number, pos, rating, stamina, goals, assists, last } }`; `last` é o último lance que mexeu na nota, `{ kind, delta, t }`.
 
 - `startMinute`: minutos, estatística e gols dos jogadores contam dali em diante; o placar já inclui `startScore`. `minute < 90` no relatório quer dizer que o jogador saiu antes e a carreira completa o resto. No relatório, `sub` traz `id` (saiu) e `inId` (entrou); em `own`, `team` é quem ganhou o gol e `id`, quem fez contra.
-- `spec.intro: false` pula a entrada em campo (só existe na carreira e na primeira partida rápida da sessão; nunca com `startMinute`). `session.introFace()` diz de quem é o rosto na tela.
+- `spec.intro: false` pula a entrada em campo (só existe no estádio, na carreira e na primeira partida rápida da sessão; nunca com `startMinute`). Ela acaba com a câmera no alto: dali a partida já anda, e a câmera desce até a do jogo com todos se aquecendo (`Entrance.desce`). `session.introFace()` diz de quem é o rosto na tela.
 - Com `lock` e o controle largado (4 a 9 s de bola rolando sem comando), o time joga sem contar com ele; pedir a bola vale sempre.
 - Saiu de campo com `lock`: `session.onLockOut({ how: 'sub' | 'red' })`. `session.finishEarly()` simula o resto na hora e termina; sem ele a partida segue sozinha.
 - Eventos novos da simulação (`session.onEvent`): `sub { team, id: vaga, out, in: { id, name, number } }`, `injury { team, id }`, `lockOut { how }`, `ask { ok, kind: 'feet'|'through'|'lob'|'shoot', why }` (pedido de bola respondido; `why`: `longe`, `perto`, `marcado`, `impedido`, `girando`).
 - **Parada de bola** (`src/sim/parada.js`): falta, lateral, escanteio, tiro de meta, impedimento, pênalti e fim de tempo passam por `match.stopPlay(S)`. Por `MATCH.beat[tipo]` segundos a bola e os jogadores seguem no embalo (`match.parada`, com o relógio parado; o humano pula com um botão depois de `beatSkip`), e só então todos trocam de lugar, de uma vez. Três passos antes da troca sai o evento `cut`: a tela guarda o último quadro e o dissolve no novo em 0,32 s (`src/ui/passagem.js`). Fora disso ninguém muda de lugar com a partida correndo. Gol e pontapé inicial usam o mesmo `cut`.
 - `whistle { half }`: apito do fim de cada tempo; o intervalo (`halftime`) e o fim (`fulltime`) vêm depois da parada. Cartão de falta com vantagem espera em `match.cardsDue` e sai na próxima parada.
+- **Saída de bola** (`src/sim/saida.js`; tempos em `SAIDA`, `config.js`). A fase `'kickoff'` dura até o apito: 5,6 s no começo de cada tempo e 2,9 s depois de um gol; na quadra, 3,4 e 1,4. Cada um chega ao seu lugar e se aquece do seu jeito, e nenhum comando vale; passe ou chute só faz o apito sair antes. No fim todos param (`p.mood 'pronto'`). O evento `apito { team }` libera a bola: a fase vira `'play'` com `match.saida` ainda de pé e, até ela sair do lugar, só quem a tem joga, cada time fica no seu campo, o adversário fora do círculo e o relógio parado. `match.saida` é `null` com a bola em jogo. Quem não bate em `SOLO.takeWait` segundos sai sozinho.
+- **Jogando, a tela é limpa**: nenhum comando aparece (nem dica de botão, nem na primeira partida), nem na comemoração do gol. Ela é uma opção, ligada de fábrica (`spec.comemora`); sem ela, e sempre em rede, o jogo segue direto.
 - Câmera: `cam.mode = 'tv' | 'perto' | 'jogador'` (`CAMERA_MODES`). Com `lock`, use `'perto'` como padrão: na de transmissão um zagueiro passa boa parte do jogo fora da tela.
 - Medidores: `tools/validate.html?teste&only=carreira` (objeto `car`, em `tools/partida.js`).
 
@@ -125,6 +130,7 @@ showcase.view('corpo' | 'busto' | 'rosto' | 'pes' | 'costas' | 'duelo' | 'taca' 
                                    // dois: o plano de quem está em cena; fala: o fechado em um (alvo: qual). avanca: quanto a câmera chega por segundo
 showcase.fala(i)                   // quem está falando mexe a boca e as mãos; -1: ninguém. Item com olha: { x, z } olha para lá
 showcase.turn(rad)                 // gira o boneco (analógico direito, arrastar do mouse)
+showcase.gesto(nome, i)             // reação do primeiro boneco (gestures/reacoes.js): 'chuteira', 'camisa', 'escudo', 'manga', 'pulso', 'perfil', 'barba', 'cabelo', 'estica', 'porte', 'nome', 'oi'... i: mão ou pé (0 esquerda, 1 direita)
 showcase.pose(nome)                // troca com mistura
 showcase.photo({ look, kit, number }, { w, h, shot }) → Promise<dataURL>   // com fila e cache; shot: 'documento' (3×4, padrão) | 'rosto' | 'pes'
 showcase.warm([item, ...])         // prepara em até 3 ms por quadro o corpo de trocas prováveis (altura e porte vizinhos); mesmos itens de show()
@@ -164,6 +170,8 @@ stage.render()
 
 `src/data/crests.js`: `drawCrest`, `crestURL(team, px)`, `CREST_SHAPES`, `CREST_ICONS`; `kitColors(kit, gk)` e `numberInk(cores, 'peito'|'costas'|'nome'|'calcao')` → `{ fill, line, wide }`, a tinta do número com 3:1 ou mais contra o que fica embaixo dele: quem desenhar número de camisa usa esta. Ícones a desenhar além dos nove atuais, para os clubes novos: `coqueiro, canoa, trem, engrenagem, cana, cafe, boi, arara, montanha, ponte, lua, violao, peixe, sino`. Formas novas: `flamula`, `hexagono`, `redondo_faixa`.
 
+O escudo de um clube criado pode ter `letras: 'ABC'` no lugar do ícone ou `img`, a chave de uma imagem já aberta (`guardaFigura(url)` → chave). `drawCrest` e `crestURL` tratam os três; desenhe sempre por elas.
+
 ### Telas e peças — Menus
 
 Galeria com tudo: `tools/interface.html` (Q/E abas, R clube, F uniforme). Tela nova: `src/ui/screens/<nome>.js` com `registerX(flow, app)`, chamado em `screens/index.js`. O menu principal mostra Carreira e Meu craque se `flow.has('carreira')` e `flow.has('criar')`; `entry()` na tela devolve `{ label, desc, theme, models }` para o item do menu.
@@ -182,6 +190,7 @@ await flow.confirm({ title, text, ok, cancel, danger }) · await flow.prompt({ t
 flow.toast(texto, { type: 'ok' | 'erro' | 'info', title })
 ```
 
+- Time do coração: `openCoracao(flow, { onDone(id) })` (`screens/clube/index.js`) abre a escolha por cima da tela atual e volta a ela.
 - Time: `flow.go('time', { source })` abre a prancheta (`screens/team.js`). Sem `source`, é a partida em andamento; antes do jogo, `careerSource(E, c, { team, saved })`. `boardArt(source.read())` devolve só o desenho. A interface de `source` está no topo do arquivo.
 - Trilha (`src/audio/music.js`): sem `music`, a tela toca 'leitura' nos menus e nada com partida atrás. 'cheio' é do início e do menu; 'meio', de tela de escolha. As amostras de percussão (`kitPronto()`, `amostra()`, `cavaquinho()`) servem também aos jogos da cidade.
 - Entrada (`src/core/input.js`): para o que se dirige, `inp.steer` (−1 a 1), `inp.gas`, `inp.brake` (0 a 1) e `inp.lookBack`. O nome de cada botão na tela sai de `glyph(botão, família)`; botão novo entra em `ui/controls.js`.
@@ -216,7 +225,7 @@ Motor puro em `src/career/`, sem DOM e sem three.js: o estado é um objeto JSON,
 ## 4. Regras de trabalho
 
 - **O usuário usa este PC para outras coisas, inclusive jogar.** Nada em primeiro plano: não selecionar nem criar aba, não abrir programa. Use só a aba que você recebeu, passando o `tabId` em toda chamada, sempre com `?teste` no endereço.
-- **Uso pesado do navegador é por vez**: antes de cada série (página com WebGL, partidas em lote), `bash <vez.sh> pega <frente>`; ao acabar, leve a aba para `http://localhost:5173/tools/vazio.html` e `solta`. `OCUPADO`: adiante código e tente de novo. `PARADO`: não use o navegador até liberar. Chamada de JavaScript de até 30 s.
+- **Uso pesado do navegador é por vez**: antes de cada série (página com WebGL, partidas em lote), `bash <vez.sh> pega <frente>`; ao acabar, leve a aba para `http://localhost:5184/tools/vazio.html` e `solta`. `OCUPADO`: adiante código e tente de novo. `PARADO`: não use o navegador até liberar. Chamada de JavaScript de até 30 s.
 - Módulos ES puros, sem build e sem Node: depois de cada edição, abra a página e leia o console. Entre uma edição e outra o jogo não pode deixar de abrir: há outros agentes usando.
 - Comentários em português, curtos, dizendo o porquê. Sem código morto, sem caminho alternativo para versão antiga.
 - Julgue por imagem **e** por número. "Pronto" é o que foi visto funcionando.

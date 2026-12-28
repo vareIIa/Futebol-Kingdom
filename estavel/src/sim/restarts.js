@@ -5,17 +5,18 @@
 // lateral, nas mãos de quem cobra, sobre a cabeça) e quem cobra não sai do
 // lugar: o direcional só mira. A IA cobra sozinha se não decidir a tempo
 // (PLAYER.spAiWait). O tempo perdido em gols, faltas e bola fora vira acréscimo.
-import { PITCH, BALL, MATCH, PLAYER, BENCH, SOLO } from '../config.js';
+import { Math } from '../core/mat.js';
+import { BALL, MATCH, PLAYER, BENCH, SOLO, RUA } from '../config.js';
+import { CAMPO, HL, HW, GHW, GH, BOX, BOXW, SIX, MARCA, DIST, QUADRA, ALCANCE, naArea } from './campo.js';
 import { clamp, distPointSeg } from './util.js';
 import { attackDir } from './sides.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
-const GHW = PITCH.goalHalfWidth, GH = PITCH.goalHeight;
 
 export const restartMethods = {
   // Linha de impedimento do time que ataca, em coordenadas do próprio time
   // (x cresce em direção ao gol adversário): penúltimo defensor, bola ou meio-campo.
   offsideLineFor(team) {
+    if (QUADRA) return HL + 5; // na quadra não há impedimento
     const dir = attackDir(team);
     let last = -Infinity, second = -Infinity;
     for (const q of this.players) {
@@ -26,13 +27,20 @@ export const restartMethods = {
     return Math.max(second, this.ball.x * dir, 0);
   },
 
-  kickoff(team) {
+  // Saída nova: nada do lance de antes vale mais.
+  limpaLance() {
     this.owner = null; this.lastTouch = null; this.passTarget = null;
     this.noPickupId = -1; this.noPickupT = 0; this.protectT = 0;
-    this.buf = null; this.skillQueued = 0; this.offside = null; this.offsideTeam = -1;
-    this.switchPair = null; this.switchAt = -9; this.manualSwitchAt = -9; this.autoSwitchPending = false; this.flickArmed = true;
+    for (const u of this.users) u.saida();
+    this.offside = null; this.offsideTeam = -1;
     this.deadBall = null; this.deadBallT = 0; this.advantage = null;
     while (this.cardsDue.length) this.giveCard(...this.cardsDue.shift());
+  },
+
+  // curta: recomeço depois de um gol (saida.js).
+  kickoff(team, curta = false) {
+    if (QUADRA) return this.saidaNaQuadra(team, curta);
+    this.limpaLance();
     this.ball.place(0, 0);
     let taker = null, helper = null;
     for (const p of this.players) {
@@ -55,13 +63,13 @@ export const restartMethods = {
     }
     if (!taker) { taker = this.nearestOutfield(team, 0, 0, null) || this.keeper(team); taker.x = -0.45 * attackDir(team); taker.z = 0; taker.savePrev(); }
     this.benchSentOff();
-    this.controlled = this.soloPlayer(); // sem lock, null: setOwner escolhe
+    for (const u of this.users) u.controlled = this.soloPlayer(u); // sem vaga fixa, null: setOwner escolhe
     this.setOwner(taker);
     this.beginSetPiece(taker, 'kickoff');
-    if (!this.demo && !this.lock && !this.controlled) this.controlled = this.nearestOutfield(0, this.ball.x, this.ball.z, null);
+    for (const u of this.users) if (!u.lock && !u.controlled) u.controlled = this.livrePerto(u.team, this.ball.x, this.ball.z);
     this.attachBall(1);
     this.ball.savePrev();
-    this.phase = 'kickoff'; this.phaseT = 1.0;
+    this.preparaSaida(taker, curta);
     this.benchDue = true;
   },
 
@@ -70,8 +78,7 @@ export const restartMethods = {
   beginSetPiece(taker, kind) {
     this.firstTouch = false; this.touchIn = null; this.forceTouch = false;
     this.deadBall = kind;
-    const human = !this.demo && this.controlled === taker;
-    this.deadBallT = human ? PLAYER.spHumanWait : (PLAYER.spAiWait[kind] ?? 1.5) + 2.5;
+    this.deadBallT = taker.hum ? PLAYER.spHumanWait : (PLAYER.spAiWait[kind] ?? 1.5) + 2.5;
     this.spState = { kind, taker, px: taker.x, pz: taker.z, t: 0 };
     for (const p of this.players) p.setPiece = '';
     taker.setPiece = kind;
@@ -112,9 +119,11 @@ export const restartMethods = {
     // reposição do goleiro): a bola parada acabou para todos, não só para ele.
     if (!this.deadBall || this.owner !== s.taker || s.taker.sentOff) { this.deadBall = null; this.deadBallT = 0; this.endSetPiece(); return; }
     s.t += dt;
-    const human = !this.demo && this.controlled === s.taker;
     if (s.taker.kick || s.taker.role === 'GK') return;
-    if (human && !(this.lock && s.t > SOLO.takeWait)) return; // só ele e largou o controle: cobra sozinho
+    const u = s.taker.hum;
+    // Largou o controle (ou faz o outro esperar): cobra sozinho. Na quadra são quatro segundos para todos;
+    // na saída, em que o relógio espera a bola, também não se fica para sempre.
+    if (u && !(QUADRA ? s.t > RUA.espera : (u.lock || this.users.length > 1 || s.kind === 'kickoff') && s.t > SOLO.takeWait)) return;
     if (s.t >= (PLAYER.spAiWait[s.kind] ?? 1.5)) this.autoSetPiece(s.taker, s.kind);
   },
 
@@ -128,7 +137,7 @@ export const restartMethods = {
     // Tiro de meta: o goleiro também não sai do lugar (a bola vai com ele, attachBall).
     if (!this.setPieceLock(p) && !(s.kind === 'goalkick' && this.owner === p && this.deadBall === 'goalkick')) return;
     p.x = s.px; p.z = s.pz; p.vx = 0; p.vz = 0; p.tvx = 0; p.tvz = 0;
-    if (p.kick || p.role === 'GK' || (!this.demo && this.controlled === p)) return;
+    if (p.kick || p.role === 'GK' || p.hum) return;
     if (s.kind === 'throwin' && s.t >= (s.olhaT || 0)) { s.olha = this.throwTarget(p); s.olhaT = s.t + 1.1; }
     this.faceAng(p, s.olha ? Math.atan2(s.olha.z - p.z, s.olha.x - p.x) : null, dt, 0.6);
   },
@@ -152,6 +161,7 @@ export const restartMethods = {
     }
     const m = this.openMate(p, kind === 'kickoff' ? 25 : 38);
     if (m) this.passTo(p, m);
+    else if (QUADRA) { this.deadBall = null; this.endSetPiece(); } // ninguém livre: sai jogando
     else this.pass(p, kind === 'kickoff' ? 0 : dir, kind === 'kickoff' ? 1 : 0);
   },
 
@@ -162,7 +172,7 @@ export const restartMethods = {
     for (const m of this.players) {
       if (m.team !== p.team || m === p || m.role === 'GK' || m.sentOff) continue;
       const d = Math.hypot(m.x - p.x, m.z - p.z);
-      if (d < 5 || d > maxD || m.x * dir > line + 0.3) continue;
+      if (d < 5 * ALCANCE || d > maxD || m.x * dir > line + 0.3) continue;
       let open = 8, lane = Infinity;
       for (const q of this.players) {
         if (q.team === p.team || q.sentOff) continue;
@@ -200,7 +210,7 @@ export const restartMethods = {
       let s = kind === 'corner' ? this.attr(q, 'passing') + 0.4 * this.attr(q, 'vision')
         : kind === 'penalty' ? this.attr(q, 'shooting') + 0.5 * this.attr(q, 'composure')
           : this.attr(q, 'shooting') + 0.6 * this.attr(q, 'passing');
-      if (this.lock && q === this.controlled) s += SOLO.taker;
+      if (q.hum && q.hum.lock) s += SOLO.taker;
       if (s > bs) { bs = s; best = q; }
     }
     return best;
@@ -220,6 +230,7 @@ export const restartMethods = {
 
   // kind: 'throwin' | 'corner' | 'goalkick' | 'freekick' | 'penalty'
   restart(team, x, z, kind = 'throwin', taker = null) {
+    if (QUADRA) return this.cobraNaQuadra(team, x, z, kind, taker);
     const b = this.ball;
     const dir = attackDir(team);
     b.place(x, z);
@@ -241,16 +252,16 @@ export const restartMethods = {
       taker.x = x + (x / d) * 0.5; taker.z = z + (z / d) * 0.5;
       taker.facing = Math.atan2(-z, -x);
     }
-    const wall = PITCH.centerRadius;
+    const wall = DIST;
     for (const p of this.players) {
       if (p === taker) continue;
       if (kind === 'penalty') {
         if (p === this.keeper(1 - team)) { p.resetState(); p.x = dir * (HL - 0.5); p.z = 0; continue; }
-        const inBox = p.x * dir > HL - PITCH.boxDepth - 1 && Math.abs(p.z) < PITCH.boxHalfWidth + 1;
+        const inBox = p.x * dir > HL - BOX - 1 && Math.abs(p.z) < BOXW + 1;
         if (inBox || Math.hypot(p.x - x, p.z - z) < wall) {
           p.resetState();
-          p.x = dir * (HL - PITCH.boxDepth - 2 - (p.id % 3) * 1.2);
-          p.z = clamp(p.z, -PITCH.boxHalfWidth, PITCH.boxHalfWidth) + ((p.id % 5) - 2) * 0.3;
+          p.x = dir * (HL - BOX - 2 - (p.id % 3) * 1.2);
+          p.z = clamp(p.z, -BOXW, BOXW) + ((p.id % 5) - 2) * 0.3;
         }
         continue;
       }
@@ -270,7 +281,7 @@ export const restartMethods = {
     // Sem toque direcionado: em bola parada o direcional mira (auditoria R1).
     this.beginSetPiece(taker, kind);
     this.attachBall(1);
-    this.buf = null;
+    for (const u of this.users) u.buf = null;
     this.phase = 'restart'; this.phaseT = kind === 'penalty' ? 1.4 : 0.9;
     this.benchDue = true;
   },
@@ -284,7 +295,7 @@ export const restartMethods = {
     offender.action = 'recover'; offender.actionT = 0.5;
     const team = victim.team, dir = attackDir(team);
     const x = clamp(this.ball.x, -HL + 1, HL - 1), z = clamp(this.ball.z, -HW + 1, HW - 1);
-    const inBox = x * dir > HL - PITCH.boxDepth && Math.abs(z) < PITCH.boxHalfWidth;
+    const inBox = CAMPO.goleiro && naArea(x, z, dir);
     const card = this.cardFor(offender, victim, kind, inBox);
     this.events.push({ type: 'foul', team: offender.team, id: offender.id, victim: victim.id, kind, card: card || null });
     if (this.real[team] && this.rng() < BENCH.hurtFoul) this.injure(victim);
@@ -308,8 +319,8 @@ export const restartMethods = {
   callFoul(team, x, z, victim = null) {
     const dir = attackDir(team);
     // Quem sofreu cai (moods.js); cobra o companheiro mais perto.
-    if (x * dir > HL - PITCH.boxDepth && Math.abs(z) < PITCH.boxHalfWidth) {
-      this.stopPlay({ team, x: dir * (HL - PITCH.penaltySpot), z: 0, kind: 'penalty', victim });
+    if (CAMPO.goleiro && naArea(x, z, dir)) {
+      this.stopPlay({ team, x: dir * (HL - MARCA), z: 0, kind: 'penalty', victim });
       this.events.push({ type: 'out', kind: 'penalty', team });
     } else {
       this.stopPlay({ team, x, z, kind: 'freekick', victim }, 'foul');
@@ -338,7 +349,7 @@ export const restartMethods = {
   // Cartão pela falta: vermelho para quem impede uma chance clara de gol fora
   // da área (dentro, pênalti e amarelo); amarelo com chance pela forma da falta.
   cardFor(off, vic, kind, inBox) {
-    if (off.role === 'GK') return null;
+    if (off.role === 'GK' || QUADRA) return null; // (na quadra ninguém anota cartão)
     const dir = attackDir(vic.team), gx = dir * HL;
     let chance = false;
     if (this.owner === vic && vic.x * dir > HL - 32 && Math.abs(vic.z) < 18) {
@@ -360,10 +371,9 @@ export const restartMethods = {
     this.events.push({ type: 'card', color, second, team: p.team, id: p.id });
     if (color === 'red') {
       p.sentOff = true;
-      if (this.controlled === p) {
-        if (this.lock) this.leaveLock('red');
-        else this.controlled = this.nearestOutfield(p.team, p.x, p.z, p);
-      }
+      const u = p.hum;
+      if (u && u.lock) this.leaveLock('red', u);
+      else if (u) u.controlled = this.livrePerto(p.team, p.x, p.z, p);
       if (this.owner === p) this.owner = null;
       if (!this.parada) this.benchSentOff(); // (na parada, sai no corte)
     }
@@ -390,7 +400,7 @@ export const restartMethods = {
     const dir = attackDir(team), gx = dir * HL;
     const dGoal = Math.hypot(gx - x, z);
     if (dGoal > 32 || (x - gx) * dir > 0 || Math.abs(z) > 24) return;
-    const n = dGoal < 22 ? 4 : 3, wall = PITCH.centerRadius;
+    const n = dGoal < 22 ? 4 : 3, wall = DIST;
     // Centro da barreira entre a linha para o centro do gol e a da trave perto.
     const nz = Math.abs(z) > 0.5 ? Math.sign(z) * GHW : GHW;
     const ax = gx - x, az = nz * 0.5 - z, al = Math.hypot(ax, az) || 1;
@@ -444,7 +454,7 @@ export const restartMethods = {
     k.action = 'none';
     // Adivinha o canto, mas não a altura nem o quanto abrir: bola no canto bem
     // batida passa mesmo com o goleiro indo para o lado certo.
-    this.startDive(k, side * (1.2 + this.rng() * 1.3), 0.42, 0.5 + this.rng() * 0.9);
+    this.startDive(k, side * (1.2 + this.rng() * 1.3) * (QUADRA ? 0.55 : 1), 0.42, 0.5 + this.rng() * 0.9);
     this.events.push({ type: 'penaltyDive', team, side });
   },
 
@@ -472,16 +482,18 @@ export const restartMethods = {
       const side = Math.sign(b.x);
       if (Math.abs(b.z) < GHW && b.y < GH) {
         const team = attackDir(0) === side ? 0 : 1; // quem ataca este gol
-        this.score[team]++;
+        if (this.rua && !this.valeGol(team)) return;
+        const vale = this.rua ? this.pesoDoGol(team) : 1;
+        this.score[team] += vale;
         this.addLost(MATCH.spLostGoal || 0);
         this.endSetPiece();
         this.owner = null; this.passTarget = null;
-        this.phase = 'goal'; this.phaseT = MATCH.goalPhase || 2.8;
+        this.phase = 'goal'; this.phaseT = this.comemora ? (QUADRA ? RUA.gol : MATCH.goalPhase) : (QUADRA ? RUA.golSeco : MATCH.golSeco);
         this.kickoffTeam = 1 - team;
         // how: último contato antes do gol ('foot' | 'header' | 'volley' | 'other').
         const lt = this.goalBy(team);
         this.startCelebration(team, lt);
-        this.events.push({ type: 'goal', team, scorer: lt ? lt.id : -1, how: this.lastHow || 'other', style: this.lastShot || null, own: !!lt && lt.team !== team });
+        this.events.push({ type: 'goal', team, scorer: lt ? lt.id : -1, how: this.lastHow || 'other', style: this.lastShot || null, own: !!lt && lt.team !== team, vale });
         return;
       }
       // (Trave e travessão são resolvidos antes, no passo da bola: collide.js.)
@@ -489,16 +501,17 @@ export const restartMethods = {
         const defTeam = attackDir(0) === side ? 1 : 0; // quem defende este gol
         const last = this.lastTouch ? this.lastTouch.team : 1 - defTeam;
         if (last === defTeam) {
-          this.stopPlay({ team: 1 - defTeam, x: side * (HL - 0.4), z: (b.z >= 0 ? 1 : -1) * (HW - 0.4), kind: 'corner' });
+          const f = QUADRA ? 0.15 : 0.4;
+          this.stopPlay({ team: 1 - defTeam, x: side * (HL - f), z: (b.z >= 0 ? 1 : -1) * (HW - f), kind: QUADRA ? 'kickin' : 'corner' });
           this.events.push({ type: 'out', kind: 'corner', team: 1 - defTeam });
         } else {
-          this.stopPlay({ team: defTeam, x: side * (HL - PITCH.sixDepth), z: 0, kind: 'goalkick', taker: this.keeper(defTeam) });
+          this.stopPlay({ team: defTeam, x: side * (HL - SIX), z: 0, kind: 'goalkick', taker: this.keeper(defTeam) });
           this.events.push({ type: 'out', kind: 'goalkick', team: defTeam });
         }
       }
-    } else if (Math.abs(b.z) > HW + BALL.radius && !(this.deadBall === 'throwin' && this.owner)) { // (no lateral, ela vai atrás da cabeça de quem cobra)
+    } else if (Math.abs(b.z) > HW + BALL.radius && !(this.owner && (this.deadBall === 'throwin' || this.deadBall === 'kickin'))) { // (no lateral, ela vai atrás da cabeça de quem cobra)
       const team = this.lastTouch ? 1 - this.lastTouch.team : 0;
-      this.stopPlay({ team, x: clamp(b.x, -HL + 1, HL - 1), z: Math.sign(b.z) * (HW - 0.3), kind: 'throwin' });
+      this.stopPlay({ team, x: clamp(b.x, -HL + 1, HL - 1), z: Math.sign(b.z) * (HW - (QUADRA ? 0.1 : 0.3)), kind: QUADRA ? 'kickin' : 'throwin' });
       this.events.push({ type: 'out', kind: 'throwin', team });
     }
   },

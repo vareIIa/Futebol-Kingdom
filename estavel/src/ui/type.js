@@ -22,7 +22,11 @@ export let fontLoaded = false;
 export const fontReady = Promise.race([
   Promise.all([document.fonts.load(`${HEAVY} 40px Archivo`, 'Aã'), document.fonts.load('500 20px Archivo', 'Aã')]),
   new Promise((r) => setTimeout(r, 6000)),
-]).catch(() => {}).then(() => { fontLoaded = true; cache.clear(); for (const f of waiting) f(); waiting.clear(); });
+]).catch(() => {}).then(() => {
+  fontLoaded = true; cache.clear(); for (const f of waiting) f(); waiting.clear();
+  // Rede lenta: a letra que chega depois do prazo muda a medida de tudo, como uma janela que mudou de tamanho.
+  document.fonts.addEventListener('loadingdone', () => { cache.clear(); window.dispatchEvent(new Event('resize')); });
+});
 export const onFont = (f) => { if (fontLoaded) f(); else waiting.add(f); };
 
 function setFont(g, step, weight, size) { g.font = `${weight} ${size}px ${FAMILY}`; g.fontStretch = STEPS[step][1]; }

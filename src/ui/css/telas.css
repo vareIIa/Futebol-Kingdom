@@ -54,9 +54,18 @@ button.comando:hover { text-decoration: underline; text-underline-offset: .25em;
 .no-campo .lambe::before { content: ""; position: absolute; inset: 0 -1.7rem 0 calc(var(--margem) * -1); z-index: -1; background: linear-gradient(180deg in oklab, var(--c1), var(--c2) 50%, var(--c3)); }
 .lambe-acoes { display: flex; flex-direction: column; align-items: stretch; gap: .8rem; }
 .lambe-acoes .botao { width: 100%; }
+.lambe-diz { font-size: 1.7rem; font-weight: 700; font-stretch: 82%; line-height: 1.2; text-wrap: balance; }
 .lambe > .escudo { margin: auto 0 0; }
+.lambe-sala { margin-top: auto; display: grid; gap: 1rem; }
+.lambe-sala ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.lambe-sala li { display: grid; grid-template-columns: 2rem 1fr; column-gap: .9rem; align-items: center; padding: .7rem 0; border-top: .14rem solid color-mix(in oklab, currentColor 45%, transparent); }
+.lambe-sala li svg { grid-row: span 2; width: 2rem; }
+.lambe-sala li b { font-size: 1.8rem; font-weight: 820; font-stretch: 74%; line-height: 1.05; }
+.lambe-sala li small { font-size: 1.25rem; font-weight: 600; opacity: .8; }
+.lambe-sala li.quer small { opacity: 1; font-weight: 780; }
 /* A folha tem o tamanho do que traz escrito: sobra cartaz (ou campo) embaixo. */
 .folha { box-sizing: border-box; align-self: start; max-height: calc(100% - 4.8rem); margin: 2.4rem 0; padding: 1.8rem 2.2rem 1.6rem; display: flex; flex-direction: column; min-height: 0; }
+.arquivo-diz { margin: 1.4rem 0 0; max-width: 56rem; font-size: 1.35rem; }
 .folha .descricao { min-height: 1.35em; margin-top: 1.1rem; font-size: 1.4rem; max-width: none; }
 .folha > .abas { margin: -.3rem 0 1.1rem; }
 .folha .conteudo { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -1rem; padding: 0 1rem; }
@@ -66,7 +75,10 @@ button.comando:hover { text-decoration: underline; text-underline-offset: .25em;
 .ct { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.4rem; padding-top: .9rem; }
 .ct section { margin-bottom: .9rem; }
 .ct h3 { font-weight: 820; font-stretch: 78%; border-bottom: .16rem solid var(--tinta); padding-bottom: .2rem; font-size: 1.45rem; }
-.ct p { display: grid; grid-template-columns: 8.2rem 1fr; gap: .8rem; align-items: center; padding: .27rem 0; border-bottom: 1px solid var(--fio); font-size: 1.2rem; line-height: 1.2; }
+.ct p { display: grid; grid-template-columns: minmax(8.2rem, max-content) 1fr; gap: .8rem; align-items: center; padding: .27rem 0; border-bottom: 1px solid var(--fio); font-size: 1.2rem; line-height: 1.2; }
+.ct-dribles p { grid-template-columns: minmax(16.2rem, max-content) 1fr; padding: .16rem 0; }
+.ct p > span:first-child { display: flex; align-items: center; gap: .24rem; white-space: nowrap; } .ct p > span:first-child > * { flex: none; } .ct .mais { margin: 0; opacity: .6; }
+.gesto { width: 1.62em; height: 1.62em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .gesto .aro { stroke-width: 1; opacity: .4; } .gesto .cheio { fill: currentColor; stroke: none; }
 .ct .tecla { font-size: 1.05rem; height: 1.5em; } .ct .tecla-redonda, .ct .tecla-analogico { height: 1.65em; }
 
 /* ---------- partida rápida ---------- */
@@ -102,6 +114,11 @@ button.comando:hover { text-decoration: underline; text-underline-offset: .25em;
 .times-ficha { align-self: end; padding: 1.3rem 1.8rem 1.6rem; }
 .times-ficha .linha-local { font-size: 1.25rem; color: var(--tinta-2); margin-bottom: .7rem; }
 .times-ficha p.frase { font-size: 1.4rem; font-weight: 600; line-height: 1.3; margin-bottom: .8rem; }
+.times-destaques { list-style: none; margin: .9rem 0 0; padding: .7rem 0 0; border-top: .1rem solid var(--tinta); }
+.times-destaques li { display: grid; grid-template-columns: 1fr auto 5.4rem; align-items: baseline; gap: 1rem; min-height: 2.1rem; font-size: 1.25rem; }
+.times-destaques b { font-size: 1.45rem; font-weight: 780; font-stretch: 84%; }
+.times-destaques span { color: var(--tinta-2); }
+.times-destaques em { font-style: normal; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- abertura de partida ---------- */
 .tela-abertura { inset: 0 0 calc(var(--barra) * -1); }

@@ -32,6 +32,7 @@
   -->
   <script type="module">
     import * as THREE from 'three';
+    import { costas } from './coluna.js';
     import { Match, IDLE_INPUT } from '../src/sim/match.js';
     import { Player } from '../src/sim/player.js';
     import { PlayerView, BallView } from '../src/render/actors.js';
@@ -160,7 +161,7 @@
       return R;
     }
     // Encosto das mãos, deslize dos pés no chão e saltos de junta ao longo do tempo.
-    const J = (v) => [v.body, v.spine, v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder, v.armL.elbow, v.armR.elbow];
+    const J = (v) => [v.body, costas(v), v.head, v.legL.hip, v.legR.hip, v.legL.knee, v.legR.knee, v.armL.shoulder, v.armR.shoulder, v.armL.elbow, v.armR.elbow];
     const JN = ['corpo', 'coluna', 'cabeça', 'quadrilE', 'quadrilD', 'joelhoE', 'joelhoD', 'ombroE', 'ombroD', 'cotoveloE', 'cotoveloD'];
     function mede(poses = MENU_POSES, seg = 40, id = 5, cel = '') { // cel: comemoração, na pose 'comemora'
       esconde(); limpa(); const R = {};
@@ -290,7 +291,7 @@
       const { dist = 6, h = 2.2, fov = 34, seed = 2100, quem = 'sc', lado = 1 } = o, info2 = {};
       folha(kinds.length * ts.length, { cols: ts.length, tw: 1000 / ts.length | 0, th: 240, ...o });
       for (const kind of kinds) {
-        jogo(seed); for (let i = 0; i < 90; i++) tick(false);
+        jogo(seed, { comemora: true }); for (let i = 0; i < 90; i++) tick(false);
         const sc = m.players[9]; sc.celebration = kind;
         m.players.forEach((p) => { p.x = p.team === 0 ? (p.role === 'GK' ? -48 : 18 + (p.id * 37 % 23)) : (p.role === 'GK' ? 50 : 30 + (p.id * 29 % 18)); p.z = p.role === 'GK' ? 0 : ((p.id * 53) % 44) - 22; p.vx = p.vz = 0; p.mood = ''; p.savePrev(); });
         sc.x = 41; sc.z = 6; sc.vx = 5; sc.vz = 1; sc.savePrev();

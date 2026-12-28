@@ -2,8 +2,9 @@
 // goleiro (keeper.js), dono da bola (ai-ball.js), receptor do passe, quem vai na
 // bola solta, ataque sem a bola (ai-attack.js) ou defesa (ai-defense.js). O bloco,
 // a linha e a postura do time moram em tactics*.js; aqui fica só a ligação.
-import { PITCH, PLAYER } from '../config.js';
-import { attackDir } from './sides.js';
+import { Math } from '../core/mat.js';
+import { PLAYER } from '../config.js';
+import { QUADRA } from './campo.js';
 import { goalkeeper } from './keeper.js';
 import { updateTactics } from './tactics.js';
 import { attackMove, endRun, endShort, humanCues, planAttack } from './ai-attack.js';
@@ -11,13 +12,17 @@ import { onBall } from './ai-ball.js';
 import { defendMove, planDefense } from './ai-defense.js';
 import { depoisMove } from './after.js';
 import { aindaDa, dePrimeira } from './ai-pass.js';
+import { dePrimeiraNaQuadra, defendeNaQuadra, donoNaQuadra, planoDaQuadra, seMostra } from './quadra.js';
 import { clamp } from './util.js';
 
-const HL = PITCH.halfLength;
+// A cabeça da partida: a do campo ou, com até cinco de cada lado, a da quadra (quadra.js).
+const CAMPO = { dono: onBall, primeira: dePrimeira, ataca: attackMove, defende: defendMove };
+const POUCOS = { dono: donoNaQuadra, primeira: dePrimeiraNaQuadra, ataca: seMostra, defende: defendeNaQuadra };
 
 export function updateAI(m, p, dt) {
   p.close = false; p.jockey = false; p.shield = false;
   if (p.busy || p.sentOff) return;
+  const C = QUADRA ? POUCOS : CAMPO;
   if (p.volleyQ) return m.firmaVoleio(p, dt);
   // Bateu parado: termina o gesto antes de sair (kicks.js, kickLock), no passo que vem dele.
   if (p.kickLock > 0 && m.owner !== p) { if (!depoisMove(m, p, dt)) m.steer(p, 0, 0, 0, dt); return; }
@@ -27,7 +32,7 @@ export function updateAI(m, p, dt) {
     // Passe ou chute armado na corrida: segue no mesmo passo até a bola sair. (Parar
     // um instante ao decidir, frear ou virar deixava a bola ir embora do pé.)
     const x = p.x, z = p.z;
-    if (!p.kick || m.deadBall) onBall(m, p, dt);
+    if (!p.kick || m.deadBall) C.dono(m, p, dt);
     if (p.kick && !m.deadBall && p.action === 'none' && p.x === x && p.z === z) {
       // (Parado com a bola fora do alcance do pé: vai até ela; esperando no lugar, o
       // passe era armado e desfeito para sempre.)
@@ -47,7 +52,7 @@ export function updateAI(m, p, dt) {
   }
 
   if (m.passTarget === p && !m.owner) {
-    dePrimeira(m, p); // já sabe para quem tocar: arma antes de a bola chegar
+    C.primeira(m, p); // já sabe para quem tocar: arma antes de a bola chegar
     if (p.kickPrim) return m.coast(p, dt); // (e não muda o passo até lá)
     if (m.ball.y > 0.5 && m.tentaNoAr(p, dt)) return; // bicicleta, voleio, peixinho (acrobatics.js)
     if (m.crossAim && m.crossAim.id === p.id && m.ball.y > 0.5 && m.atacaCruzamento(p, dt)) return;
@@ -59,7 +64,7 @@ export function updateAI(m, p, dt) {
   // Bola solta: quem está mais perto vai nela.
   // (Tocou e saiu para a tabela: a bola é de quem vai receber.)
   if (m.chasers[p.team] === p && !m.owner && !(p.runKind === 'tabela' && p.runT > 0 && m.passTarget)) return looseBall(m, p, dt);
-  if (m.possessionTeam() === p.team) attackMove(m, p, dt); else defendMove(m, p, dt);
+  if (m.possessionTeam() === p.team) C.ataca(m, p, dt); else C.defende(m, p, dt);
 }
 
 function looseBall(m, p, dt) {
@@ -74,7 +79,8 @@ function looseBall(m, p, dt) {
 // bola é pressionado (callShort), e um por vez faz o desmarque em profundidade
 // (runCue). O humano pede os dois com LB e RB no toque (humanCues).
 export function planTeams(m, dt) {
-  humanCues(m);
+  if (QUADRA) return planoDaQuadra(m, dt);
+  m.cadaHumano(() => humanCues(m));
   for (const T of [0, 1]) {
     const poss = m.possessionTeam() === T;
     const pt = !m.owner ? m.passTarget : null;

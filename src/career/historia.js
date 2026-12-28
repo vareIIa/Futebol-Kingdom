@@ -3,13 +3,16 @@
 // puxam na cidade estão em fios.js.
 //
 // Cena: { id, cap, abre: true mostra o cartaz do capítulo, titulo, sub, resumo,
-//   em: gancho em que ela pode entrar sozinha ('semana', 'jogo', 'ano', 'convoca') ou lista,
+//   resumo: texto ou (x) => texto
+//   em: gancho em que ela pode entrar sozinha ('semana', 'jogo', 'ano', 'convoca'; no bairro, 'rua') ou lista,
 //   quando(x), fx: efeito que não depende da resposta, falas: [...] ou (x) => [...] }
 // Linha das falas:
 //   { lugar, hora, gente: ['mae', 'eu'], p }   novo enquadramento (gente: até três em cena)
 //   ['mae', 'fala'] · ['duda', 'fala', 'do quarto'] · [null, 'narração']
 //   { pergunta: [{ t: resposta, fx, entao: [...] }] }   uma por cena; o resto vem depois
 // Marcadores e fx: docs/vida.md. Falas de até 120 caracteres.
+
+import { plural } from './text.js';
 
 export const CAPITULOS = [
   { rotulo: 'Prólogo', titulo: 'A peneira', linha: 'Um portão, dois ônibus e uma chuteira emprestada.' },
@@ -22,6 +25,14 @@ export const CAPITULOS = [
   { rotulo: 'Epílogo', titulo: 'A chave', linha: 'Cinco e pouco da manhã.' },
 ];
 const j = (n) => ({ persona: n });
+// Quem começa na rua vive outro prólogo (rua.js): o mural, o terrão e, se der, o teste no clube.
+// Depois do contrato, a linha dele conta o que ficou para trás.
+export function capitulosDe(c) {
+  const B = c.me.base;
+  if (!c.me.rua && !B) return CAPITULOS;
+  const linha = B ? `Antes do contrato, ${plural(B.apps, 'jogo', 'jogos')} e ${plural(B.goals, 'gol', 'gols')} entre o ginásio, o terrão e a rua${B.copa ? ', com a Copa do Bairro em cima da geladeira' : ''}.` : 'Um mural, três chãos e um homem de boné.';
+  return [{ rotulo: 'Prólogo', titulo: 'Terra batida', linha }, ...CAPITULOS.slice(1)];
+}
 
 // Como o campinho termina, pelos dois caminhos que ele mais andou (ordem alfabética).
 const FINAL = {
@@ -34,14 +45,114 @@ const FINAL = {
 };
 
 export const PRINCIPAL = [
-  // ---------- prólogo ----------
-  { id: 'cafe', cap: 0, abre: true, titulo: '5h40', sub: 'Dia da peneira', resumo: 'A mãe já sabia da peneira. Costurou o número também por dentro da camisa.', falas: [
+  // ---------- prólogo pela rua ----------
+  { id: 'falta', cap: 0, abre: true, em: 'rua', titulo: 'Falta um', sub: 'Rua de Cima, fim de tarde', resumo: 'Faltava um para o futsal, e o mural da padaria estava cheio. O Binho não perguntou se você queria.', falas: [
+    { lugar: 'padaria', hora: 'tarde', gente: ['binho', 'eu'] },
+    [null, 'O Binho vira a esquina correndo de chinelo. No Bairro Novo, isso é sirene.'],
+    ['binho', 'Falta um! Futsal, no colégio! O Jonas torceu o pé!'],
+    ['eu', 'Jogando?'],
+    ['binho', 'Dançando. Não pergunta.'],
+    [null, 'No muro da padaria, cartaz em cima de cartaz: quadra, terrão, pelada, treino e entrega de feira.'],
+    ['binho', 'Tem jogo para a semana inteira. E tem gente de clube que passa por aqui.'],
+    ['eu', 'Para ver jogo?'],
+    ['binho', 'Para comprar pão. Mas olha.'],
+    { pergunta: [
+      { t: '“Eu jogo onde tiver bola”', fx: { fama: 2, bond: { binho: 5 }, ...j({ boleiro: 1 }) }, entao: [['binho', 'Era essa a resposta. A outra era “sim”.']] },
+      { t: '“E alguém paga por isso?”', fx: { cash: 30, ...j({ trabalhador: 1 }) }, entao: [['binho', 'A dona Neide da feira paga por entrega. Em dinheiro e em mexerica.'], [null, 'Ela adiantou trinta reais. A mexerica veio sem pedir.']] },
+      { t: 'Avisar a mãe antes', fx: { bond: { mae: 5 }, ...j({ humilde: 1 }) }, entao: [['mae', 'Vai. Mas joelho ralado eu não costuro.', 'da janela']] }] }] },
+
+  { id: 'sobrou', cap: 0, em: 'rua', quando: (x) => x.me.rua.fama >= 15, titulo: 'A camisa que sobrou', sub: 'Terrão do Poeira, domingo', resumo: 'Seu Nonato distribuiu as camisas dos Unidos. Sobrou uma no fundo do saco, e ela era sua.', falas: [
+    { lugar: 'terrao', hora: 'manha', gente: ['nonato', 'eu'] },
+    [null, 'Antes do sol esquentar, seu Nonato tira as camisas dos Unidos de um saco de batata.'],
+    ['nonato', 'Cinco. Oito. Nove. A três está com o cunhado do Toninho, que não devolve.'],
+    [null, 'Cada um pega a sua. No fundo do saco sobra uma. Ninguém olha para ela.'],
+    ['eu', 'Essa é de quem?'],
+    ['nonato', 'Do último que jogou bem com ela. Faz seis anos.'],
+    ['nonato', 'É a {num}. Titular não pede camisa. Titular lava.'],
+    { pergunta: [
+      { t: 'Lavar em casa, à mão', fx: { bond: { mae: 5, nonato: 3 }, ...j({ humilde: 1 }) }, entao: [['mae', 'Isso aqui não é barro. É documento.', 'no tanque'], [null, 'Saíram três águas marrons e um grilo.']] },
+      { t: 'Vestir na hora, com terra e tudo', fx: { fama: 2, morale: 4, ...j({ boleiro: 1 }) }, entao: [['nonato', 'Cuidado. Ela puxa para a esquerda.'], ['eu', 'A camisa?'], ['nonato', 'A camisa.']] },
+      { t: 'Perguntar quem era o dono', fx: { bond: { nonato: 6 }, attr: { composure: 0.3 } }, entao: [['nonato', 'Um que hoje tem oficina, dois filhos e o joelho bom.'], ['nonato', 'Também é um jeito de ganhar.']] }] }] },
+
+  { id: 'ourinho', cap: 0, em: 'rua', quando: (x) => x.me.rua.semana >= 4 && x.me.rua.fichas.futsal.j >= 3 && !!x.joia, titulo: 'O Menino de Ouro na quadra', sub: 'Ginásio do Colégio', resumo: '{joia}, o Menino de Ouro, foi inaugurar o placar do ginásio e ficou olhando a bola.', falas: [
+    { lugar: 'ginasio', hora: 'noite', gente: ['binho', 'eu'] },
+    [null, 'Entra no ginásio um menino de tênis branco. Branco mesmo. De perto também.'],
+    ['binho', 'É {joia}! O Menino de Ouro {do clubeJoia}! Veio inaugurar o placar novo!'],
+    ['eu', 'O placar é um pano.'],
+    ['binho', 'Um pano novo.'],
+    { lugar: 'ginasio', hora: 'noite', gente: ['joia', 'eu'] },
+    [null, 'Tiram a foto. Dizem que já pode ir, e ele não vai: ficou olhando a bola.'],
+    ['joia', 'Vocês jogam aqui? Com essa parede tão perto?'],
+    ['eu', 'A parede joga com a gente.'],
+    { pergunta: [
+      { t: '“Fica. Falta um”', fx: { fama: 3, bond: { joia: 6 }, ...j({ boleiro: 1 }) }, entao: [[null, 'Cinco minutos de bola. Ele riu uma vez e olhou em volta, para ver se alguém tinha visto.'], ['joia', 'Tem um carro me esperando.']] },
+      { t: 'Passar a bola por baixo das pernas dele', fx: { fama: 5, bond: { joia: 2 }, ...j({ provocador: 2 }) }, entao: [[null, 'O ginásio veio abaixo. O placar de pano também.'], ['joia', 'Anotado.']] },
+      { t: 'Pedir para ver o tênis', fx: { bond: { joia: 5 }, attr: { composure: 0.3 }, ...j({ humilde: 1 }) }, entao: [['joia', 'É do patrocinador. Aperta.'], [null, 'Pela cara dele, ninguém tinha perguntado antes.']] }] }] },
+
+  { id: 'bone', cap: 0, em: 'rua', quando: (x) => x.me.rua.fama >= 45, titulo: 'O homem do boné', sub: 'Beira do terrão', resumo: 'O homem do boné trabalha {pelo coracao}. Vem num dia marcado, procura uma coisa e anota, ou não.', falas: [
+    { lugar: 'terrao', hora: 'tarde', gente: ['nonato', 'eu'] },
+    [null, 'Tem um homem novo na beira do campo. Boné gasto, caderno pequeno e nenhuma opinião.'],
+    ['eu', 'Quem é?'],
+    ['nonato', 'Trabalha {pelo coracao}. Falaram para ele de um menino.'],
+    ['eu', 'Que menino?'],
+    [null, 'Seu Nonato olha para você como se olha para um portão aberto.'],
+    ['nonato', 'Ele vem num dia marcado, procura uma coisa só e escreve. Ou não escreve.'],
+    ['nonato', 'Três linhas no caderno, e toca um telefone.'],
+    { lugar: 'terrao', hora: 'tarde', gente: ['olheiro', 'eu'] },
+    { pergunta: [
+      { t: 'Ir cumprimentar', fx: { attr: { composure: 0.4 }, ...j({ humilde: 1 }) }, entao: [['olheiro', 'Bom dia.'], [null, 'São quatro da tarde. Ele não perguntou o seu nome: já estava escrito na capa.']] },
+      { t: 'Fazer uma graça com a bola', fx: { fama: 3, morale: 2, ...j({ provocador: 1 }) }, entao: [[null, 'Doze toques, um giro e um balde virado. Ele anotou o balde.']] },
+      { t: 'Continuar treinando', fx: { energy: -4, bond: { nonato: 5 }, attr: { stamina: 0.4 }, ...j({ trabalhador: 1 }) }, entao: [['nonato', 'Ele já foi embora.'], ['eu', 'Eu sei.'], ['nonato', 'Então amanhã, às cinco.']] }] }] },
+
+  { id: 'final_bairro', cap: 0, em: 'rua', quando: (x) => x.me.rua.copa === 3, titulo: 'Final no terrão', sub: 'Véspera', resumo: 'O bairro pintou a rua para a final da Copa. Seu Nonato não quis olhar para a taça.', falas: [
+    { lugar: 'padaria', hora: 'noite', gente: ['binho', 'eu', 'nonato'] },
+    [null, 'Sábado à noite. A Rua de Cima está cheia de bandeirinha, e nem é junho.'],
+    ['binho', 'Entraram dezesseis. Sobrou a gente e o Canela de Ferro. O nome não é fantasia.'],
+    ['binho', 'A taça está na padaria. Pode tirar foto. Só não pode comer em volta.'],
+    [null, 'Seu Nonato passa com um balde de cal, na direção do terrão. Nem vira o rosto.'],
+    ['eu', 'O senhor não quer ver a taça?'],
+    ['nonato', 'Já vi uma de perto.'],
+    [null, 'Ele está mancando. O Binho jura que é só em véspera de final.'],
+    { pergunta: [
+      { t: 'Ajudar a marcar o campo', fx: { energy: -3, bond: { nonato: 9 }, ...j({ humilde: 1, trabalhador: 1 }) }, entao: [[null, 'Linha reta em terra é questão de fé. Terminaram à meia-noite.'], ['nonato', 'Amanhã, pisa nela com respeito.']] },
+      { t: 'Tirar foto com a taça', fx: { fama: 3, bond: { binho: 5 }, ...j({ provocador: 1 }) }, entao: [['binho', 'Mais alto! Mais! Agora devolve, que o padeiro está olhando.']] },
+      { t: 'Ir dormir cedo', fx: { energy: 8, ...j({ trabalhador: 1 }) }, entao: [['duda', 'NOVE HORAS? QUEM É VOCÊ E CADÊ O MEU IRMÃO?', 'do outro quarto']] }] }] },
+
+  { id: 'cartao', cap: 0, titulo: 'O cartão riscado', sub: 'Portão do terrão', resumo: 'Um empresário de cartão riscado trouxe a proposta de um clube pequeno. É para já.', falas: [
+    { lugar: 'terrao', hora: 'tarde', gente: ['agente', 'eu'] },
+    [null, 'Um homem de paletó espera no portão do terrão. O sapato dele era preto até hoje cedo.'],
+    ['agente', '{agent}, empresário. Vi o seu jogo inteiro. Quase inteiro: ventou poeira.'],
+    ['agente', 'O telefone riscado é o velho. É o de cima.'],
+    ['agente', 'Tenho um clube. Pequeno, honesto, paga todo dia dez. Às vezes, do mês certo.'],
+    ['eu', 'E o homem do boné?'],
+    ['agente', 'Pode ligar amanhã. Pode não ligar nunca. Eu vim hoje.'],
+    { pergunta: [
+      { t: 'Levar a proposta para a mãe ler', fx: { bond: { mae: 6 }, ...j({ humilde: 1 }) }, entao: [['mae', 'Tem letra miúda aqui. Me dá os óculos de costura.', 'em casa']] },
+      { t: 'Perguntar quanto ele ganha com isso', fx: { attr: { composure: 0.4 }, ...j({ provocador: 1 }) }, entao: [['agente', 'Dez por cento. Se você crescer, eu cresço. Bem menos, mas cresço.']] },
+      { t: 'Perguntar ao seu Nonato', fx: { bond: { nonato: 6 }, ...j({ boleiro: 1 }) }, entao: [['nonato', 'Eu não sei de clube. Sei de portão.'], ['nonato', 'O daqui não fecha.']] }] }] },
+
+  { id: 'telefone', cap: 0, titulo: 'O telefone da padaria', sub: 'Domingo, fim de tarde', resumo: 'O homem do boné ligou para a padaria: teste {no coracao}, segunda, às nove. O Binho vai junto.', falas: [
+    { lugar: 'padaria', hora: 'tarde', gente: ['binho', 'eu'] },
+    [null, 'A padaria tem um telefone de parede que só toca para encomenda de bolo. Ele toca.'],
+    [null, 'O padeiro atende, escuta e estica o fio até a calçada, na sua direção.'],
+    ['binho', 'Se for engano, pergunta se ele quer bolo!'],
+    ['olheiro', 'O caderno encheu. Teste {no coracao}, segunda, nove horas. Campo de grama.', 'no telefone'],
+    ['olheiro', 'A sua chuteira é de terra. Grama pede outra.', 'no telefone'],
+    ['olheiro', 'E falta um para fechar os coletes. Conhece alguém?', 'no telefone'],
+    [null, 'Você olha para o Binho. Ele está tentando ler os seus lábios.'],
+    { pergunta: [
+      { t: '“Conheço. Ele vai comigo”', fx: { bond: { binho: 8 }, ...j({ humilde: 1 }) }, entao: [['binho', 'Ele quem? Eu? EU?'], [null, 'O bolo de aniversário de alguém foi atropelado na comemoração.']] },
+      { t: '“Que ônibus eu pego?”', fx: { attr: { composure: 0.3 }, ...j({ trabalhador: 1 }) }, entao: [['olheiro', 'Dois. Leva lanche. Leva também esse que está pulando do seu lado.', 'no telefone']] },
+      { t: 'Ficar mudo', fx: { morale: 4 }, entao: [['olheiro', 'Vou entender como sim. E traz o que está gritando aí perto.', 'no telefone']] }] }] },
+
+  // ---------- prólogo: o dia da peneira, ou do teste no clube ----------
+  { id: 'cafe', cap: 0, abre: true, titulo: '5h40', sub: 'Dia {daProva}', resumo: 'A mãe já sabia {daProva}. Costurou o número também por dentro da camisa.', falas: [
     { lugar: 'quarto', hora: 'madrugada', gente: ['mae', 'eu'] },
     [null, 'Bairro Novo, 5h40. Você sai na ponta dos pés, mochila nas costas. A luz da cozinha acende.'],
     ['mae', 'Vai sair sem café?'],
     ['eu', 'Vou só na padaria, mãe.'],
     ['mae', 'De mochila, chuteira e cara de quem vai pedir alguém em casamento.'],
-    ['duda', 'É A PENEIRA, MÃE! TODO MUNDO SABE!', 'do outro quarto'],
+    ['duda', 'É {PROVA}, MÃE! TODO MUNDO SABE!', 'do outro quarto'],
     ['mae', 'Eu sei desde terça. Quem você acha que costurou a camisa?'],
     [null, 'Ela vira a camisa do avesso. O número está lá também, com linha da cor do pano.'],
     ['mae', 'Por fora é para eles. Por dentro é para você.'],
@@ -50,13 +161,13 @@ export const PRINCIPAL = [
       { t: 'Prometer que termina a escola', fx: { bond: { mae: 4 }, flag: 'diploma', ...j({ trabalhador: 1 }) }, entao: [['mae', 'Vou cobrar. Com prego na parede e tudo.'], [null, 'O prego já está lá. Faz dois anos.']] },
       { t: '“O ônibus não espera, mãe”', fx: { bond: { duda: 4 }, morale: 2, ...j({ provocador: 1 }) }, entao: [['mae', 'Espera, sim. Eu já falei com o motorista.'], ['duda', 'TRAZ PÃO!', 'do outro quarto']] }] }] },
 
-  { id: 'portao', cap: 0, titulo: 'O portão', sub: 'Campinho do Bairro Novo', resumo: 'Seu Nonato abriu o portão antes da hora e emprestou a chuteira dele: dois números acima do seu.', falas: [
+  { id: 'portao', cap: 0, titulo: 'O portão', sub: 'Campinho do Bairro Novo', resumo: 'Seu Nonato abriu o portão antes da hora e emprestou a chuteira dele: dois números acima do seu.', falas: (x) => [
     { lugar: 'portao', hora: 'madrugada', gente: ['nonato', 'eu'] },
     [null, 'O caminho do ponto passa pelo campinho. O portão devia estar trancado. Não está.'],
     ['nonato', 'Está adiantado.'],
     ['eu', 'O senhor também.'],
     ['nonato', 'Eu moro aqui. Você também, só que ainda não reparou.'],
-    [null, 'Ele olha para o seu tênis. O tênis olha de volta, por três buracos.'],
+    [null, x.me.rua ? 'Ele olha para a sua chuteira de terra. Ela não tem uma trava que preste para grama.' : 'Ele olha para o seu tênis. O tênis olha de volta, por três buracos.'],
     ['nonato', 'Quarenta e dois. Joguei uma final com ela. Perdi.'],
     ['eu', 'Eu calço quarenta, seu Nonato.'],
     ['nonato', 'Jornal na ponta. Página de esporte, que dá sorte.'],
@@ -67,7 +178,7 @@ export const PRINCIPAL = [
       { t: '“E se eu não passar?”', fx: { bond: { nonato: 6 }, attr: { composure: 0.5 } }, entao: [['nonato', 'O portão abre às cinco. Com peneira ou sem peneira.']] },
       { t: '“Por que o senhor perdeu?”', fx: { bond: { nonato: 4 }, flag: 'final', ...j({ boleiro: 1 }) }, entao: [[null, 'Ele demora. Um galo canta. Outro galo discorda.'], ['nonato', 'Essa eu conto no dia em que você jogar uma.']] }] }] },
 
-  { id: 'onibus', cap: 0, titulo: 'Dois ônibus e um pastel', sub: 'Linha 312, sentido centro', resumo: 'O Binho foi junto na peneira. No segundo ônibus, falaram do que acontece se passar um só.', falas: [
+  { id: 'onibus', cap: 0, titulo: 'Dois ônibus e um pastel', sub: 'Linha 312, sentido centro', resumo: 'O Binho foi junto {naProva}. No segundo ônibus, falaram do que acontece se passar um só.', falas: [
     { lugar: 'onibus', hora: 'manha', gente: ['binho', 'eu'] },
     [null, 'Duas conduções, uma baldeação e um pastel para dois. O Binho segura a sacola como se fosse taça.'],
     ['binho', 'Dormi duas horas. Sonhei que eu fazia três gols e você dava os passes.'],
@@ -84,28 +195,25 @@ export const PRINCIPAL = [
       { t: '“Vamos passar os dois”', fx: { bond: { binho: 4 }, morale: 4 }, entao: [['binho', 'É isso. E, se não der, a culpa foi do pastel.']] },
       { t: '“Cada um joga o seu”', fx: { bond: { binho: -6 }, attr: { composure: 0.5 }, ...j({ trabalhador: 1 }) }, entao: [[null, 'Ele olha pela janela por três pontos inteiros.'], ['binho', 'Justo. Então me dá a metade maior.']] }] }] },
 
-  { id: 'numero', cap: 0, titulo: 'Chamaram um número', sub: 'Depois da peneira', resumo: 'Chamaram o seu número. O do Binho, não.', falas: (x) => [
+  { id: 'numero', cap: 0, titulo: 'Chamaram um número', sub: 'Depois {daProva}', resumo: (x) => (x.me.tryout.club && x.me.tryout.level < 2 ? 'O homem do boné foi embora sem chamar ninguém. O homem do cartão ficou.' : 'Chamaram o seu número. O do Binho, não.'), falas: (x) => [
     { lugar: 'arquibancada', hora: 'tarde', gente: ['agente', 'eu'] },
-    [null, ['O homem do boné chama os números. Pula o seu. Volta a folha. Chama o seu.', 'O homem do boné chama cinco números. O quarto é o seu.', 'O homem do boné chama um número antes de abrir a lista. É o seu.', 'O homem do boné nem abre a lista. Só aponta.'][x.me.tryout.level]],
-    ['agente', '{agent}, empresário. Vi o seu jogo inteiro. Quase inteiro: tinha um poste.'],
-    ['agente', 'O telefone riscado é o velho. É o de cima.'],
-    ['eu', 'O senhor trabalha para quem?'],
-    ['agente', 'Para você. Dez por cento do tempo.'],
+    [null, (x.me.tryout.club ? ['O homem do boné só chama um número: o do ônibus de vocês, que já vai sair.', '“Volto no meio do ano.” E o único número que ele chama é o do ônibus de vocês.', 'O homem do boné chama um número só. É o seu.', 'O homem do boné nem abre o caderno. Só aponta.']
+      : ['O homem do boné chama os números. Pula o seu. Volta a folha. Chama o seu.', 'O homem do boné chama cinco números. O quarto é o seu.', 'O homem do boné chama um número antes de abrir a lista. É o seu.', 'O homem do boné nem abre a lista. Só aponta.'])[x.me.tryout.level]],
+    ...(x.viu('cartao') ? [['agente', 'De novo eu. Desta vez não ventou: vi o jogo inteiro.'], ['eu', 'O senhor vai a todo jogo?'], ['agente', 'A todo jogo seu. Dez por cento do tempo.']]
+      : [['agente', '{agent}, empresário. Vi o seu jogo inteiro. Quase inteiro: tinha um poste.'], ['agente', 'O telefone riscado é o velho. É o de cima.'], ['eu', 'O senhor trabalha para quem?'], ['agente', 'Para você. Dez por cento do tempo.']]),
     { lugar: 'arquibancada', hora: 'tarde', gente: ['binho', 'eu'] },
-    [null, 'Lá em cima, o Binho ainda espera. O homem do boné já dobrou a folha.'],
-    ['binho', 'Meu número ele não chamou.'],
-    ['eu', 'Vai ver ele leu errado.'],
-    ['binho', 'Quarenta e sete não parece com nada. Leu certo.'],
+    ...(x.me.tryout.club ? [[null, 'Lá em cima, o Binho ainda está de colete, com o quarenta e sete de papel no peito.'], ['binho', 'O homem do cartão não olhou para o meu lado.'], ['eu', 'Vai ver tinha um poste.'], ['binho', 'Eu estava de laranja no meio de um campo verde. Viu certo.']]
+      : [[null, 'Lá em cima, o Binho ainda espera. O homem do boné já dobrou a folha.'], ['binho', 'Meu número ele não chamou.'], ['eu', 'Vai ver ele leu errado.'], ['binho', 'Quarenta e sete não parece com nada. Leu certo.']]),
     { pergunta: [
       x.me.flags.pacto ? { t: '“O combinado continua valendo”', fx: { bond: { binho: 7 }, ...j({ humilde: 1 }) }, entao: [['binho', 'Não fala isso com essa cara de pastel frio.'], [null, 'Ele dobra o número de papel e guarda no bolso. Você finge que não viu.']] }
-        : { t: '“Eu puxo você. Prometo”', fx: { flag: 'pacto', bond: { binho: 7 }, ...j({ humilde: 1 }) }, entao: [['binho', 'Promessa em dia de peneira não vale. Mas eu anotei.'], [null, 'Ele dobra o número de papel e guarda no bolso. Você finge que não viu.']] },
+        : { t: '“Eu puxo você. Prometo”', fx: { flag: 'pacto', bond: { binho: 7 }, ...j({ humilde: 1 }) }, entao: [['binho', 'Promessa em dia {deProva} não vale. Mas eu anotei.'], [null, 'Ele dobra o número de papel e guarda no bolso. Você finge que não viu.']] },
       { t: 'Sentar ao lado dele', fx: { bond: { binho: 6 }, morale: -2 }, entao: [[null, 'Ninguém fala nada. Passam dois ônibus que serviam.'], ['binho', 'Vai lá. O homem do cartão já olhou o relógio três vezes.']] },
       { t: '“Ano que vem você passa”', fx: { bond: { binho: 1 }, morale: 2, ...j({ trabalhador: 1 }) }, entao: [['binho', 'Ano que vem eu tenho dezoito anos e uma conta de luz.'], ['binho', 'Vai, craque. Alguém tem de contar essa história direito.']] }] }] },
 
   // ---------- capítulo 1 ----------
-  { id: 'pensao', cap: 1, abre: true, titulo: 'Vaga na pensão', sub: '{cidade}', resumo: '{capitao}, o capitão, esperava na porta da pensão com três regras e um colchão que range.', fx: { casa: 'pensao' }, falas: [
+  { id: 'pensao', cap: 1, abre: true, titulo: 'Vaga na pensão', sub: '{cidade}', resumo: '{capitao}, o capitão, esperava na porta da pensão com três regras e um colchão que range.', fx: { casa: 'pensao' }, falas: (x) => [
     { lugar: 'rodoviaria', hora: 'tarde', gente: ['eu'], p: { cidade: '{cidade}' } },
-    [null, '{cidade}. Uma mala, uma sacola de marmita e a chuteira de outro homem.'],
+    [null, `{cidade}. Uma mala, uma sacola de marmita e ${x.viu('portao') ? 'a chuteira de outro homem' : 'terra do Bairro Novo em tudo'}.`],
     ['mae', 'Chegou? Já comeu? A de hoje é a azul. A vermelha é só para emergência.', 'no telefone'],
     { lugar: 'pensao', hora: 'noite', gente: ['capitao', 'eu'] },
     ['capitao', '{capitao}. Capitão. Você é o do quarto dos fundos.'],

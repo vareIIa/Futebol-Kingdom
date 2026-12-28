@@ -167,6 +167,9 @@ export class Crowd {
   // excite 0..1 (pressão perto do gol); celebrate(team) dispara a festa (e o lamento do outro lado).
   celebrate(team, seconds = 6) { this.jump[team] = seconds; for (const j of this.junto) j.celebrate(team); }
 
+  // A comemoração continua: a torcida dele segue pulando.
+  anima(team, seconds = 3) { this.jump[team] = Math.max(this.jump[team], seconds); }
+
   // Lances da partida para quem está na beira do campo.
   event(e) { for (const j of this.junto) j.event(e); }
 

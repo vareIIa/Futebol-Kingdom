@@ -1,0 +1,106 @@
+/* Time do coração: a escolha entre os vinte e o editor de clube. A ficha, as partes, as linhas
+   de documento e a coluna da direita são as do editor de personagem (craque.css). */
+
+/* ---------- a escolha ---------- */
+.tela-coracao { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); gap: 0 3rem; padding-block: 0; }
+.coracao-grade { display: flex; flex-direction: column; justify-content: center; }
+.coracao-grade .secao { margin: 1.1rem 0 .55rem; }
+.coracao-grade .grade { gap: .55rem; }
+.coracao-grade .opcao { position: relative; min-height: 8.1rem; padding: .55rem .4rem; gap: .3rem; }
+.coracao-grade .opcao-nome { min-height: 2.2em; display: flex; align-items: center; }
+.marca-coracao { position: absolute; right: .5rem; top: .5rem; width: 1.7rem; fill: var(--cai); stroke: var(--papel); stroke-width: 1.4; }
+.marca-seu { position: absolute; left: .5rem; top: .5rem; padding: .12rem .4rem .06rem; background: var(--tinta); color: var(--papel); font-style: normal; font-size: 1.05rem; font-weight: 800; line-height: 1.2; }
+.opcao.foco .marca-seu { background: var(--papel); color: var(--tinta); }
+
+/* O cartão de criar é maior que os clubes, com a paleta inteira à mostra. */
+.criar-cartao { display: flex; align-items: stretch; justify-content: space-between; gap: 2rem; padding: 0 0 0 1.6rem; min-height: 6.6rem; transition: transform var(--t-foco); }
+.criar-texto { display: flex; flex-direction: column; justify-content: center; padding: .7rem 0; }
+.criar-texto b { font-size: 3.3rem; font-weight: 880; font-stretch: 66%; line-height: .95; text-transform: uppercase; word-spacing: .1em; }
+.criar-texto small { margin-top: .35rem; font-size: 1.3rem; line-height: 1.2; color: var(--tinta-2); }
+.criar-tintas { flex: none; display: grid; grid-template-columns: repeat(8, 2.2rem); grid-template-rows: repeat(3, 1fr); }
+.criar-cartao.foco { background: var(--tinta); color: var(--papel); transform: translate(.2rem, -.3rem); } .criar-cartao.foco small { color: inherit; opacity: .85; }
+
+.coracao-ficha { align-self: end; padding: 1.3rem 1.8rem 1.6rem; }
+.coracao-topo { display: flex; align-items: center; gap: 1.2rem; padding-bottom: .8rem; border-bottom: .18rem solid var(--tinta); }
+.coracao-topo > .escudo { flex: none; } .coracao-topo > div { flex: 1; min-width: 0; }
+.coracao-topo h3 { font-size: 2.4rem; font-weight: 860; font-stretch: 66%; line-height: 1; word-spacing: .1em; }
+.coracao-topo p { margin-top: .3rem; font-size: 1.25rem; line-height: 1.2; color: var(--tinta-2); }
+.coracao-uniformes { flex: none; display: flex; gap: .5rem; }
+.coracao-ficha .frase { margin: .8rem 0 .5rem; font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
+.coracao-dados div, .heranca p { display: flex; align-items: baseline; gap: 1rem; padding: .32rem 0; border-top: 1px solid var(--fio); font-size: 1.25rem; line-height: 1.2; }
+.coracao-dados dt { flex: none; width: 7rem; color: var(--tinta-2); } .coracao-dados dd { font-weight: 660; }
+.coracao-acoes { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+.coracao-acoes .botao-forte { flex: 1 0 100%; }
+.criar-passos { margin-top: .9rem; }
+.criar-passos li { display: flex; align-items: baseline; gap: 1rem; padding: .55rem 0; border-top: 1px solid var(--fio); font-size: 1.3rem; line-height: 1.25; }
+.criar-passos b { flex: none; width: 6.4rem; font-size: 1.6rem; font-weight: 820; font-stretch: 74%; line-height: 1; }
+
+/* ---------- o editor ---------- */
+.tela-clube .aba { padding-inline: 1.4rem; font-size: 1.6rem; }
+.tela-clube .doc-par { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 1.2rem; align-items: end; }
+.tela-clube .doc .valor { min-height: 5rem; } .tela-clube .doc-par .valor-atual { min-width: 5.4rem; }
+.frases { margin-top: 1.5rem; padding: 0 1rem; }
+.frases p { padding: .45rem 0; border-top: 1px solid var(--fio); font-size: 1.45rem; font-weight: 600; line-height: 1.25; }
+.frases p:first-child { padding: 0 0 .6rem; border-top: 0; font-size: 2.7rem; font-weight: 880; font-stretch: 66%; line-height: 1; word-spacing: .08em; }
+.recado-topo { padding: .1rem 0 .7rem; }
+
+/* As peças da camisa são amostras com nome; a ativa é a que a paleta pinta. */
+.tintas { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; margin: .3rem 0 .9rem; }
+.tinta-peca { display: flex; flex-direction: column; border: .1rem solid var(--fio-forte); min-width: 0; transition: transform var(--t-foco); }
+.tinta-peca i { display: block; height: 2.9rem; border-bottom: .1rem solid var(--fio-forte); }
+.tinta-peca span { padding: .35rem .1rem .3rem; font-size: 1.05rem; font-weight: 640; font-stretch: 72%; line-height: 1.1; text-align: center; white-space: nowrap; }
+.tinta-peca.ativa { border-color: var(--tinta); box-shadow: inset 0 -.24rem 0 var(--tinta); } .tinta-peca.ativa span { font-weight: 820; }
+.tinta-peca.foco { background: var(--tinta); color: var(--papel); border-color: var(--tinta); transform: translateY(-.25rem); }
+.tela-clube .amostras { gap: .55rem; } .tela-clube .amostra { height: 3.9rem; }
+.clube-aviso { min-height: 3.2rem; margin-top: .8rem; font-size: 1.2rem; line-height: 1.3; font-weight: 600; } .clube-aviso b { margin-right: .6rem; color: var(--cai); font-weight: 820; } .clube-aviso.leve b { color: inherit; }
+.grade-reservas .opcao-nome, .tela-clube .grade-camisas .opcao-nome { min-height: 1.1em; }
+.grade-reservas { gap: .45rem; margin-bottom: .3rem; }
+
+.grade-escudos { gap: .5rem; } .grade-escudos .opcao { padding: .6rem .2rem .5rem; } .grade-escudos .opcao.escolhida { padding: .38rem 0 .28rem; }
+.grade-simbolos { gap: .4rem; } .grade-simbolos .opcao { min-height: 0; gap: .2rem; padding: .35rem .1rem .4rem; } .grade-simbolos .opcao.escolhida { padding: .13rem 0 .18rem; }
+.grade-simbolos .opcao-nome { font-size: 1.05rem; font-stretch: 70%; }
+
+.solta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; min-height: 14rem; border: .2rem dashed var(--fio-forte); font-size: 1.3rem; color: var(--tinta-2); }
+.solta > b { font-size: 2.2rem; font-weight: 840; font-stretch: 70%; line-height: 1.1; color: var(--tinta); }
+.solta.cheia { flex-direction: row; gap: 2.4rem; border-style: solid; border-width: .1rem; background: var(--papel-2); }
+.solta-tamanhos { display: grid; grid-template-columns: repeat(3, auto); align-items: end; justify-content: start; gap: .8rem 1.3rem; } .solta-tamanhos span { grid-column: 1 / -1; max-width: 14rem; font-size: 1.15rem; line-height: 1.25; }
+.solta-acoes { display: grid; gap: .7rem; margin-top: 1rem; justify-items: start; } .solta-acoes .valor { width: 100%; }
+
+.grade-vistas { gap: .5rem; } .grade-vistas .opcao { padding: 0 0 .4rem; min-height: 0; gap: .35rem; justify-content: flex-start; }
+.grade-vistas .opcao.escolhida { padding: 0 0 .4rem; border: .1rem solid var(--tinta); box-shadow: 0 0 0 .22rem var(--tinta); }
+.grade-vistas .opcao-figura { width: 100%; flex: none; } .vista { display: block; width: 100%; aspect-ratio: 8 / 5; background: var(--papel-2); } .vista img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.grade-vagas { gap: .45rem; } .grade-vagas .opcao { min-height: 7.4rem; padding: .5rem .2rem .4rem; } .grade-vagas .opcao.escolhida { padding: .28rem 0 .18rem; }
+.grade-vagas .opcao-nome { min-height: 2.2em; display: flex; align-items: center; font-size: 1.1rem; font-stretch: 78%; }
+.heranca { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.6rem; margin-top: .9rem; } .heranca p { justify-content: space-between; } .heranca span { color: var(--tinta-2); } .heranca b { font-weight: 720; text-align: right; }
+
+/* ---------- a carteirinha do clube ---------- */
+.clube-carta { width: 100%; }
+.clube-frente { display: flex; flex-direction: column; align-items: center; padding: 1.1rem 1.2rem 0; }
+.cracha .clube-frente .cart-nome { width: 100%; margin-top: .7rem; padding-right: 0; text-align: center; font-size: 2.5rem; }
+.clube-carta .cart-dados { padding: 0 1.2rem; } .clube-carta .cart-dados dl div:nth-child(n + 3) { grid-column: 1 / -1; } /* cidade e estádio são compridos */
+.clube-uniformes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; padding: .9rem 1.2rem 1rem; }
+.clube-uniformes figure { display: flex; flex-direction: column; align-items: center; } .clube-uniformes figcaption { margin-top: .3rem; font-size: 1.05rem; line-height: 1.1; color: var(--tinta-2); }
+
+/* ---------- opções ---------- */
+.valor-abre { width: 100%; } .valor-abre .valor-caixa { padding-right: 2.8rem; } .valor-abre .valor-atual { white-space: nowrap; }
+
+/* ---------- telas baixas e quadradas ---------- */
+@media (max-height: 800px) {
+  .coracao-grade .opcao { min-height: 7.5rem; } .coracao-grade .opcao .escudo { width: 3.4rem !important; height: 3.4rem !important; }
+  .criar-cartao { min-height: 5.6rem; } .criar-texto b { font-size: 2.9rem; }
+  .coracao-grade .secao { margin: .8rem 0 .45rem; font-size: 1.7rem; }
+  .clube-frente > .escudo { width: 8.6rem !important; height: 8.6rem !important; } .clube-uniformes .uniforme { height: 5.8rem !important; }
+  .solta { min-height: 11rem; }
+  .folha .conteudo:has(.valor-abre) .valor { min-height: 4.2rem; } /* a linha do time é a nona: assim todas cabem sem rolar */
+}
+@media (max-aspect-ratio: 3/2) {
+  .tela-coracao { grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); gap: 0 2rem; }
+  .criar-tintas { grid-template-columns: repeat(8, 1.35rem); } .criar-texto small { font-size: 1.15rem; }
+  .coracao-grade .opcao-nome { font-size: 1.1rem; font-stretch: 74%; }
+  .coracao-uniformes .uniforme:last-child, .coracao-ficha .frase { display: none; } .coracao-ficha { padding-inline: 1.4rem; } /* sem a frase, o boneco aparece até o peito */
+  .coracao-acoes { gap: .5rem; } .coracao-acoes .botao-curto { padding-inline: .8rem; font-size: 1.25rem; }
+  .marca-seu { left: 0; top: 0; width: 1.7rem; height: 1.7rem; padding: 0; font-size: 0; clip-path: polygon(0 0, 100% 0, 0 100%); } .marca-coracao { right: .25rem; top: .3rem; width: 1.5rem; } /* a etiqueta não cabe ao lado do escudo: vira um canto dobrado */
+  .tela-clube .aba { padding-inline: .8rem; font-size: 1.4rem; }
+  .tinta-peca span { font-size: 1rem; font-stretch: 62%; }
+  .cracha .clube-frente .cart-nome { font-size: 2rem; }
+}

@@ -1,10 +1,11 @@
 // Cenas da história: qual entra agora, o que a tela recebe e o que a resposta muda. Os textos
 // estão em historia.js (linha principal) e fios.js (visitas); o formato, em docs/vida.md.
-import { PRINCIPAL, CAPITULOS } from './historia.js';
+import { PRINCIPAL, capitulosDe } from './historia.js';
 import { CENAS_DOS_FIOS, FIOS } from './fios.js';
 import { cityOf, lifeContext, voices, sumFx } from './vida.js';
 import { applyFx, hints, absWeek } from './events.js';
 import { rngOf } from './rng.js';
+import { weekOf } from './calendar.js';
 import { money } from './players.js';
 import { fill } from './text.js';
 
@@ -25,7 +26,7 @@ export function storyStop(c, em) {
   return sceneStop(c, s.id);
 }
 
-const NOMES = { mae: 'Mãe', duda: 'Duda', binho: 'Binho', nonato: 'Seu Nonato', marlene: 'Marlene Couto', instrutor: 'Instrutor', medica: 'Doutora' };
+const NOMES = { mae: 'Mãe', duda: 'Duda', binho: 'Binho', nonato: 'Seu Nonato', marlene: 'Marlene Couto', instrutor: 'Instrutor', medica: 'Doutora', olheiro: 'Homem do boné' };
 const nomeDe = (v, quem) => NOMES[quem] || v[quem === 'agente' ? 'agent' : quem];
 // Uma linha do roteiro no formato da tela: enquadramento, fala ou narração.
 function linha(v, q) {
@@ -34,13 +35,14 @@ function linha(v, q) {
   return quem ? { quem, nome: nomeDe(v, quem), t: fill(t, v), de: de || null } : { t: fill(t, v) };
 }
 const roteiro = (s, x) => (typeof s.falas === 'function' ? s.falas(x) : s.falas);
+const resumoDe = (s, x, v) => fill(typeof s.resumo === 'function' ? s.resumo(x) : s.resumo, v);
 const custo = (o) => Math.max(0, -((o.fx && o.fx.cash) || 0));
 
 export function sceneView(c, stop) {
   const s = sceneById(stop.id), L = c.me.life, x = lifeContext(c), v = stop.v, all = roteiro(s, x), at = all.findIndex((q) => q.pergunta);
   return {
-    type: 'scene', id: s.id, titulo: s.titulo, sub: fill(s.sub, v), resumo: fill(s.resumo, v), breve: c.options.scenes === 'resumo', paisagem: cityOf(c).paisagem, gente: v.ids, nomes: { agente: v.agent, coach: v.coach },
-    capitulo: s.abre && !L.story.some((q) => q.cap === s.cap) ? { n: s.cap, ...CAPITULOS[s.cap] } : null, fio: s.fio ? { id: s.fio, nome: FIOS[s.fio].nome, titulo: FIOS[s.fio].titulo, passo: s.passo } : null,
+    type: 'scene', id: s.id, titulo: s.titulo, sub: fill(s.sub, v), resumo: resumoDe(s, x, v), breve: c.options.scenes === 'resumo', paisagem: cityOf(c).paisagem, gente: v.ids, nomes: { agente: v.agent, coach: v.coach },
+    capitulo: s.abre && !L.story.some((q) => q.cap === s.cap) ? { n: s.cap, ...capitulosDe(c)[s.cap] } : null, fio: s.fio ? { id: s.fio, nome: FIOS[s.fio].nome, titulo: FIOS[s.fio].titulo, passo: s.passo } : null,
     falas: all.slice(0, at).map((q) => linha(v, q)), depois: all.slice(at + 1).map((q) => linha(v, q)),
     opcoes: all[at].pergunta.map((o, index) => ({ o, index })).filter(({ o }) => !o.se || o.se(x)).map(({ o, index }) => ({ index, label: fill(o.t, v), can: c.me.cash >= custo(o), why: c.me.cash >= custo(o) ? null : `Faltam ${money(custo(o) - c.me.cash)}`, hints: hints(c, o.fx, v) })),
   };
@@ -53,6 +55,6 @@ export function runScene(c, stop, index) {
   if (s.cap != null) L.chapter = s.cap;
   L.seen[s.id] = now;
   if (s.fio) { L.thread[s.fio] = s.passo; L.since[s.fio] = now; }
-  L.story.push({ id: s.id, cap: L.chapter, y: c.year, w: c.week, t: fill(s.resumo, v), esc: fill(o.t, v) });
+  L.story.push({ id: s.id, cap: L.chapter, y: c.year, w: weekOf(c), t: resumoDe(s, x, v), esc: fill(o.t, v) });
   return { ok: true, jogo: s.jogo || null, falas: o.entao.map((q) => linha(v, q)), changes: applyFx(c, rngOf(c), sumFx(s.fx, o.fx), v, s.titulo) };
 }

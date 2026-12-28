@@ -3,63 +3,76 @@
 // cair, colar no corpo e balançar é o tecido (pano.js). A roupa de rua (C.cima, roupa/moldes.js)
 // usa a mesma construção com outro corte.
 import { PECAS, noPano } from './pecas.js';
-import { ARM_Z, AX, AZ, BI, BIND_A, chain, clamp, g1, lerp, prof, range, ring, sb, smooth } from './geo.js';
+import { ARM_Z, AX, AZ, BI, BIND_A, altura, chain, clamp, g1, lerp, prof, range, ring, sb, smooth } from './geo.js';
 import { noMolde, vBraco, vTronco } from './roupa/moldes.js';
-import { HEAD_X, HEAD_Y, headWeight, noPescoco, normalPescoco, sobQueixo } from './head.js';
+import { HEAD_X, headWeight, noPescoco, normalPescoco, sobQueixo } from './head.js';
 import { R } from './atlas.js';
 
-// Tronco (camisa): y, frente, costas, meia largura, deslocamento x, expoente.
-export const TORSO = [
-  [0.800, 0.132, 0.147, 0.206, -0.002, 2.2],
-  [0.860, 0.130, 0.146, 0.203, -0.002, 2.2],
-  [0.920, 0.128, 0.143, 0.198, -0.001, 2.2],
-  [0.990, 0.125, 0.134, 0.190, 0.000, 2.2],
-  [1.060, 0.122, 0.125, 0.182, 0.000, 2.2],
-  [1.140, 0.123, 0.118, 0.180, 0.002, 2.3],
-  [1.230, 0.129, 0.113, 0.186, 0.004, 2.4],
-  [1.320, 0.134, 0.112, 0.193, 0.004, 2.5],
-  [1.400, 0.126, 0.116, 0.200, 0.000, 2.5],
-  [1.450, 0.108, 0.108, 0.191, -0.005, 2.4],
-  [1.490, 0.088, 0.094, 0.162, -0.010, 2.3],
+// Quanto o corpo é mais fino que o molde, por altura: [h, largura, fundo]. No quadril quase nada (o
+// calção está por baixo); do peito ao ombro, o que põe os braços no lugar (ARM_Z, geo.js).
+const FINO = [[0.80, 0.970, 1], [0.93, 0.950, 0.995], [1.06, 0.905, 0.975], [1.23, 0.875, 0.965], [1.32, 0.865, 0.965], [1.45, 0.860, 0.970], [1.49, 0.870, 0.975], [1.522, 0.900, 0.985], [1.545, 0.955, 1]], PEITO = 0.868;
+export const estreita = (T) => T.map(([h, f, c, l, ...r]) => { const [kl, kf] = prof(FINO, h); return [h, f * kf, c * kf, l * kl, ...r]; });
+// Tronco (camisa): altura (h, geo.js), frente, costas, meia largura, deslocamento x, expoente.
+export const TORSO = estreita([
+  [0.800, 0.123, 0.136, 0.187, -0.002, 2.2],
+  [0.860, 0.122, 0.136, 0.186, -0.002, 2.2],
+  [0.920, 0.120, 0.133, 0.183, -0.001, 2.2],
+  [0.990, 0.118, 0.126, 0.180, 0.000, 2.2],
+  [1.060, 0.118, 0.119, 0.178, 0.000, 2.3],
+  [1.140, 0.120, 0.114, 0.180, 0.002, 2.4],
+  [1.230, 0.128, 0.111, 0.189, 0.004, 2.5],
+  [1.320, 0.135, 0.114, 0.201, 0.004, 2.5],
+  [1.400, 0.128, 0.119, 0.208, 0.000, 2.5],
+  [1.450, 0.111, 0.111, 0.199, -0.005, 2.4],
+  [1.490, 0.089, 0.096, 0.167, -0.010, 2.3],
   [1.522, 0.072, 0.078, 0.122, -0.012, 2.1],
   [1.545, 0.063, 0.067, 0.084, -0.010, 2.0],
-];
+]);
+// O corte de um porte: quem é forte ganha peito, não barriga (as larguras já crescem com W, em shape.js).
+export const corteTorso = (b) => (b > 0 ? TORSO.map(([y, f, c, l, ...r]) => [y, f * (1 - 0.03 * b * smooth(1.30, 1.10, y)), c, l * (1 + b * lerp(-0.030, 0.012, smooth(1.08, 1.34, y))), ...r]) : TORSO);
 // Barra em volta (u: 0 e 0,5 nos lados, 0,25 frente, 0,75 costas): mais comprida atrás, sobe
 // na abertura de cada lado.
 const TOPO = 1.545;
-const barraJogo = (u) => { const c = Math.cos(2 * Math.PI * u); return 0.830 + 0.014 * Math.sin(2 * Math.PI * u) + 0.034 * Math.pow(c * c, 5); };
-// Tronco de pele por baixo dela: y, frente, costas, meia largura, x.
-const BARRIGA = [
-  [0.985, 0.094, 0.098, 0.146, 0.000],
-  [1.040, 0.092, 0.092, 0.140, 0.000],
-  [1.100, 0.096, 0.090, 0.142, 0.000],
-  [1.180, 0.106, 0.092, 0.152, 0.002],
-  [1.270, 0.114, 0.096, 0.166, 0.004],
-  [1.360, 0.118, 0.102, 0.176, 0.002],
+// Do meio do peito à costura do lado (m): a largura que vale um quarto da pintura do tronco (atlas.js).
+export const QUARTO = 0.245;
+// Corte da gola: [quanto já foi do pano ao pescoço, para fora (m), para cima (m), v da pintura, sombra, também de longe].
+const GOLA = [
+  [0, 0, 0, 0, 0.72, 1], [0.03, 0.0016, 0.0008, 0.07, 0.86], [0.20, 0.0030, 0.0016, 0.20, 1], [0.45, 0.0034, 0.0024, 0.40, 1, 1], [0.70, 0.0026, 0.0028, 0.60, 1],
+  [0.90, 0.0014, 0.0022, 0.76, 1, 1], [1, 0, 0.0008, 0.84, 0.94], [1, -0.0016, -0.0018, 0.90, 0.8], [1, -0.0028, -0.0075, 0.95, 0.62], [1, -0.0045, -0.0170, 1, 0.45, 1],
 ];
+const barraJogo = (u) => { const c = Math.cos(2 * Math.PI * u); return 0.868 + 0.014 * Math.sin(2 * Math.PI * u) + 0.034 * Math.pow(c * c, 5); };
+// Tronco de pele por baixo dela: y, frente, costas, meia largura, x.
+const BARRIGA = estreita([
+  [0.985, 0.094, 0.098, 0.141, 0.000],
+  [1.040, 0.091, 0.092, 0.134, 0.000],
+  [1.100, 0.094, 0.089, 0.136, 0.000],
+  [1.180, 0.104, 0.091, 0.148, 0.002],
+  [1.270, 0.114, 0.096, 0.166, 0.004],
+  [1.360, 0.118, 0.102, 0.180, 0.002],
+]);
 // Até onde o vento cola a camisa: a barriga e, do cós para baixo, o calção. Corrido, sem o
 // degrau do cós (nele o pano fazia uma prateleira em volta da cintura).
-const CORPO = [
-  [0.800, 0.122, 0.139, 0.200, 0.000],
-  [0.860, 0.122, 0.139, 0.199, 0.000],
-  [0.930, 0.121, 0.137, 0.192, 0.000],
-  [0.980, 0.116, 0.128, 0.180, 0.000],
-  [1.040, 0.111, 0.117, 0.166, 0.000],
-  [1.100, 0.108, 0.107, 0.157, 0.000],
-  [1.180, 0.109, 0.101, 0.158, 0.002],
-  [1.270, 0.115, 0.100, 0.168, 0.004],
-  [1.360, 0.119, 0.104, 0.178, 0.002],
-];
+const CORPO = estreita([
+  [0.800, 0.116, 0.131, 0.181, 0.000],
+  [0.860, 0.116, 0.131, 0.180, 0.000],
+  [0.930, 0.114, 0.128, 0.175, 0.000],
+  [0.980, 0.111, 0.121, 0.170, 0.000],
+  [1.040, 0.107, 0.112, 0.165, 0.000],
+  [1.100, 0.105, 0.105, 0.164, 0.000],
+  [1.180, 0.108, 0.102, 0.168, 0.002],
+  [1.270, 0.115, 0.101, 0.178, 0.004],
+  [1.360, 0.120, 0.105, 0.188, 0.002],
+]);
 // Manga a partir do ombro: d, raio frente/trás, raio lado. O alto do ombro é a
 // união suave dela com o tronco (shoulder, abaixo).
 export const MANGA = { curta: 0.205, longa: 0.515 };
 export const SLEEVE = [
-  [0.000, 0.050, 0.042],
-  [0.030, 0.055, 0.047],
-  [0.060, 0.058, 0.051],
-  [0.110, 0.063, 0.057],
-  [0.160, 0.067, 0.062],
-  [0.205, 0.070, 0.065],
+  [0.000, 0.051, 0.0435],
+  [0.030, 0.0560, 0.0485],
+  [0.060, 0.0580, 0.0505],
+  [0.110, 0.0598, 0.0530],
+  [0.160, 0.0618, 0.0550],
+  [0.205, 0.0650, 0.0576],
 ];
 export const LONG = [
   [0.000, 0.050, 0.042],
@@ -85,14 +98,16 @@ export const LONG_GOL = [...LONG.slice(0, -2), [0.42, 0.048, 0.050], [0.465, 0.0
 // errado afunda alguns milímetros.
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const CA = Math.cos(BIND_A), SA = Math.sin(BIND_A);
+const CAVA = ARM_Z - 0.074;
 const turn = (N, k) => Math.PI / 2 - 2 * Math.PI * k / N;
 // KE: a manga esquerda, quando ela é outra (puxada para mostrar o relógio).
 export function shoulder(hs, wX, wT, wA, K, near, b, T = TORSO, KE = K) {
-  const Y = (y) => (y > 1.03 ? 1.03 + (y - 1.03) * hs : y), yOf = (y0) => (y0 > 1.03 ? 1.03 + (y0 - 1.03) / hs : y0), sy = Y(1.49);
-  const v = [], q = [], a0 = [-0.014, Y(1.516), 0.066 * wT], a1 = [-0.004, Y(1.466), 0.172], tr0 = 0.037 * (1 + 0.22 * b), tr1 = 0.035 * (1 + 0.10 * b);
+  const { Y, yOf } = altura(hs), sy = Y(1.49);
+  const v = [], q = [], a0 = [-0.014, Y(1.518), 0.066 * wT], a1 = [-0.004, Y(1.474), ARM_Z - 0.036], tr0 = 0.038 * (1 + 0.24 * b), tr1 = 0.038 * (1 + 0.12 * b);
   // O deltoide nasce mais baixo e mais para dentro que o eixo do braço: a linha do
   // ombro desce do pescoço até ele sem degrau, e só depois a manga abre.
-  const drop = (d) => 0.036 * (1 - smooth(0.02, 0.15, d));
+  // (O segundo termo devolve ao deltoide o volume que a dobra do braço caído come: sem ele o contorno faz quina.)
+  const drop = (d) => 0.028 * (1 - smooth(0, 0.17, d)) - 0.0045 * g1(d - 0.05, 0.05);
   const back = (x, y, z) => {
     const yy = yOf(y);
     prof(T, Math.min(yy, 1.545), v);
@@ -116,19 +131,23 @@ export function shoulder(hs, wX, wT, wA, K, near, b, T = TORSO, KE = K) {
   const e = 0.001, n = [0, 0, 0];
   const grad = (x, y, z) => { const d = U(x, y, z); n[0] = U(x + e, y, z) - d; n[1] = U(x, y + e, z) - d; n[2] = U(x, y, z + e) - d; const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; return d * e / l; };
   const spine = BI.spine, tilt = (0.055 + 0.17 * (wT - 1)) / 0.135;
-  // A cava é um plano, do alto do ombro à axila.
-  const seam = (sg) => (x, y, z) => sg * (Math.abs(z) - 0.146 - tilt * (1.52 - yOf(y))) / Math.hypot(1, tilt);
+  // A cava é um plano, do alto do ombro à axila (CAVA: onde ela fica no alto).
+  const seam = (sg) => (x, y, z) => sg * (Math.abs(z) - CAVA - tilt * (1.52 - yOf(y))) / Math.hypot(1, tilt);
   return {
     sy, drop,
     // Distância até a costura: positiva do lado da manga (sg 1) ou do tronco (sg -1).
     seam,
     // Ponto do braço caído → pose da malha.
     open: (s) => (x, y, z, o) => { const dy = y - sy, dz = (z - ARM_Z * s) * s; o[0] = x; o[1] = sy + dy * CA + dz * SA; o[2] = s * (ARM_Z - dy * SA + dz * CA); return o; },
+    // De perto o tronco passa 3 cm da costura, por baixo da manga: quanto falta a um tronco de meia
+    // largura rz, na altura h (no magro ele acabava antes dela e o ombro abria um furo).
+    falta: (h, rz) => (near ? Math.max(0, CAVA + 0.030 + tilt * (1.52 - h) - rz) * smooth(1.32, 1.38, h) * smooth(1.530, 1.500, h) : 0),
     // Vértice do tronco: sobe até a união e, do lado da manga, some por baixo dela.
-    fit(p, i) {
+    // solto (0 a 1): o ponto foi esticado (falta) e também desce até a união, se ficou para fora.
+    fit(p, i, solto = 0) {
       const x0 = p[i], y0 = p[i + 1], z0 = p[i + 2];
       if (yOf(y0) < 1.24 || Math.abs(z0) < 0.05) return;
-      for (let it = 0; it < 4; it++) { const d = grad(p[i], p[i + 1], p[i + 2]); if (d > -2e-4) break; const m = Math.min(0.01, -d); for (let c = 0; c < 3; c++) p[i + c] += n[c] * m; }
+      for (let it = 0; it < (solto ? 7 : 4); it++) { const d = grad(p[i], p[i + 1], p[i + 2]); if (d > -2e-4 && !(solto && d > 2e-4)) break; const m = d > 0 ? Math.max(-0.01, -d) * solto : Math.min(0.01, -d); for (let c = 0; c < 3; c++) p[i + c] += n[c] * m; }
       if (near) return;
       const az = Math.abs(z0), own = 0.004 * smooth(0, 0.012, back(x0, y0, az) - slv(x0, y0, az));
       if (own > 0) for (let c = 0; c < 3; c++) p[i + c] -= n[c] * own;
@@ -169,6 +188,16 @@ export function shoulder(hs, wX, wT, wA, K, near, b, T = TORSO, KE = K) {
       const az = p[2] * s, d = along(p[1], az), k = -drop(Math.max(0, d));
       o[0] = 0; o[1] = sy - d * CA + k * SA; o[2] = s * (ARM_Z + d * SA + k * CA); return d;
     },
+    // Altura de um ponto da camisa com o braço caído: os ossos do ombro (index.js: helpers, lift) voltam de BIND_A.
+    caido(x, y, z) {
+      if (yOf(y) < 1.24 || Math.abs(z) < 0.05) return y;
+      const w = this.weights(x, y, z), s = z < 0 ? -1 : 1, dy = y - sy, dz = Math.abs(z) - ARM_Z; let o = 0, tot = 0;
+      for (let i = 0; i < w.length; i += 2) {
+        const b = w[i], f = b === sb('clav', s) ? 0.5 : b === sb('dlt', s) ? 0.75 : b === sb('sh', s) ? 1 : 0, a = f * (BIND_A - 0.16);
+        o += w[i + 1] * (f ? sy + dy * Math.cos(a) - dz * Math.sin(a) - (f === 0.5 ? 0.010 : f === 0.75 ? 0.021 : 0) : y); tot += w[i + 1];
+      }
+      return o / tot;
+    },
     normal(x, y, z, o) { grad(x, y, z); o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; },
     // Clavícula, deltoide e braço entram aos poucos do pescoço para fora; da axila
     // para baixo, quem está mais perto da manga vai com ela.
@@ -181,34 +210,45 @@ export function shoulder(hs, wX, wT, wA, K, near, b, T = TORSO, KE = K) {
   };
 }
 
+// Do quadril ao peito, por altura: a cintura dobra em dois lugares (rig.js: lomb, torax), cada um com
+// o seu osso de meio caminho, e o pano faz a curva em vez de quebrar numa linha.
+const costas = (y) => chain([[0.95, [BI.body, 1]], [1.03, [BI.waist, 1]], [1.115, [BI.lomb, 1]], [1.20, [BI.meio, 1]], [1.295, [BI.spine, 1]]], y);
+// O peso que uma lista dá ao peito, dividido assim (perto da cava, SH.weights já mistura o braço).
+const comCostas = (w, y) => {
+  if (y >= 1.295) return w;
+  const c = costas(y), o = [];
+  for (let i = 0; i < w.length; i += 2) if (w[i] !== BI.spine) o.push(w[i], w[i + 1]); else for (let j = 0; j < c.length; j += 2) o.push(c[j], c[j + 1] * w[i + 1]);
+  return o;
+};
+
 // Superfície do tronco: anel de N lados na altura y (um número, ou uma por ponto; inset: para
 // dentro) e os pesos de cada ponto. Usada pela malha (torso) e pela grade do tecido (grades.js).
 export function tronco(C) {
-  const { hs, W, b, Y, wX, wT, SH } = C, { body, waist, spine } = BI, v = [], T = C.cima ? C.cima.T : TORSO, barra = C.cima ? C.cima.barra : barraJogo;
+  const { hs, W, b, Y, wX, wT, SH } = C, v = [], T = C.T, barra = C.cima ? C.cima.barra : barraJogo;
   // Ponto no ângulo a (o de ring, em geo.js) e na altura h.
   const ponto = (a, h, inset, p, i) => {
     const ca = Math.cos(a), sa = Math.sin(a);
     prof(T, h, v);
     const e = 2 / v[4], rx = Math.max(0.01, (ca >= 0 ? v[0] : v[1]) * wX - inset), rz = Math.max(0.01, v[2] * wT - inset);
     p[i] = v[3] + Math.sign(ca) * Math.pow(Math.abs(ca), e) * rx; p[i + 1] = Y(h); p[i + 2] = Math.sign(sa) * Math.pow(Math.abs(sa), e) * rz;
+    const borda = smooth(0.62, 0.97, Math.pow(Math.abs(sa), e)), falta = borda > 0 && !inset ? SH.falta(h, rz) * borda : 0;
     // Peitoral: dois volumes baixos que o pano cobre; embaixo deles a camisa cai reta.
-    const az = Math.abs(p[i + 2]) / wT;
-    if (p[i] > 0) p[i] += (0.0105 * (1 + 0.6 * b) * g1(h - 1.385, 0.062) * g1(az - 0.074, 0.058) + 0.004 * g1(h - 1.27, 0.05) * g1(az, 0.11)) * smooth(0, 0.05, p[i]) * (inset ? 0 : 1);
-    else if (!inset) p[i] -= 0.006 * W * g1(h - 1.40, 0.06) * g1(az - 0.085, 0.045) * smooth(0, -0.05, p[i]); // escápulas
-    SH.fit(p, i);
+    const az = Math.abs(p[i + 2]) / (wT * PEITO);
+    if (p[i] > 0) p[i] += (0.0100 * (1 + 0.30 * b) * g1(h - 1.385, 0.062) * g1(az - 0.080, 0.056) - 0.0035 * g1(h - 1.40, 0.075) * g1(az, 0.018) + 0.003 * g1(h - 1.27, 0.05) * g1(az, 0.11)) * smooth(0, 0.05, p[i]) * (inset ? 0 : 1);
+    else if (!inset) p[i] -= (0.0085 * W * g1(h - 1.40, 0.065) * g1(az - 0.088, 0.046) + 0.004 * W * g1(h - 1.27, 0.07) * g1(az - 0.115, 0.045) - 0.0055 * g1(h - 1.33, 0.13) * g1(az, 0.022)) * smooth(0, -0.05, p[i]); // escápulas, dorsais e o sulco da coluna
+    if (falta > 0) p[i + 2] += Math.sign(sa) * falta;
+    SH.fit(p, i, falta > 0 ? borda : 0);
   };
   const anel = (N, y, inset) => {
     const p = new Float32Array((N + 1) * 3), alt = typeof y === 'function' ? y : () => y;
     for (let k = 0; k <= N; k++) ponto(Math.PI / 2 - 2 * Math.PI * k / N, alt(k / N), inset, p, k * 3);
     return p;
   };
-  const yOf = (y0) => (y0 > 1.03 ? 1.03 + (y0 - 1.03) / hs : y0);
+  const { yOf } = altura(hs);
   const pesos = (k, u, x, y0, z) => {
     const y = yOf(y0);
-    let w = chain([[0.93, [body, 1]], [1.05, [waist, 1]], [1.13, [waist, 0.5, spine, 0.5]], [1.22, [spine, 1]]], y); // (mais comprida que a da pele: pano solto não dobra em bico na cintura)
-    if (y > 1.24 && Math.abs(z) > 0.05) w = SH.weights(x, y0, z);
     // (A barra não segue a coxa por osso: quem a levanta é a batida, no tecido ou no sombreador.)
-    return w;
+    return y > 1.24 && Math.abs(z) > 0.05 ? comCostas(SH.weights(x, y0, z), y) : costas(y);
   };
   // Lugar do ponto no pano, que pende do peito (linha 0, presa) até a barra; l: lado dele.
   const linha = (u, y) => (PRESO - y) / (PRESO - barra(u)) * (PECAS.camisa.l - 1), pano = (l) => (u, x, y0, z) => noPano(PECAS.camisa, u, linha(u, yOf(y0)), l * cava(SH, -1, x, y0, z));
@@ -221,7 +261,7 @@ const cava = (SH, sg, x, y, z) => smooth(0.002, 0.035, SH.seam(sg)(x, y, z));
 // O tronco como pano, da linha presa à barra.
 const PRESO = 1.43;
 export function gradeCamisa(C) {
-  const { wX, wT, wL } = C, P = PECAS.camisa, n = P.l - 1, { yOf, anel, pesos, barra } = tronco(C), q = [], { anda, cai } = C.cima || { anda: 1, cai: 0.055 };
+  const { wX, wT, wL } = C, P = PECAS.camisa, n = P.l - 1, { yOf, anel, pesos, barra } = tronco(C), q = [], { anda, cai } = C.cima || { anda: 1, cai: 0.042 };
   return {
     P, tipo: 1, anel: (j) => anel(P.c, (u) => lerp(PRESO, barra(u), j / n), 0), pesos: (j, k, x, y, z) => pesos(k, k / P.c, x, y, z),
     // Quanto cada ponto pode sair do lugar e entrar para o corpo (m).
@@ -233,14 +273,14 @@ export function gradeCamisa(C) {
       return clamp((k - 1) * Math.min(rx, rz), 0.002, 0.034);
     },
     folga: (j) => { const t = j / n; return [1 + cai * smooth(0.12, 0.5, t), 1.02]; },
-    coxa: 0.045 * wL,
+    coxa: C.cima ? 0.055 : 0.026 * wL, // (a calça de rua é mais larga que o calção)
   };
 }
 
 // Pele do decote da roupa de rua: decote(C)(u) é a coluna u, do alto do tronco (k = 0) ao pescoço
 // da cabeça (k = 1). O ombro sobe em curva e entra 2 mm nele, seguindo o contorno. k > 1: o fecho, lá dentro.
 export function decote(C) {
-  const { ponto } = tronco(C), yC = C.Y(HEAD_Y), pele = (a, y, dentro) => { const q = noPescoco(y, a, 0.9 * C.b, dentro); return [q[0] + HEAD_X, q[1] + yC, q[2]]; };
+  const { ponto } = tronco(C), yC = C.YC, pele = (a, y, dentro) => { const q = noPescoco(y, a, 0.9 * C.b, dentro); return [q[0] + HEAD_X, q[1] + yC, q[2]]; };
   return (u) => {
     const a = Math.PI / 2 - 2 * Math.PI * u, p = [0, 0, 0], q = pele(a, -0.122, 0.002), f = pele(a, -0.112, 0.010); ponto(a, TOPO, 0, p, 0);
     return (k) => { if (k > 1) return f; const r = Math.sin(k * Math.PI / 2), h = k * k * (3 - k) / 2; return [lerp(p[0], q[0], r), lerp(p[1], q[1], h), lerp(p[2], q[2], r)]; };
@@ -249,18 +289,30 @@ export function decote(C) {
 
 // Tronco e gola. C: medidas do porte (shape.js).
 export function* torso(g, C) {
-  const { L, lod, K, Y, wT, wN, wX, SH, cima, at } = C, { body, waist, spine } = BI, { yOf, anel, pesos, barra, pano: pn } = tronco(C);
+  const { L, lod, K, Y, wT, wN, wX, SH, cima, at } = C, { spine } = BI, { yOf, anel, pesos, barra, pano: pn } = tronco(C);
   const N = K(14, cima ? 96 : 48), tr = (y, inset) => anel(N, y, inset), wTorso = pesos;
   const clsT = (x, y0) => (yOf(y0) < 1.16 ? 1 : 0);
-  const aoT = (x, y0, z) => { const y = yOf(y0), az = Math.abs(z) / wT; return 1 - 0.28 * g1(az - 0.185, 0.03) * g1(y - 1.36, 0.06) * smooth(0.05, -0.04, x + 0.02); };
+  const aoT = (x, y0, z) => { const y = yOf(y0), az = Math.abs(z) / (wT * PEITO); return 1 - 0.28 * g1(az - 0.185, 0.03) * g1(y - 1.36, 0.06) * smooth(0.05, -0.04, x + 0.02); };
   // A estampa segue a altura do pano, não a do anel: a listra não entorta no ombro, e o friso
   // de baixo acompanha a barra curva.
-  const heights = (p) => Array.from({ length: N + 1 }, (_, k) => { if (cima) return vTronco(yOf(p[k * 3 + 1])); const b = barra(k / N); return (yOf(p[k * 3 + 1]) - b) / (TOPO - b); });
+  // (Medida com o braço caído: a malha nasce de braço aberto, e a listra subiria perto da cava.)
+  const heights = (p) => Array.from({ length: N + 1 }, (_, k) => { const i = k * 3; if (cima) return vTronco(yOf(p[i + 1])); const b = barra(k / N); return (yOf(SH.caido(p[i], p[i + 1], p[i + 2])) - b) / (TOPO - b); });
+  // E mede o pano na horizontal: 1 cm de tinta é 1 cm de camisa em qualquer altura. A listra sobe
+  // reta até o ombro e a faixa cruza o peito reta; o que falta até a costura do lado se acerta nela.
+  const larguras = (p) => {
+    if (cima) return null;
+    const s = [0]; for (let k = 1; k <= N; k++) s.push(s[k - 1] + Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 2] - p[k * 3 - 1]));
+    const em = (k) => { const i = Math.min(N - 1, Math.floor(k)); return lerp(s[i], s[i + 1], k - i); }, meio = [em(N / 4), em(3 * N / 4)], lado = [0, em(N / 2), s[N]];
+    return s.map((x, k) => {
+      const f = k <= N / 2 ? 0 : 1, c = meio[f], fim = x < c ? lado[f] : lado[f + 1], S = Math.abs(fim - c), q = clamp((x - c) / (fim - c), 0, 1), Q = QUARTO * wT;
+      return 0.25 + 0.5 * f + (x < c ? -0.25 : 0.25) * Math.min(1, q * S / Q + Math.max(0, 1 - S / Q) * q ** 9);
+    });
+  };
   const solta = (t) => (u) => lerp(barra(u), 1.25, t);
   if (!lod) {
     // Barriga: a pele que aparece quando a camisa sobe.
-    const M = K(0, 28), pele = [], q = [], cintura = (y) => chain([[0.99, [body, 1]], [1.03, [waist, 1]], [1.09, [waist, 0.5, spine, 0.5]], [1.15, [spine, 1]]], y);
-    for (const y of range(0.985, 1.25, K(0, 9))) { const v = prof(BARRIGA, y, q); pele.push({ p: ring(M, [v[3], Y(y), 0], AX, AZ, v[0] * wX, v[1] * wX, v[2] * wT, v[2] * wT, 2.3), v: 0.5, rect: R.skin, w: cintura(y), ao: 0.7, fundo: 0.03 }); }
+    const M = K(0, 28), pele = [], q = [];
+    for (const y of range(0.985, 1.25, K(0, 9))) { const v = prof(BARRIGA, y, q); pele.push({ p: ring(M, [v[3], Y(y), 0], AX, AZ, v[0] * wX, v[1] * wX, v[2] * wT, v[2] * wT, 2.3), v: 0.5, rect: R.skin, w: costas(y), ao: 0.7, fundo: 0.03 }); }
     g.tube(pele, M);
   }
   const rings = [], sub = (h) => (u) => barra(u) + h;
@@ -268,20 +320,24 @@ export function* torso(g, C) {
   for (const h of lod ? [0.10] : [0.24, 0.16, 0.09, 0.03]) rings.push({ p: tr(sub(h), 0.005), v: 0.5, rect: at.inner, w: wTorso, cls: clsT, ao: 0.62 - 1.2 * h, pn: pn(-1), fundo: 0.01 });
   const boca = tr(sub(0), 0.004);
   rings.push({ p: boca, v: 0, rect: at.inner, w: wTorso, cls: clsT, ao: 0.62, pn: pn(-1) });
-  rings.push({ p: boca, v: 0, vs: cima && heights(boca), rect: at.torso, w: wTorso, brk: true, cls: clsT, ao: aoT, pn: pn(1) });
+  rings.push({ p: boca, v: 0, vs: cima && heights(boca), ut: larguras(boca), rect: at.torso, w: wTorso, brk: true, cls: clsT, ao: aoT, pn: pn(1) });
   const nT = (x, y0, z, o) => { const k = smooth(1.25, 1.33, yOf(y0)) * smooth(0.04, 0.09, Math.abs(z)); if (k > 0) SH.normal(x, y0, z, o); return k; };
   // (O alto do ombro é quase deitado: anéis juntos.)
-  const ys = [...range(0, 1, K(6, 24)).map(solta), ...(lod ? [1.32, 1.39, 1.43, 1.46, 1.49, 1.515, TOPO] : [...range(1.25, 1.45, K(0, 14)).slice(1), ...range(1.45, TOPO, K(0, 22)).slice(1)])];
-  for (const [i, y] of ys.entries()) { if (i % 8 === 7) yield; const p = tr(y, 0); rings.push({ p, vs: heights(p), rect: at.torso, w: wTorso, cls: clsT, ao: aoT, nrm: nT, seam: SH.seam(-1), tuck: !lod, pn: pn(1) }); }
+  // A boca da gola desce na frente: os anéis de cima vão se inclinando até ela.
+  const desce = (u) => (cima || L.suit ? 0 : 0.016 * Math.max(0, Math.sin(2 * Math.PI * u)) ** 1.6), topo = (h) => { const t = smooth(1.44, TOPO, h); return t > 0 ? (u) => h - desce(u) * t : h; };
+  const ys = [...range(0, 1, K(6, 24)).map(solta), ...(lod ? [1.32, 1.39, 1.43, 1.46, 1.49, 1.515, TOPO] : [...range(1.25, 1.45, K(0, 14)).slice(1), ...range(1.45, TOPO, K(0, 22)).slice(1)]).map(topo)];
+  for (const [i, y] of ys.entries()) { if (i % 8 === 7) yield; const p = tr(y, 0); rings.push({ p, vs: heights(p), ut: larguras(p), rect: at.torso, w: wTorso, cls: clsT, ao: aoT, nrm: nT, seam: SH.seam(-1), tuck: !lod, pn: pn(1) }); }
   // Gola: sobe um pouco e dobra para dentro do pescoço.
   const col = (y, rx, rz, cx = -0.01) => ring(N, [cx, Y(y), 0], AX, AZ, rx * wN, rx * wN, rz * wN, rz * wN);
   const gola = cima ? R.skin : R.trim;
-  rings.push({ p: tr(TOPO, 0), v: 0, rect: gola, w: [spine, 1], brk: true });
-  if (L.suit) for (const [y, rx, rz] of [[1.572, 0.064, 0.069], [1.600, 0.062, 0.064], [1.604, 0.059, 0.061]]) rings.push({ p: col(y, rx, rz, -0.012), v: 0.6, rect: R.trim, w: [spine, 1] }); // gola alta
+  // (A malha canelada repete em volta, indo e voltando longe da beira do desenho: de longe a tinta do vizinho vazaria.)
+  const canela = Array.from({ length: N + 1 }, (_, k) => [0.125, 0.5, 0.875, 0.5][k % 4]), boca1 = tr(topo(TOPO), 0);
+  if (cima || L.suit) rings.push({ p: boca1, v: 0, rect: gola, w: [spine, 1], brk: true, ut: cima ? null : canela });
+  if (L.suit) for (const [y, rx, rz] of [[1.572, 0.064, 0.069], [1.600, 0.062, 0.064], [1.604, 0.059, 0.061]]) rings.push({ p: col(y, rx, rz, -0.012), v: 0.6, rect: R.trim, w: [spine, 1], ut: canela }); // gola alta
   else if (cima) {
     // Na rua a gola é outra peça e o decote mostra a pele. Ela gira com o pescoço e leva a mesma
     // sombra do queixo: virando o rosto, não aparece emenda.
-    const yC = Y(HEAD_Y), D = decote(C), cols = Array.from({ length: N + 1 }, (_, i) => D(i / N)), anelP = (k) => Float32Array.from(cols.flatMap((c) => c(k)));
+    const yC = C.YC, D = decote(C), cols = Array.from({ length: N + 1 }, (_, i) => D(i / N)), anelP = (k) => Float32Array.from(cols.flatMap((c) => c(k)));
     const preso = (k) => (i, u, x, y) => { const t = headWeight(x - HEAD_X, y - yC), n = k * (t > 0.5 ? 2 - 2 * t : 2 * t), h = k * Math.max(0, 2 * t - 1); return [spine, 1 - n - h, BI.neck, n, BI.head, h]; };
     const cx = -0.010, fundo = 0.010; // (fundo: o recuo do pescoço, PESCOCO em sombreador.js)
     for (const k of lod ? [0.6, 1] : [0.2, 0.4, 0.6, 0.8, 1]) {
@@ -291,8 +347,18 @@ export function* torso(g, C) {
     }
     rings.push({ p: anelP(2), v: 1, rect: gola, w: preso(1), fundo });
   }
-  else rings.push({ p: col(1.563, 0.061, 0.068), v: 0.6, rect: gola, w: [spine, 1] });
-  if (!cima) rings.push({ p: col(1.556, 0.046, 0.051), v: 1, rect: gola, w: [spine, 1], ao: 0.7 });
+  else {
+    // Gola de jogo: uma tira canelada de 2 cm costurada na boca, com barriga, borda redonda e avesso,
+    // que se apoia no pescoço (o contorno dele, com folga). GOLA: do pano ao pescoço, para fora, para cima.
+    const yC = C.YC, fim = [];
+    for (let k = 0; k <= N; k++) { const y = boca1[k * 3 + 1] + 0.0165, q = noPescoco(y - yC, Math.PI / 2 - 2 * Math.PI * k / N, 0.9 * C.b, -0.0032); fim.push([q[0] + HEAD_X, y, q[2]]); }
+    for (const [i, [t, f, a, v, ao]] of (lod ? GOLA.filter((x) => x[5]) : GOLA).entries()) {
+      const p = new Float32Array((N + 1) * 3);
+      for (let k = 0; k <= N; k++) { const w = Math.PI / 2 - 2 * Math.PI * k / N, q = fim[k]; for (let c = 0; c < 3; c++) p[k * 3 + c] = lerp(boca1[k * 3 + c], q[c], t) + (c === 1 ? a : f * (c ? Math.sin(w) : Math.cos(w))); }
+      rings.push({ p, v, rect: gola, w: [spine, 1], brk: !i, ao, ut: canela });
+    }
+  }
+  if (L.suit) rings.push({ p: col(1.556, 0.046, 0.051), v: 1, rect: gola, w: [spine, 1], ao: 0.7, ut: canela });
   yield* g.tubo(rings, N);
 }
 

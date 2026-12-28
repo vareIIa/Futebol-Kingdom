@@ -4,11 +4,19 @@
 //
 // Só observa (não sorteia nem muda a simulação). A partida chama tick() no fim
 // de cada passo; os nomes dos lances são os eventos que a simulação já emite.
+import { Math } from '../core/mat.js';
 import { RATING as RT } from '../config.js';
 
 // Grupo da função para o peso de cada lance na nota: goleiro, defesa, meio, ataque.
 export const GROUP = { GK: 0, DF: 1, MF: 2, FW: 3 };
 const ON = ['shots', 'onTarget', 'passes', 'passesOk', 'keyPasses', 'tackles', 'interceptions', 'dribbles', 'saves', 'goals', 'assists'];
+
+// Na quadra: o peso de um lance comum e o de um raro (gol), pelo que o jogo deve durar. O jogo da
+// carreira que sai na conta usa o mesmo (career/quadra.js).
+export function pesosDaQuadra({ ritmo, lados }, gols, tempo) {
+  const T = gols ? Math.min(tempo, gols * ritmo * 1.6) : tempo;
+  return [RT.quadra.lance * lados / T, Math.min(1, RT.quadra.gol / (T / ritmo / 2))];
+}
 
 export class Ledger {
   constructor(m) {
@@ -23,7 +31,9 @@ export class Ledger {
     this.kickSeq = m.kickSeq || 0;
     this.owner = null;
     this.duelKey = ''; this.duelT = -9;
-    this.v = RT.ref / m.duration; // peso dos lances comuns nesta duração
+    // Peso dos lances comuns e dos raros (gols) nesta partida.
+    this.v = RT.ref / m.duration; this.raro = Math.pow(this.v, RT.rareK);
+    if (m.rua) [this.v, this.raro] = pesosDaQuadra(m.campo, m.regra.gols, m.duration);
   }
 
   open(p) {
@@ -43,13 +53,14 @@ export class Ledger {
     this.log('sub', p.team, outId, { inId: p.pid });
   }
 
-  log(type, team, id, more = {}) { this.events.push({ min: this.m.minute(), type, team, id, ...more }); }
+  // Na quadra vai também o segundo do lance (s), porque o minuto diz pouco num jogo de três.
+  log(type, team, id, more = {}) { this.events.push({ min: this.m.minute(), ...(this.m.rua ? { s: this.m.time } : null), type, team, id, ...more }); }
 
   // Soma (ou tira) na nota pelo lance, com o peso da função. text: o motivo, para a tela.
   rate(p, kind, k = 1) {
     if (!p) return;
     const r = this.now[p.id], w = RT[kind];
-    const v = RT.fixed.includes(kind) ? 1 : RT.rare.includes(kind) ? this.v ** RT.rareK : p === this.m.soloPlayer() ? this.v * RT.solo : this.v;
+    const v = RT.fixed.includes(kind) ? 1 : RT.rare.includes(kind) ? this.raro : p.hum && p.hum.lock ? this.v * RT.solo : this.v;
     let d = (Array.isArray(w) ? w[r.group] : w) * k * v;
     // Repetir o mesmo lance vale cada vez menos (vinte desarmes não fazem um dez).
     if (d > 0 && RT.fade[kind]) { const n = r.times[kind] = (r.times[kind] || 0) + 1, f = RT.fade[kind] / v; d *= f / (f + n - 1); }
@@ -71,7 +82,7 @@ export class Ledger {
   // from: primeiro evento deste passo em m.events.
   tick(dt, from) {
     const m = this.m;
-    if (m.phase === 'play') {
+    if (m.phase === 'play' && !m.saida) {
       const t = m.possessionTeam();
       if (t >= 0) this.poss[t]++;
       for (const p of m.players) if (!p.sentOff) this.now[p.id].distance += p.speed * dt;
@@ -201,21 +212,22 @@ export class Ledger {
       if (!s || s.p !== p) { r.shots++; r.onTarget++; } else if (!s.on) { r.onTarget++; }
       const by = s && s.p === p ? s.by : this.fed && this.fed.to === p ? this.fed.from : null;
       if (by) { this.now[by.id].assists++; this.rate(by, 'assist'); }
-      this.log('goal', e.team, p.pid, { assist: by ? by.pid : null });
+      this.log('goal', e.team, p.pid, { assist: by ? by.pid : null, ...(e.vale > 1 ? { vale: e.vale } : null) });
     } else {
       if (p) this.rate(p, 'ownGoal');
-      this.log('own', e.team, p ? p.pid : null);
+      this.log('own', e.team, p ? p.pid : null, e.vale > 1 ? { vale: e.vale } : {});
     }
     this.pass = null; this.fed = null; this.shot = null;
   }
 
-  // Apito final: jogo sem sofrer gol e resultado entram na nota de quem jogou meia partida.
+  // Apito final: jogo sem sofrer gol e resultado entram na nota de quem jogou meia partida (na
+  // quadra não há troca: todos).
   close() {
     const m = this.m;
     for (const T of [0, 1]) {
       const diff = Math.sign(m.score[T] - m.score[1 - T]);
       for (const r of this.people[T]) {
-        if (this.minutesOf(r) < 45) continue;
+        if (!m.rua && this.minutesOf(r) < 45) continue;
         if (!r.conceded) r.score += RT.cleanSheet[r.group];
         r.score += diff > 0 ? RT.win : diff < 0 ? RT.loss : 0;
       }

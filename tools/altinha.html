@@ -26,7 +26,7 @@ function robo(R, { sigma = 0.055, atraso = 0, troca = 0.02, lapso = 0.006, seed 
 }
 function uma(o = {}) {
   const R = new Roda({ seed: o.seed || 1 }), p = robo(R, o); for (let i = 0; i < 90; i++) R.passo(DT); R.comeca(); const t0 = R.t; let i = 0; while (R.fase !== 'fim' && i++ < 60 * 1500) { p(); R.passo(DT); R.sinais.length = 0; }
-  return { melhor: R.melhor, series: R.series.map((s) => s.n), motivos: R.series.map((s) => s.motivo), t: Math.round(R.t - t0), certos: Math.round((100 * R.certos) / Math.max(1, R.dados)), vies: +R.vies.toFixed(3), bpm: R.bpm };
+  return { melhor: R.melhor, series: R.series.map((s) => s.n), motivos: R.series.map((s) => s.motivo), t: Math.round(R.t - t0), certos: Math.round((100 * R.pessoas[0].certos) / Math.max(1, R.pessoas[0].dados)), vies: +R.pessoas[0].vies.toFixed(3), bpm: R.bpm };
 }
 const TIPOS = { 'nunca jogou': { sigma: 0.095, atraso: 0.02, troca: 0.06, lapso: 0.03 }, 'começando': { sigma: 0.075, atraso: 0.02, troca: 0.035, lapso: 0.012 }, 'comum': { sigma: 0.055, atraso: 0.015, troca: 0.02, lapso: 0.005 }, 'bom': { sigma: 0.042, atraso: 0.01, troca: 0.01, lapso: 0.002 }, 'fera': { sigma: 0.03, atraso: 0, troca: 0.004, lapso: 0.001 }, 'TV que atrasa 60 ms': { sigma: 0.055, atraso: 0.075, troca: 0.02, lapso: 0.005 } };
 function turma(n = 60) {

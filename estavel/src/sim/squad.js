@@ -4,6 +4,7 @@
 // Convenção das vagas, que a IA usa: 0 goleiro; 9 e 10 os dois mais adiantados
 // (o 9 dá a saída); 5 e 8 os abertos (pontas, alas ou meias abertos, que fazem
 // o desmarque pelos lados); 6 e 7 o meio central.
+import { Math } from '../core/mat.js';
 import { TEAMS } from '../config.js';
 import { FORMATION_442 } from './player.js';
 
@@ -36,7 +37,26 @@ export const FORMATIONS = {
     S('FW', 0.2, 0), S('MF', -0.32, 0.2)],
 };
 
-export const formationOf = (name) => FORMATIONS[String(name || '').trim()] || FORMATION_442;
+// Quadra (campos.js, lados): o lugar de cada um pelo tamanho do time. Quem defende por último
+// vem primeiro; sem goleiro, é ele que fica entre a bola e o gol.
+export const QUADRA = {
+  q5: [GK, S('DF', -0.55, 0), S('MF', -0.14, -0.6), S('MF', -0.14, 0.6), S('FW', 0.3, 0)],
+  q4: [GK, S('DF', -0.5, 0), S('MF', -0.05, -0.5), S('FW', 0.2, 0.45)],
+  q3: [S('DF', -0.55, 0), S('MF', -0.08, -0.5), S('FW', 0.14, 0.5)],
+  q2: [S('MF', -0.5, 0), S('FW', 0.05, 0.1)],
+  q1: [S('FW', -0.35, 0)],
+};
+// Dos onze do clube, quem vai para a quadra (vagas da formação, na ordem de QUADRA).
+const VAO = { q5: [0, 3, 5, 8, 9], q4: [0, 3, 6, 9], q3: [3, 6, 9], q2: [6, 9], q1: [9] };
+
+export const formationOf = (name) => { const n = String(name || '').trim(); return FORMATIONS[n] || QUADRA[n] || FORMATION_442; };
+
+// O time que joga na quadra: a formação dela e, de quem o clube tem, os que vão. Quem já chega
+// com o elenco do tamanho certo (a tela escolheu) fica como está.
+export function paraQuadra(T, lados) {
+  const formation = `q${lados}`, vao = VAO[formation], so = (L) => (L && L.length > lados ? vao.map((i) => L[i]) : L);
+  return { ...T, formation, de: T.formation, vao, names: so(T.names), squad: so(T.squad), bench: [] };
+}
 
 // Função de cada vaga em campo, que a IA sem a bola usa (tactics.js):
 //   GK goleiro · CB zagueiro · FB lateral (linha de quatro, ou ala da linha de cinco)

@@ -31,6 +31,7 @@ const KEYS = {
   pause: ['Escape'], // pausa (Start/Enter também pausam durante o jogo)
   // Modificadores de chute, segurados junto com o chute.
   chip: ['KeyP'], finesse: ['KeyO'],
+  moral: ['KeyF'], // bola quente, nas quadras (sim/rua.js)
   // Menus: Enter confirma (além de ser o Start); Backspace volta (Esc já volta pela pausa).
   ok: ['Enter', 'NumpadEnter'], back: ['Backspace'],
   // Só dos menus: botões da esquerda e de cima, abas, página e chegar perto do boneco.
@@ -51,7 +52,7 @@ const CUE_SPOIL = ['pass', 'shoot', 'lob', 'through', 'skill'];
 
 // Ações lógicas. 'switch' existe só no controle (LB); no teclado L faz as duas coisas.
 // 'ok' e 'back' só servem aos menus: no controle são o botão de baixo e o da direita.
-const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'ok', 'back',
+const ACTIONS = ['pass', 'shoot', 'lob', 'through', 'skill', 'close', 'sprint', 'start', 'switch', 'pause', 'chip', 'finesse', 'moral', 'ok', 'back',
   'menuWest', 'menuNorth', 'tabPrev', 'tabNext', 'pagePrev', 'pageNext', 'menuZoom'];
 // Uma tecla pode servir a mais de uma ação (Enter é Start no jogo e confirma no menu).
 const KEY_ACTION = {};
@@ -111,7 +112,7 @@ const PROFILES = {
 // senão segurar RB para chutar dispararia uma pedalada antes.
 const BIND = {
   pass: 'south', shoot: 'east', lob: 'west', through: 'north',
-  switch: 'l1', chip: 'l1', finesse: 'r1', start: 'start', pause: 'select',
+  switch: 'l1', chip: 'l1', finesse: 'r1', moral: 'r3', start: 'start', pause: 'select',
   ok: 'south', back: 'east',
   menuWest: 'west', menuNorth: 'north', tabPrev: 'l1', tabNext: 'r1', menuZoom: 'r3',
 };
@@ -476,6 +477,7 @@ export class Input {
       closeHeld: h.close,
       startPressed: p.start,
       switchPressed: p.switch,
+      moralPressed: p.moral,
       pausePressed: p.pause, // Esc ou Select/View/Share: abre e fecha a pausa
       chipHeld: h.chip,       // cavadinha: P / LB segurado junto com o chute
       finesseHeld: h.finesse, // chute colocado: O / RB segurado junto com o chute

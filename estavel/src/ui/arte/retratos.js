@@ -45,6 +45,15 @@ const RETRATOS = {
     const p = T.caminho('M130 130 Q130 48 200 48 Q270 48 270 130 V202 Q270 276 200 276 Q130 276 130 202 Z', m); T.dentro(p, () => { for (let i = 0; i < 6; i++) T.ret(120, 72 + i * 17, 160, 7, 0x5b626b); for (const x of [160, 197, 234]) T.ret(x, 48, 7, 116, m); T.ret(120, 216, 160, 80, 0x8b929b); volume(T, p, m, 130, 48, 140, 230); });
     T.ret(118, 168, 164, 44, NOITE); T.meio('AM 740', 134, 176, 132, 28, 0xf4c51f);
   },
+  // Boné desbotado de tanto domingo, em cima do caderno de três linhas.
+  olheiro(T) {
+    const f = 0xc9a45c, b = 0x77704a, esc = T.mistura(b, NOITE, 0.4); fundo(T, f); sombra(T, 210, 338, 164, 26, f);
+    gira(T, 230, 268, 0.07, () => { T.ret(-124, -20, 262, 116, T.mistura(f, NOITE, 0.4)); T.ret(-132, -30, 262, 116, OSSO); for (let i = 0; i < 9; i++) linha(T, `M${-116 + i * 29} -38 v18`, NOITE, 6); for (let i = 0; i < 3; i++) { linha(T, `M-84 ${22 + i * 24} H${[92, 40, 66][i]}`, 0x2456b8, 6); linha(T, `M-116 ${20 + i * 24} l8 8 l14 -18`, 0xb3261e, 6); } });
+    const p = T.caminho('M92 214 C88 112 142 62 208 62 C276 62 326 112 324 208 Q208 178 92 214 Z', b); volume(T, p, b, 92, 62, 234, 152); linha(T, 'M208 62 Q166 118 160 196 M208 62 Q252 118 258 194', esc, 5); T.circ(208, 60, 12, esc);
+    T.oval(208, 138, 39, 35, 0xcfc4a0); bola(T, 208, 138, 27, OSSO);
+    const aba = T.caminho('M74 214 Q208 166 342 208 Q378 230 374 266 Q300 222 204 230 Q112 234 42 270 Q38 234 74 214 Z', esc); T.reticula(40, 170, 338, 100, NOITE, (u, v) => (v - 0.3) * 0.7, { passo: 11, dentro: aba }); linha(T, 'M78 222 Q208 178 338 216', T.mistura(b, OSSO, 0.35), 4);
+    gira(T, 356, 314, 0.9, () => { T.ret(-9, -74, 18, 112, 0xe0a92e); T.forma([[-9, 38], [9, 38], [0, 62]], OSSO); T.ret(-9, -74, 18, 18, 0xe2472f); });
+  },
   // Número de peneira preso com alfinete, e o pastel que salvou o dia.
   binho(T) {
     fundo(T, 0x3b6fc4);

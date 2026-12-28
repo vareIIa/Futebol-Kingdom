@@ -6,6 +6,7 @@ import { makePlayer, fitOverall, refresh, fairWage, nice, valueOf } from './play
 import { rollStaff } from './names.js';
 import { STYLES } from './lineup.js';
 import { setCaps } from './finance.js';
+import { ehGente } from './duo.js';
 
 export const START_YEAR = 2027;
 
@@ -52,11 +53,10 @@ export function signDefault(c, r, p, years = int(r, 1, 3)) {
 // Papel no elenco pela ordem de nota: é o que a máquina promete a cada um.
 export function setRoles(c, clubId) {
   const list = squadOf(c, clubId).sort((a, b) => b.ovr - a.ovr);
-  const me = c.me && c.me.id;
-  list.forEach((p, i) => { if (p.id !== me) p.role = c.year - p.born <= 20 && i > 10 ? 'promessa' : i < 3 ? 'estrela' : i < 11 ? 'titular' : i < 18 ? 'rodizio' : 'reserva'; });
+  list.forEach((p, i) => { if (!ehGente(c, p.id)) p.role = c.year - p.born <= 20 && i > 10 ? 'promessa' : i < 3 ? 'estrela' : i < 11 ? 'titular' : i < 18 ? 'rodizio' : 'reserva'; });
   const k = c.clubs[clubId];
   if (!k.captain || !c.players[k.captain] || c.players[k.captain].club !== clubId) {
-    const best = list.filter((p) => p.pos !== 'GOL' && p.id !== me).slice(0, 14)
+    const best = list.filter((p) => p.pos !== 'GOL' && !ehGente(c, p.id)).slice(0, 14)
       .sort((a, b) => (b.per === 'lider') * 6 + (c.year - b.born) - (a.per === 'lider') * 6 - (c.year - a.born) || (a.id < b.id ? -1 : 1))[0];
     k.captain = best ? best.id : null;
   }

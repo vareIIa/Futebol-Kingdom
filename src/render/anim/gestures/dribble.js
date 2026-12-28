@@ -35,7 +35,7 @@ export const DRIBBLES = {
         nod: [[-0.1, -0.3], [0, -0.42], [0.2, -0.22], [0.3, -0.15]],
         shL: [[-0.1, 0.1], [0, 0.72], [0.12, 0.45], [0.3, 0.15]],
         shR: [[-0.1, 0], [0, -0.5], [0.12, -0.25], [0.3, 0]],
-        abd: [[-0.1, 0.2], [0, 0.52], [0.3, 0.25]],
+        abd: [[-0.1, 0.15], [0, 0.35], [0.3, 0.18]],
         elL: [[-0.1, 0.7], [0, 0.85], [0.3, 0.8]], elR: [[-0.1, 0.7], [0, 0.9], [0.3, 0.8]],
       } },
     // Com a parte de fora do pé do lado do corte: ângulo aberto ou devagar. Mais
@@ -52,7 +52,7 @@ export const DRIBBLES = {
         nod: [[-0.1, -0.3], [0, -0.38], [0.3, -0.18]],
         shL: [[-0.1, 0.1], [0.02, 0.45], [0.3, 0.12]],
         shR: [[-0.1, 0], [0.02, -0.3], [0.3, 0]],
-        abd: [[-0.1, 0.2], [0.02, 0.4], [0.3, 0.22]],
+        abd: [[-0.1, 0.15], [0.02, 0.27], [0.3, 0.16]],
         elL: [[-0.1, 0.7], [0.3, 0.8]], elR: [[-0.1, 0.7], [0.3, 0.8]],
       } },
   },
@@ -74,7 +74,7 @@ export const DRIBBLES = {
         nod: [[-0.2, -0.3], [0, -0.42], [0.22, -0.15], [0.4, -0.1]],
         shL: [[-0.2, 0.15], [-0.02, 0.6], [0.15, 0.2], [0.3, 0.35], [0.4, 0.1]],
         shR: [[-0.2, 0], [-0.02, -0.4], [0.15, 0.1], [0.3, -0.2], [0.4, 0]],
-        abd: [[-0.2, 0.25], [0, 0.55], [0.2, 0.45], [0.4, 0.2]],
+        abd: [[-0.2, 0.18], [0, 0.37], [0.2, 0.3], [0.4, 0.15]],
         elL: [[-0.2, 0.7], [0, 0.95], [0.4, 0.8]], elR: [[-0.2, 0.7], [0, 0.95], [0.4, 0.8]],
       } },
     // Finta de corpo: em velocidade a bola segue rolando e não dá tempo de passar a
@@ -94,7 +94,7 @@ export const DRIBBLES = {
         nod: [[-0.2, -0.2], [0, -0.3], [0.4, -0.1]],
         shL: [[-0.2, 0.2], [-0.05, 0.62], [0.15, -0.2], [0.4, 0.1]],
         shR: [[-0.2, 0], [-0.05, -0.42], [0.15, 0.62], [0.4, 0.1]],
-        abd: [[-0.2, 0.2], [-0.05, 0.55], [0.4, 0.25]],
+        abd: [[-0.2, 0.15], [-0.05, 0.37], [0.4, 0.18]],
         elL: [[-0.2, 0.9], [0.4, 1.0]], elR: [[-0.2, 0.9], [0.4, 1.0]],
       } },
   },
@@ -110,7 +110,7 @@ export const DRIBBLES = {
         roll: [[-0.13, 0], [0, -0.08], [0.2, 0.06], [0.45, 0]],
       },
       set: {
-        abd: [[-0.13, 0.3], [0, 0.7], [0.3, 0.65], [0.45, 0.3]],
+        abd: [[-0.13, 0.21], [0, 0.46], [0.3, 0.43], [0.45, 0.21]],
         shL: [[-0.13, 0.1], [0.05, 0.4], [0.3, 0.1], [0.45, 0.1]],
         shR: [[-0.13, 0.1], [0.05, -0.2], [0.3, 0.35], [0.45, 0.1]],
         elL: [[-0.13, 0.6], [0.45, 0.7]], elR: [[-0.13, 0.6], [0.45, 0.7]],
@@ -123,13 +123,13 @@ export const DRIBBLES = {
 function pick(kind, p, sp) {
   if (kind === 'cut') {
     const rel = Math.abs(angleDiff(p.facing, Math.atan2(p.adz, p.adx)));
-    return sp > 4.5 || rel > 1.25 ? ['inside', clamp(0.8 + sp / 20, 0.85, 1.2)] : ['outside', 1];
+    return sp > 4.1 || rel > 1.25 ? ['inside', clamp(0.8 + sp / 20, 0.85, 1.2)] : ['outside', 1];
   }
   if (kind === 'stepover') {
-    if (sp > 6) return ['body', 1];
+    if (sp > 5.5) return ['body', 1];
     return ['classic', clamp(1.12 - sp / 14, 0.85, 1.1)]; // parado, o gesto é mais amplo
   }
-  return ['roulette', sp > 5 ? 1.2 : 1];
+  return ['roulette', sp > 4.5 ? 1.2 : 1];
 }
 
 // Detecta o começo de um drible e roda a linha do tempo dele.
@@ -173,7 +173,7 @@ function armaDrible(v, t, hasBall, dt) {
   const w = mola(A.w, E ? 1 : 0, E ? 32 : 14, 1, dt), l = mola(A.l, E ? A.lado : 0, E ? 32 : 14, 1, dt);
   // (Na pose de base também: a mistura das camadas, calma na corrida, o atrasaria 0,1 s.)
   for (const P of [t, v.loco]) {
-    P.drop += 0.075 * w; P.lean -= 0.05 * w; P.nod -= 0.15 * w; P.abd += 0.2 * w; P.elL += 0.15 * w; P.elR += 0.15 * w;
+    P.drop += 0.055 * w; P.lean -= 0.05 * w; P.nod -= 0.15 * w; P.abd += 0.12 * w; P.elL += 0.15 * w; P.elR += 0.15 * w;
     P.head += 0.42 * l; P.twist -= 0.26 * l; P.sway += 0.07 * l; P.shift += 0.02 * l;
   }
 }
@@ -186,13 +186,12 @@ export function carryPose(v, t, hasBall, dt) {
   v.closeW = (v.closeW || 0) + ((p.close && !gk ? 1 : 0) - (v.closeW || 0)) * (1 - Math.exp(-8 * dt));
   if (v.closeW > 0.005) {
     const w = v.closeW;
-    t.lean -= 0.1 * w; t.abd += (0.32 - t.abd) * w; t.elL += 0.3 * w; t.elR += 0.3 * w;
+    t.lean -= 0.07 * w; t.abd += (0.2 - t.abd) * w; t.elL += 0.25 * w; t.elR += 0.25 * w;
   }
   if (hasBall && !gk) {
-    // Conduzindo: braços mais abertos e cotovelos mais dobrados para equilibrar
-    // (mais quanto mais rápido).
+    // Conduzindo: braços só um pouco mais abertos, para equilibrar.
     const fastC = smooth(2, 6, v.sp);
-    t.abd += 0.1 + 0.08 * fastC; t.lean -= 0.04; t.elL += 0.12 * fastC; t.elR += 0.12 * fastC;
+    t.abd += 0.035 + 0.035 * fastC; t.lean -= 0.015; t.elL += 0.05 * fastC; t.elR += 0.05 * fastC;
     const k = (r) => 1 - Math.exp(-r * dt), N = p.action === 'none' ? p.tp : null;
     // Quanto falta para o próximo toque e quanto já passou do último (s).
     const tc = N ? (N.n - v.alpha) * SIM_DT : 9, age = p.touchT > 0 ? PLAYER.touchAnim - p.touchT + v.alpha * SIM_DT : 9;
@@ -202,9 +201,9 @@ export function carryPose(v, t, hasBall, dt) {
     const want = Math.max(age < 0.08 ? 1 : 0, smooth(0.24, 0.12, tc), p.close || p.shield ? 0.75 : 0);
     v.lookD = (v.lookD ?? 1) + (want - (v.lookD ?? 1)) * k(want > (v.lookD ?? 1) ? 12 : 6);
     const nT = -0.06 - 0.34 * v.lookD;
-    if (v.lookN === undefined || !(dt > 0)) { v.lookN = nT; v.lookV = 0; }
-    v.lookV += (100 * (nT - v.lookN) - 20 * v.lookV) * dt; v.lookN += v.lookV * dt;
-    t.nod += v.lookN;
+    // (Mola exata: a conta de passo em passo estourava num quadro lento, e a cabeça ficava girando solta.)
+    if (!v.lookN || !(dt > 0)) v.lookN = { x: nT, v: 0 };
+    t.nod += mola(v.lookN, nT, 10, 1, dt);
     // Cabeça levantada: olha um lado e o outro (cada um no seu ritmo).
     t.head += (1 - v.lookD) * 0.32 * Math.sin(v.clock * 1.3 + (p.id % 5));
     // Corpo junto com o toque: antes dele o peso passa para o pé de apoio (o
@@ -212,11 +211,11 @@ export function carryPose(v, t, hasBall, dt) {
     // oposto vem à frente; depois o corpo sobe e a passada segue. Suavizado aqui:
     // os toques vêm de um pé e do outro.
     const near = N && tc < 0.2 && tc < age ? smooth(0.2, 0.02, tc) : 0, hit = age < 0.16 ? 1 - smooth(0.03, 0.16, age) : 0;
-    const w = Math.max(near, hit), sgT = (near > hit ? N.foot : p.touchSide) ? 1 : -1, fast = smooth(5, 7.5, v.sp);
+    const w = Math.max(near, hit), sgT = (near > hit ? N.foot : p.touchSide) ? 1 : -1, fast = smooth(4.4, 7, v.sp);
     v.toqW = (v.toqW || 0) + (w - (v.toqW || 0)) * k(18);
     v.toqS = (v.toqS || 0) + (sgT * w - (v.toqS || 0)) * k(18);
     t.drop += 0.022 * v.toqW; t.shift -= 0.016 * v.toqS; t.sway += 0.03 * v.toqS;
-    t.twist += (0.07 + 0.05 * fast) * v.toqS; t.lean -= (0.03 + 0.04 * fast) * v.toqW;
+    t.twist += (0.07 + 0.05 * fast) * v.toqS; t.lean -= (0.02 + 0.025 * fast) * v.toqW;
     // Virada: o comando já aponta para o lado novo e o corpo ainda não virou: com a bola
     // ele também baixa e abre os braços. (Olhar, ombros e a deitada: upper.js.)
     const yaw = lerpAngle(p.pFacing, p.facing, v.alpha), tvs = Math.hypot(p.tvx, p.tvz);
@@ -224,8 +223,8 @@ export function carryPose(v, t, hasBall, dt) {
     const tW = clamp(wa / 1.2, -1, 1) * smooth(0.25, 0.7, Math.abs(wa));
     v.turnW = (v.turnW || 0) + (tW - (v.turnW || 0)) * k(Math.abs(tW) > Math.abs(v.turnW || 0) ? 16 : 9);
     const aq = Math.abs(v.turnW);
-    t.drop += 0.055 * aq; t.abd += 0.12 * aq;
-  } else v.lookD = undefined;
+    t.drop += 0.02 * aq; t.abd += 0.07 * aq; // (o quadril já baixou com a força das pernas: locomotion.js)
+  } else v.lookD = v.lookN = undefined;
   armaDrible(v, t, hasBall, dt);
   dribbleGesture(v, t, hasBall, dt);
   if (p.action === 'skill' && p.skill === 'spin' && hasBall) {

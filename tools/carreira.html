@@ -4,7 +4,7 @@
 <title>Carreira: testes e modo texto</title>
 <!--
   tools/carreira.html?teste            roda a suíte; resultado em window.__result
-  tools/carreira.html?teste&so=igual   roda só as provas citadas (separadas por vírgula)
+  tools/carreira.html?teste&so=igual   roda só as provas citadas (separadas por vírgula); so=rua, a fase do bairro
   tools/carreira.html?teste&texto      joga uma carreira em texto (botões, ou T.go(n) no console)
 -->
 <style>
@@ -32,6 +32,7 @@ import { MIN_SQUAD, MAX_SQUAD, MIN_GK } from '../src/career/market.js';
 import { newWorld } from '../src/career/flow.js';
 import { budgetOf } from '../src/career/finance.js';
 import { sideOf, buildSpec, runSim } from '../src/career/match.js';
+import { horaDe } from '../src/data/campos.js';
 import { Match, IDLE_INPUT } from '../src/sim/match.js';
 import { Stats } from '../src/ui/stats.js';
 import { soloBot } from './partida.js';
@@ -61,6 +62,7 @@ function scan(o, path = '', acc = []) {
 }
 
 const CHAR = (n) => ({ first: 'Davi', last: 'Moreira', nick: 'Davizinho', pos: ['ATA', 'MEI', 'ZAG', 'PE', 'MC', 'LD', 'VOL'][n % 7], foot: n % 3 ? 'R' : 'L', height: 1.8, number: 9 + (n % 20), celebration: 'aviao' });
+const RUA = { comeco: 'rua', coracao: 'mare' };
 const begin = (mode, seed, extra = {}) => (mode === 'player' ? K.newCareer({ mode, seed, player: { ...CHAR(seed), ...extra } }) : K.newCareer({ mode, seed, manager: { first: 'Professor', last: 'Teste' }, clubId: TEAMS[seed % 20].id, ...extra }));
 
 // ---------- conferências ----------
@@ -261,7 +263,7 @@ const TESTS = {
     const N = +(Q.get('anos') || 30), S = stats(), ev = {}, save = {};
     for (const mode of ['player', 'manager']) {
       const r = rngFrom(hash('caos', mode)), money = [], wages = [], top = [], kinds = {};
-      let c = begin(mode, mode === 'player' ? 21 : 34), seasons = 0, steps = 0, spent = 0, careers = 1, lastEv = null;
+      let c = mode === 'player' ? begin(mode, 21, RUA) : begin(mode, 34), seasons = 0, steps = 0, spent = 0, careers = 1, lastEv = null;
       while (seasons < N) {
         const s = K.now(c); kinds[s.type] = (kinds[s.type] || 0) + 1;
         const broken = scan(s, s.type); if (broken.length) check(false, 'texto quebrado', broken);
@@ -289,7 +291,7 @@ const TESTS = {
   async vida() {
     const seen = {}, got = {}, fol = [], cash = [], n = +(Q.get('n') || 5), from = +(Q.get('de') || 1), r = rngFrom(hash('vida', from));
     for (let s = from; s < from + n; s++) {
-      const c = begin('player', s * 57), F = [], M = [];
+      const c = begin('player', s * 57, s % 2 ? {} : RUA), F = [], M = []; // metade começa no bairro
       for (let i = 0; i < 9000 && !c.over; i++) {
         const t = K.now(c), b = scan(t, t.id || t.type); check(!b.length, 'parada com texto quebrado', b);
         if (t.type === 'scene') {
@@ -383,6 +385,84 @@ const TESTS = {
     check(x.ok && lines >= 18, 'ao vivo', lines); check(x.lances.every((l) => l.text && !BAD.test(l.text)), 'lance quebrado');
     const M = K.openLive(b); K.playLive(M, 60); const v = K.liveView(M), sub = K.subLive(M, v.on[v.mine][5].id, v.bench.find((p) => p.pos !== 'GOL').id); check(sub.ok && sub.subs === v.subs - 1, 'troca ao vivo', sub.message); K.tacticsLive(M, { mentality: 1 }); check(K.closeLive(b, M).ok, 'fechar ao vivo');
   },
+  // O bairro antes do contrato: a conta de cada jeito de jogar, o caminho até o clube e o salvamento.
+  async rua() {
+    const n = +(Q.get('n') || 5), P = ['PE', 'ATA', 'MC', 'ZAG'], nasce = (seed, pos, coracao = 'mare') => begin('player', seed, { pos, comeco: 'rua', coracao }), conta = {}, NOTA = {};
+    const passo = (c, plano) => { // uma parada; devolve o fim da fase, se chegou
+      const s = K.now(c);
+      if (s.type === 'mural') { if (!JEITO[plano]) K.sugereNoMural(c); else { let e = s.folego; for (const t of [0, 1, 2]) { let k = JEITO[plano](t, e, !!s.turnos[t].olho); if (k === 'dom') k = s.cartazes.find((q) => q.id === 'copa').aberto ? 'copa' : 'varzea'; if (k) check(K.marcaNoMural(c, k, { t, foco: s.grupoSugerido }).ok, 'cartaz não marcou', k); e = Math.min(100, k ? e - s.cartazes.find((q) => q.id === k).cansa + 14 : e + s.livre); } } K.tocaSemana(c); }
+      else if (s.type === 'rua-jogo') { const o = K.simulateMatch(c); (NOTA[o.rua.k] ||= []).push(o.rua.nota); }
+      else if (s.type === 'placar') { while (K.now(c).pontos) K.gastaPonto(c, s.grupos[c.me.rua.nivel % 6].id); if (s.adiante === 'teste' || s.adiante === 'peneira') return s; K.viraSemana(c); }
+      else if (s.type === 'offers') K.esperaProposta(c); else K.autoStep(c);
+      return null;
+    };
+    // Cada jeito de jogar rende uma coisa (a tabela de docs/terra-batida.md, seção 10).
+    for (const jeito in JEITO) {
+      const F = []; for (const pos of P) for (let i = 0; i < n; i++) { const c = nasce(100 + i * 17, pos); let f = null; for (let g = 0; g < 400 && !f; g++) f = passo(c, jeito); F.push(f); await breathe(); }
+      const ok = F.filter((f) => f.adiante === 'teste'); conta[jeito] = { chamado: r2(ok.length / F.length), semana: r2(mean(ok.map((f) => f.semana))), geral: r2(mean(F.map((f) => f.ovr))), dinheiro: Math.round(mean(F.map((f) => f.cash))) };
+    }
+    R.numbers.jeitos = conta; R.numbers.notasPorCartaz = Object.fromEntries(Object.entries(NOTA).map(([k, v]) => [k, r2(mean(v))]));
+    check(conta.tudo.chamado >= 0.9 && conta.tudo.semana >= 7 && conta.tudo.semana <= 11, 'quem joga de tudo', conta.tudo); check(conta.sugestao.chamado >= 0.9, 'semana sugerida', conta.sugestao);
+    check(conta.treino.chamado === 0 && conta.treino.geral > conta.tudo.geral, 'só treino', conta.treino); check(conta.bico.dinheiro > conta.tudo.dinheiro * 2 && conta.bico.chamado < 0.5, 'só bico', conta.bico);
+    // Da rua ao clube e até o meio do primeiro ano: nada quebra, e o teste separa as propostas.
+    const fim = [0, 0, 0, 0], cenas = {}, volta = [0, 0, 0]; let peneira = 0;
+    for (let i = 0; i < 28; i++) {
+      const c = nasce(900 + i * 31, P[i % 4], ['mare', 'trovao', 'farol', 'cactos', 'araras', null][i % 6]), casa = c.me.coracao, r = rngFrom(i), pick = i % 4 === 3 ? (k) => Math.floor(r() * k) : null;
+      for (let g = 0; g < 400 && K.now(c).type !== 'week'; g++) {
+        const s = K.now(c), b = scan(s, s.type); check(!b.length, 'bairro com texto quebrado', b);
+        if (s.type === 'offers' && s.tryout) { const l = s.tryout.level; if (s.tryout.club) { fim[l]++; check(s.offers.some((o) => o.club.id === casa) === l >= 2 && s.offers.length === (l ? 3 - (l === 1) : 1), 'propostas do teste', [l, s.offers.map((o) => o.club.id)]); } else peneira++; }
+        if (s.type === 'rua-jogo') {
+          const spec = K.matchSpec(c); check(!!spec === s.playable, 'bairro: playable não combina com matchSpec');
+          check(spec.campo === `${s.campo.modo}@${s.campo.lugar}` && !!spec.regra === (s.campo.modo !== 'onze'), 'spec sem campo', spec.campo); if (!spec.regra) checkSpec(spec, c, t0(s)); // (a da quadra, em TESTS.quadra)
+          const o = g % 2 ? K.applyMatch(c, spec.regra ? fakeQuadra(spec, r) : fakeReport(spec, r, 90)) : K.simulateMatch(c), e = scan(o); check(o.ok && !e.length && o.rua.nota > 0, 'depois do jogo do bairro', e);
+        } else { K.autoStep(c, pick); }
+        const x = K.importCareer(K.exportCareer(c)); check(x.ok && same(x.career, c), 'bairro: salvar mudou o estado');
+        await breathe();
+      }
+      check(c.clubId && !c.me.rua && c.me.base && !c.season.fx.some((f) => ['TRY', 'FUT', 'VAR', 'CBR', 'PEL'].includes(f.k)) && c.me.base.apps > 0 && /antes do contrato/i.test(K.storyView(c).chapters[0].linha), 'chegada ao clube', c.me.base);
+      const prometeu = c.me.volto; for (let g = 0; g < 400 && !(K.now(c).type === 'week' && c.week >= 17); g++) { const s = K.now(c), b = scan(s, s.type); check(!b.length, 'primeiro ano com texto quebrado', b); if (prometeu && s.type === 'offer' && s.offers.some((o) => o.club.id === prometeu.club)) { volta[1]++; } K.autoStep(c, pick); if (g % 5 === 0) await breathe(); }
+      if (prometeu) { volta[0]++; check(!c.me.volto, 'promessa do olheiro sem fim'); }
+      for (const v of [K.news(c), K.storyView(c), K.bankView(c)]) { const b = scan(v); check(!b.length, 'consulta quebrada depois do bairro', b); }
+      for (const id in c.me.life.seen) cenas[id] = (cenas[id] || 0) + 1;
+    }
+    R.numbers.teste = `${fim.join(' ')} (e ${peneira} pela peneira aberta)`; R.numbers.promessas = `${volta[1]} de ${volta[0]} voltaram com proposta`; R.numbers.cenasDoBairro = ['falta', 'sobrou', 'ourinho', 'bone', 'final_bairro', 'cartao', 'telefone', 'cafe', 'numero'].map((id) => `${id} ${cenas[id] || 0}`).join(' · ');
+    check(['falta', 'sobrou', 'bone', 'telefone', 'numero'].every((id) => cenas[id]), 'cena do bairro que não apareceu', R.numbers.cenasDoBairro);
+    // Cartaz fechado, dia errado, feira sem dinheiro e ponto que não existe: recusa com aviso.
+    const c = nasce(4, 'PE'); for (let g = 0; g < 9 && K.now(c).type !== 'mural'; g++) K.autoStep(c);
+    for (const o of [K.marcaNoMural(c, 'copa', {}), K.marcaNoMural(c, 'varzea', { t: 0 }), K.gastaPonto(c, 'chute'), K.compraNaFeira(c, 'magrela'), K.compraNaFeira(c, 'nada'), K.viraSemana(c)]) check(!o.ok && o.message && !BAD.test(o.message), 'recusa sem aviso', o);
+    c.me.cash = 5000; for (const q of K.feiraView(c)) { const era = c.me.cash; check(K.compraNaFeira(c, q.id).ok && c.me.cash === era - q.preco && !K.compraNaFeira(c, q.id).ok, 'compra na feira', q.id); }
+    check(K.now(c).cartazes.find((q) => q.id === 'futsal').semPar === null && K.largaMural(c).ok, 'largar o mural');
+    // Mesma semente, mesmas escolhas, mesmo estado.
+    const vai = () => { const x = nasce(31, 'MC'), r = rngFrom(8); for (let i = 0; i < 120; i++) K.autoStep(x, (k) => Math.floor(r() * k)); return x; }; check(same(vai(), vai()), 'bairro: mesma semente, estado diferente');
+  },
+  // Os jogos do mural em campo, inteiros e largados no meio, com o personagem e com o time todo: o
+  // que se jogou chega à fase, e o sorteado rende perto do jogado.
+  async quadra() {
+    const casos = [['futsal', 0, 360, 'jogador'], ['pelada', 0, 360, 'jogador'], ['futsal', 1.4, 180, 'time'], ['pelada', 0.4, 900, 'jogador'], ['futsal', 0, 600, 'time'], ['varzea', 0, 180, 'jogador']];
+    for (const [i, [k, sai, duration, control]] of casos.entries()) {
+      const c = diaDeRua(k, i, { duration, control }), s = K.now(c), spec = K.matchSpec(c), me = c.me.id, id = `${k}${sai ? ' pela metade' : ''}`;
+      check(s.playable && spec.campo === `${s.campo.modo}@${s.campo.lugar}` && horaDe(s.campo.lugar, spec.hora) === spec.hora && s.fixture.id === spec.context.fixture, `${id}: chão e hora`, [spec.campo, spec.hora]);
+      if (k !== 'varzea') {
+        const vistos = spec.teams.flatMap((T) => T.squad.map((p) => p.id));
+        check(new Set(vistos).size === vistos.length && spec.teams.every((T) => T.squad.length === (k === 'futsal' ? 5 : 3) && T.squad[T.captain] && T.kit.crest), `${id}: escalação`, vistos);
+        check(spec.regra.tempo === spec.duration && spec.duration >= 180 && spec.duration <= 360 && !!spec.lock === (control === 'jogador') && spec.teams[0].squad[spec.teams[0].captain].id === me, `${id}: regra e trava`, [spec.regra, spec.lock]);
+      }
+      const rep = playSpec(spec, { bot: true, until: sai || undefined }), out = K.applyMatch(c, rep), b = scan(out);
+      if (!check(out.ok && !b.length, `${id}: applyMatch`, out.message || b)) continue;
+      const R2 = out.report, eu = R2.players[0].find((q) => q.id === me), era = rep.players[0].find((q) => q.id === me), vale = (t) => out.fixture.goals.filter((g) => g.team === t).reduce((n, g) => n + g.vale, 0);
+      check([0, 1].every((t) => vale(t) === R2.score[t]) && (sai ? R2.score.every((v, t) => v >= rep.score[t]) : same(R2.score, rep.score)), `${id}: placar e gols`, [rep.score, R2.score, vale(0), vale(1)]);
+      check(eu.goals >= era.goals && eu.tackles >= era.tackles && (sai || k === 'varzea' || (eu.rating === era.rating && eu.goals === era.goals)) && out.rua.nota === eu.rating, `${id}: linha do personagem`, [era, eu]);
+      if (k !== 'varzea') check(R2.score[0] !== R2.score[1] && out.rua.res !== 'E' && R2.events.every((e, n, l) => !n || e.min >= l[n - 1].min) && (k === 'pelada' ? eu.minutes >= 1 && eu.minutes <= 40 : eu.minutes === Math.max(40, ...R2.events.map((e) => e.min))), `${id}: fim de jogo`, [R2.score, eu.minutes]);
+      await breathe();
+    }
+    // Aqui, só a máquina em campo: a nota de um só, na mão do robô, varia demais para se comparar.
+    for (const k of ['futsal', 'pelada']) {
+      const { jogos, gols, nota } = window.medirQuadra(k, { bot: false, n: 40 });
+      R.numbers[k] = { jogos, gols, nota };
+      check(Math.abs(gols[0] / gols[1] - 1) < 0.35 && Math.abs(nota[0] - nota[1]) < 0.3, `${k}: jogado e sorteado longe um do outro`, [gols, nota]);
+      await breathe();
+    }
+  },
   // Partida de verdade até o fim (só a simulação do campo): titular, do banco, saída no meio e técnico.
   async campo() {
     const cases = { titular: ['player', (t) => t.role.status === 'titular'], banco: ['player', (t) => t.role.minute > 0], saida: ['player', (t) => t.role.status === 'titular', 60], tecnico: ['manager', () => true] };
@@ -395,6 +475,12 @@ const TESTS = {
     }
   },
 };
+// Jeitos de levar a semana no bairro: (turno, fôlego, tem olheiro?) → cartaz ou null (descanso).
+const JEITO = {
+  tudo: (t, e, o) => (e < 48 && !o ? null : t < 2 ? 'futsal' : 'dom'), quadra: (t, e) => (e < 48 ? null : t < 2 ? 'futsal' : 'pelada'), terrao: (t, e) => (e < 60 && t < 2 ? null : ['pelada', 'treino', 'dom'][t]),
+  treino: (t, e) => (e < 40 ? null : 'treino'), bico: (t, e) => (e < 40 ? null : ['bico', 'bico', 'dom'][t]), sugestao: null,
+};
+const t0 = (s) => ({ ...s, role: { ...s.role, minute: s.role.minute || 0 } });
 // O que foi jogado chega inteiro ao mundo? rep: session.report() · out: applyMatch.
 function proof(id, c, t, spec, rep, out) {
   if (!check(out.ok, `${id}: applyMatch`, out.message)) return;
@@ -455,16 +541,22 @@ function fakeReport(spec, r, minute) {
   const p = spec.teams[1].bench.find((x) => x.pos !== 'GOL'); if (p && stop - from > 20) { const o = players[1][8]; o.minutes = 10; events.push({ min: from + 10, type: 'sub', team: 1, id: o.id, inId: p.id }); players[1].push({ ...o, id: p.id, minutes: stop - from - 10, goals: 0 }); }
   return { score, duration: spec.duration, stats: [['Posse de bola', '55%', '45%'], ['Finalizações', 11, 9]], players, events: events.sort((a, b) => a.min - b.min), minute: stop, context: spec.context };
 }
+// O mesmo, de uma partida de quadra: às vezes largada no meio, às vezes com gol de bola quente.
+function fakeQuadra(spec, r) {
+  const segundos = spec.regra.tempo * (r() < 0.3 ? 0.4 : 1) + r(), score = [0, 0], events = [], players = spec.teams.map((T) => T.squad.map((p, slot) => ({ id: p.id, slot, minutes: 4, rating: Math.round((5.5 + r() * 2.5) * 10) / 10, goals: 0, assists: 0, shots: 2, onTarget: 1, passes: 10, passesOk: 8, keyPasses: 1, tackles: 2, interceptions: 1, dribbles: 1, fouls: 0, yellow: 0, red: 0, saves: 0, conceded: 0, distance: 900 })));
+  for (let k = 1 + Math.floor(r() * 4); k > 0; k--) { const i = r() < 0.5 ? 0 : 1, a = players[i][1 + Math.floor(r() * (players[i].length - 1))], vale = r() < 0.2 ? 2 : 1, s = r() * segundos; score[i] += vale; a.goals++; events.push({ min: Math.ceil(s / 60), s, type: 'goal', team: i, id: a.id, assist: null, ...(vale > 1 ? { vale } : null) }); }
+  return { score, duration: spec.duration, segundos, stats: [], players, events: events.sort((a, b) => a.s - b.s), minute: Math.floor(segundos / 60), context: spec.context };
+}
 
 // ---------- partida de verdade (só a simulação do campo, sem desenho) ----------
 
 // Joga a spec até o minuto pedido e devolve o mesmo que session.report().
 function playSpec(spec, { bot = false, until = 90, seed = spec.seed } = {}) {
-  const m = new Match({ seed, demo: !bot, teams: spec.teams, difficulty: spec.difficulty, duration: spec.duration, lock: bot ? spec.lock : null, startMinute: spec.startMinute, startScore: spec.startScore });
+  const m = new Match({ seed, demo: !bot, teams: spec.teams, difficulty: spec.difficulty, duration: spec.duration, lock: bot ? spec.lock : null, startMinute: spec.startMinute, startScore: spec.startScore, regra: spec.regra || null, ...(spec.campo ? { campo: spec.campo } : null) });
   const hand = bot ? soloBot(seed) : null, stats = new Stats(); stats.bind(m);
-  for (let i = 0; m.phase !== 'fulltime' && m.clock() < until && i < 60 * (m.duration + 200); i++) { m.step(1 / 60, hand && !m.lockOut ? hand(m) : IDLE_INPUT); m.events.length = 0; }
+  for (let i = 0; m.phase !== 'fulltime' && m.clock() < until && i < 60 * (m.duration + 400); i++) { m.step(1 / 60, hand && !m.lockOut ? hand(m) : IDLE_INPUT); m.events.length = 0; }
   const L = m.ledger;
-  return { score: m.score.slice(), minute: m.phase === 'fulltime' ? 90 : Math.floor(m.clock()), duration: m.duration, stats: stats.summary(), context: spec.context, players: [L.sheet(0), L.sheet(1)], events: L.events.map((e) => ({ ...e })) };
+  return { score: m.score.slice(), minute: m.phase === 'fulltime' && !m.rua ? 90 : Math.floor(m.clock()), duration: m.duration, ...(m.rua ? { segundos: m.time } : null), stats: stats.summary(), context: spec.context, players: [L.sheet(0), L.sheet(1)], events: L.events.map((e) => ({ ...e })) };
 }
 const COUNTS = ['goals', 'assists', 'shots', 'onTarget', 'keyPasses', 'passes', 'passesOk', 'tackles', 'interceptions', 'dribbles', 'fouls', 'saves', 'yellow', 'red', 'distance'];
 // Médias por função (a cada 90 minutos do relógio) em jogos da liga: no campo e na simulação.
@@ -505,6 +597,37 @@ window.justo = (duration, { ms = 18000, pos = null } = {}) => {
   }
   const side = (l) => { const all = l.flatMap((x) => x.metas), ofi = l.map((x) => x.metas[0]), sum = (o) => Object.values(o || {}).reduce((s, v) => s + v, 0); return { nota: r2(mean(l.map((x) => x.nota))), metas: r2(mean(all.map((o) => +o[2]))), oficio: r2(mean(ofi.map((o) => +o[2]))), confianca: r2(mean(l.map((x) => x.confianca))), torcida: r2(mean(l.map((x) => x.torcida))), feitos: r2(mean(l.map((x) => sum(x.feitos)))), pratica: [0, 1].map((i) => r2(mean(l.map((x) => x.pratica[i])))) }; };
   return { n: M.campo.length, campo: side(M.campo), conta: side(M.conta) };
+};
+// Uma carreira na rua, parada diante do jogo de um cartaz, numa semana qualquer da fase.
+function diaDeRua(k, i, { duration = 360, control = 'jogador', pos = ['ATA', 'MEI', 'ZAG', 'PE'][i % 4] } = {}) {
+  const c = begin('player', 300 + i * 7, { pos, ...RUA }); K.setOptions(c, { duration, control });
+  for (let g = 0; g < 200 && K.now(c).type !== 'mural'; g++) K.autoStep(c);
+  c.me.rua.semana = 2 + (i % 13); c.me.rua.fama = 30; K.marcaNoMural(c, k); K.tocaSemana(c);
+  for (let g = 0; g < 9 && K.now(c).type !== 'rua-jogo'; g++) K.autoStep(c);
+  return c;
+}
+// Futsal e pelada pelo mural: a mesma partida jogada na quadra e sorteada, lado a lado (jogado |
+// sorteado). bot: o personagem na mão de um jogador automático; sem ele, os dez da máquina. No
+// futsal, também quantas vezes cada pedido do olheiro é cumprido. Junta em window.quadras.
+const PEDE = { ZAG: ['roubar', 'cabeca', 'fechar'], ATA: ['decidir', 'roubar', 'cabeca', 'driblar'], PE: ['decidir', 'roubar', 'cabeca', 'driblar'], MEI: ['decidir', 'roubar', 'cabeca', 'driblar'] };
+window.quadras = {};
+window.medirQuadra = (k = 'futsal', { ms = 25000, bot = true, duration = 360, n = 999 } = {}) => {
+  const M = window.quadras[`${k} ${duration} ${bot ? 'bot' : 'ia'}`] ||= { n: 0, gols: [[], []], vence: [0, 0], quem: [{}, {}], notas: [[], []], pede: {}, tempo: 0 }, t0 = performance.now(), copy = (c) => JSON.parse(JSON.stringify(c));
+  for (const fim = M.n + n; performance.now() - t0 < ms && M.n < fim; M.n++) {
+    const c = diaDeRua(k, M.n, { duration }), me = c.me.id, pos = c.players[me].pos, rep = playSpec(K.matchSpec(c), { bot, seed: 9000 + M.n * 13 }); M.tempo += rep.segundos;
+    [(d) => K.applyMatch(d, rep), (d) => K.simulateMatch(d)].forEach((joga, j) => {
+      const { report: { score, players } } = joga(copy(c));
+      M.gols[j].push(score[0] + score[1]); M.vence[j] += score[0] > score[1] ? 1 : 0;
+      for (const q of players.flat()) if (!bot || q.id === me) { const g = M.quem[j][q.pos] ||= { n: 0, nota: 0 }; g.n++; g.nota += q.rating; M.notas[j].push(q.rating); for (const x of [...COUNTS, 'conceded']) g[x] = (g[x] || 0) + (q[x] || 0); }
+      if (bot && k === 'futsal') for (const id of PEDE[pos]) { const d = copy(c); d.me.rua.olho = [1, 1, 1]; d.me.rua.pede = id; const P = M.pede[`${id} ${pos === 'PE' ? 'MEI' : pos}`] ||= [[0, 0], [0, 0]], o = joga(d).rua; P[j][0] += o.pede.cumpriu ? 1 : 0; P[j][1]++; P.meta = o.pede.meta; }
+    });
+  }
+  const par = (f) => [0, 1].map((j) => r2(f(j)));
+  return {
+    jogos: M.n, segundos: Math.round(M.tempo / M.n), gols: par((j) => mean(M.gols[j])), vence: par((j) => M.vence[j] / M.n), nota: par((j) => mean(M.notas[j])), acimaDe7e5: par((j) => M.notas[j].filter((v) => v >= 7.5).length / M.notas[j].length),
+    quem: Object.fromEntries(['GOL', 'ZAG', 'MC', 'MEI', 'ATA'].filter((p) => M.quem[0][p]).map((p) => [p, Object.fromEntries(['nota', 'goals', 'assists', 'shots', 'onTarget', 'keyPasses', 'passes', 'passesOk', 'tackles', 'interceptions', 'dribbles', 'saves', 'conceded', 'fouls'].map((x) => [x, M.quem.map((q) => r2(q[p][x] / q[p].n)).join(' | ')]))])),
+    pede: Object.fromEntries(Object.entries(M.pede).map(([id, P]) => [id, `${P.map(([a, b]) => `${Math.round((100 * a) / b)}%`).join(' | ')} (${P.meta})`])),
+  };
 };
 // Partida rápida com os elencos dos clubes, máquina contra máquina, nos dois mandos.
 // gap: diferença mínima de nota entre os dois times. Junta em window.rapidas[duração:gap].
@@ -572,6 +695,23 @@ T.view = () => {
       if (o.tryout) say(`   PENEIRA ${o.tryout.points}: ${o.tryout.label}. ${o.tryout.text}`);
     });
   }
+  if (s.type === 'mural') {
+    L.push(`== ${s.weekLabel} de ${s.semanas} · geral ${s.ovr} · nível ${s.nivel} (${s.xp}/${s.custo}) · fama ${s.fama} (${s.degrau}) · fôlego ${s.folego} · ${cash(s.cash)} · olheiro ${s.notas.length}/3`);
+    for (const q of s.turnos) { L.push(`   ${q.nome}: ${q.titulo ? `${q.titulo}, ${q.onde}` : 'livre'}${q.olho ? ' · o homem do boné vai ver' : ''}`); if (q.k) add(`limpar ${q.curto}`, () => K.marcaNoMural(c, null, { t: q.t })); }
+    for (const q of s.cartazes) if (q.aberto && q.vaga != null) add(`${q.nome} (${q.quando})`, () => { const o = K.marcaNoMural(c, q.id, {}); if (!o.ok) say(o.message); });
+    for (const q of K.feiraView(c)) if (q.can) add(`comprar ${q.nome} (${cash(q.preco)})`, () => say(K.compraNaFeira(c, q.id).message));
+    add('sugestão', () => K.sugereNoMural(c)); add('jogar a semana', () => K.tocaSemana(c)); add('ir à peneira aberta', () => K.largaMural(c));
+  }
+  if (s.type === 'rua-jogo') {
+    L.push(`-- ${s.nome}${s.fase ? `, ${s.fase}` : ''}: ${s.fixture.home.name} x ${s.fixture.away.name} · ${s.fixture.venue}. ${s.role.why}${s.pede ? `\n   O homem do boné quer ${s.pede.diz}: ${s.pede.meta}.` : ''}`);
+    add('simular', () => { const o = K.simulateMatch(c), q = o.rua; say(`   ${q.placar.join(' x ')} · nota ${q.nota}, ${q.gols} gols, ${q.passes} passes · +${q.xp} de experiência, ${cash(q.paga)}, fama ${q.fama.join('>')}${q.pede ? ` · olheiro ${q.anotou ? 'anotou' : 'não anotou'}` : ''}\n   ${q.frase}`); });
+  }
+  if (s.type === 'placar') {
+    for (const q of s.linhas) L.push(`   ${q.dia}: ${q.nome}${q.placar ? ` ${q.placar.join(' x ')}, nota ${q.nota}` : ''}. ${q.frase}`);
+    if (s.pontos) for (const g of s.grupos) add(`ponto em ${g.nome} (${g.value})`, () => K.gastaPonto(c, g.id));
+    add('próxima semana', () => K.viraSemana(c));
+  }
+  if (s.type === 'offers' && s.espera) add('esperar', () => K.esperaProposta(c));
   if (s.type === 'offers' || s.type === 'offer') for (const o of s.offers) {
     L.push(`-- ${o.kindLabel}: ${o.club.name} (div ${o.club.div}) · ${o.roleLabel} · ${cash(o.wage)}/mês · ${o.years} anos · luvas ${cash(o.luvas)} · bônus ${cash(o.bonus)} · multa ${cash(o.release)}\n   ${o.pitch}`);
     add(`assinar com ${o.club.name}`, () => say(K.signOffer(c, o.id).message));

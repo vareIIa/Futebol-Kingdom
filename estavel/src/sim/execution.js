@@ -5,6 +5,7 @@
 // A ideia central: a dificuldade do lance multiplica um erro de base, e a
 // habilidade divide. Um bom jogador livre e equilibrado erra quase nada; o
 // mesmo jogador de costas, apertado e com o pé ruim erra de verdade.
+import { Math } from '../core/mat.js';
 import { PLAYER } from '../config.js';
 import { gauss } from './collide.js';
 import { attrOf } from './attributes.js';

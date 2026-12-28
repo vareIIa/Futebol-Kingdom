@@ -1,5 +1,6 @@
 // Objetivos: os três de cada partida, os da temporada, os do empresário e as metas
 // da diretoria.
+import { Math } from '../core/mat.js'; // (a conta é igual em qualquer navegador: a carreira em dupla precisa)
 import { POS } from './positions.js';
 import { hash, clamp, weighted, rngFrom } from './rng.js';
 import { ageOf, marketWage, nice, money } from './players.js';
@@ -7,6 +8,7 @@ import { standings, CUP_STAGES } from './calendar.js';
 import { squadOf } from './world.js';
 import { ROLES, derbyOf, isSolo } from './match.js';
 import { usualOf } from './volume.js';
+import { quem } from './duo.js';
 
 // ---------- da partida ----------
 // ok(q, r, n): q = linha do jogador no report · r = { diff, conceded } do time dele · n = a meta.
@@ -47,7 +49,7 @@ const MATCH_GOALS = {
 export function matchObjectives(c, day) {
   const p = c.players[c.me.id], f = day.f, role = POS[p.pos].role, bench = day.role.status === 'banco';
   if (day.role.status !== 'titular' && day.role.minute == null) return [];
-  const r = rngFrom(hash(c.seed, c.year, f.i, 'objetivos')), derby = !!derbyOf(f), away = !f.n && day.mine === 1;
+  const r = rngFrom(hash(c.seed, c.year, f.i, quem(c) === 1 ? 'os do outro' : 'objetivos')), derby = !!derbyOf(f), away = !f.n && day.mine === 1;
   const u = (key) => usualOf(key, p.pos, c.options.duration, isSolo(c)) * (1 - day.role.minute / 90);
   u.duration = c.options.duration;
   const need = (id) => (MATCH_GOALS[id].n ? MATCH_GOALS[id].n(u) : 1);
@@ -86,7 +88,7 @@ export function seasonGoals(c, r) {
   const level = clamp((p.ovr - (c.clubs[p.club].div === 1 ? 66 : 55)) / 15, 0, 1.2);
   // Mais gols por partida quanto maior a duração: as metas acompanham, a meio caminho entre
   // quem joga tudo e quem simula tudo.
-  const long = c.options.duration / 360, rain = clamp(long ** 0.5, 0.75, 1.5);
+  const long = c.options.duration / 360, rain = clamp(Math.sqrt(long), 0.75, 1.5);
   if (role === 'DF') list.push(r() < 0.5 && long < 1.4 ? { id: 'zeros', need: Math.max(2, Math.round((games * share * 0.33) / rain)) } : { id: 'media', need: 6.6 });
   else if (p.pos === 'ATA') list.push({ id: 'gols', need: Math.max(2, Math.round(games * share * (0.24 + level * 0.3) * rain)) });
   else list.push({ id: 'partic', need: Math.max(2, Math.round(games * share * (0.22 + level * 0.3) * rain)) });

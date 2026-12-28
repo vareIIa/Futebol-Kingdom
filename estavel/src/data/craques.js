@@ -88,20 +88,25 @@ export function slotFor(formation, pos) {
 const LINE = { DF: 'defense', MF: 'midfield', FW: 'attack' };
 const EDGE = 4; // quanto ele fica acima da linha do time: aparece, sem carregar os outros
 
+// Ele no formato da partida, com os próprios atributos (estilo, altura) levados à nota `nivel`.
+export function naPartida(c, nivel) {
+  const q = previewPlayer(c), a = Object.fromEntries(q.attrs.map((x) => [x.id, x.value]));
+  fitOverall(a, q.pos, nivel);
+  return {
+    id: c.id, name: shirtName(c), number: c.number, pos: q.pos, ovr: Math.round(overallExact(a, q.pos)), attrs: toSim(a), height: c.height, foot: c.foot, weakFoot: 0.65,
+    stars: starsFor(a.dribbling, q.pos), look: c.look, celebration: c.celebration,
+  };
+}
+
 // Partida rápida com o craque no time do jogador. mode: 'nao' | 'time' | 'solo'. Ele
-// entra na vaga dele com os próprios atributos (estilo, altura) levados ao nível do time;
-// o titular que perde a vaga vai para o banco, no lugar do reserva de linha mais fraco.
+// entra na vaga dele, no nível do time; o titular que perde a vaga vai para o banco, no
+// lugar do reserva de linha mais fraco.
 export function withCraque(spec, mode, c = lastCraque()) {
   if (!c || (mode !== 'time' && mode !== 'solo')) return spec;
   const [T, other] = spec.teams, { slot, pos } = slotFor(T.formation, c.pos);
-  const a = Object.fromEntries(previewPlayer(c).attrs.map((x) => [x.id, x.value]));
-  fitOverall(a, c.pos, Math.min(92, T.ratings[LINE[POS[c.pos].role]] + EDGE));
   const out = T.squad[slot], weak = T.bench.filter((p) => p.pos !== 'GOL').reduce((x, y) => (y.ovr < x.ovr ? y : x));
   const squad = T.squad.slice(), bench = T.bench.map((p) => (p === weak ? out : p));
-  squad[slot] = {
-    id: c.id, name: shirtName(c), number: c.number, pos, ovr: Math.round(overallExact(a, c.pos)), attrs: toSim(a), height: c.height, foot: c.foot, weakFoot: 0.65,
-    stars: starsFor(a.dribbling, c.pos), look: c.look, celebration: c.celebration,
-  };
+  squad[slot] = { ...naPartida(c, Math.min(92, T.ratings[LINE[POS[c.pos].role]] + EDGE)), pos };
   // A camisa é dele: quem usava o número pega o primeiro livre.
   const used = new Set([...squad, ...bench].map((p) => p.number));
   let free = NUMBERS[0];

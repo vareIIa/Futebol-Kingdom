@@ -1,13 +1,14 @@
 // A prova da baliza em conta: a rua, a vaga entre quatro cones, o carro e as regras do instrutor.
 // O que se vê está em rua.js, carro.js e cena.js.
 //
-//   const P = new Prova();
+//   const P = new Prova({ tentativas });      (a dois, uma de cada: revezo.js)
 //   P.passo(DT, { volante, gas, freio })     gas anda para a frente, freio para trás
 //   P.fase      'prova' → 'errou' (espera e volta ao começo, uma vez) → 'fim', com P.ok
 //   P.sinais    o que aconteceu, para o som e o placar (quem lê esvazia)
 //   P.rumo(n)   por onde o carro passa se o volante ficar como está
 //
 // Metros. A rua corre em x; z cresce para a direita, onde estão a vaga e o meio-fio.
+import { Math } from '../../core/mat.js';
 import { Veiculo } from '../veiculo.js';
 
 export const DT = 1 / 120;
@@ -31,7 +32,7 @@ const REAGE = 0.35, BOA = 2.42;    // s entre o instrutor falar e o volante mexe
 const lim = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export class Prova {
-  constructor() { this.v = new Veiculo(CARRO); this.sinais = []; this.tentativa = 0; this.fase = 'prova'; this.ok = false; this.arruma(); }
+  constructor({ tentativas = REGRAS.tentativas } = {}) { this.v = new Veiculo(CARRO); this.sinais = []; this.tentativas = tentativas; this.tentativa = 0; this.fase = 'prova'; this.ok = false; this.arruma(); }
 
   // Mais uma tentativa: carro na largada, cones em pé, contas zeradas.
   arruma() {
@@ -42,7 +43,7 @@ export class Prova {
 
   passo(dt, c) {
     if (this.fase === 'fim') { this.solta(dt); return; }
-    if (this.fase === 'errou') { this.solta(dt); if ((this.espera += dt) > 3) { if (this.tentativa < REGRAS.tentativas) { this.arruma(); this.avisa('denovo'); } else this.acaba(false); } return; }
+    if (this.fase === 'errou') { this.solta(dt); if ((this.espera += dt) > 3) { if (this.tentativa < this.tentativas) { this.arruma(); this.avisa('denovo'); } else this.acaba(false); } return; }
     const v = this.v, andou = this.t > 0 || c.gas > 0.06 || c.freio > 0.06; if (andou) this.t += dt; // o relógio espera o primeiro pedal
     this.pedais(dt, c); v.passo(dt, { mu: 1, arrasto: 0 }); this.encosta(dt);
     // Cada entrada de ré é uma manobra.

@@ -2,12 +2,13 @@
 // função no bloco e quem cuida de quem na zona. Chamado por updateTactics e
 // anchorOf (tactics.js) e por planDefense (ai-defense.js).
 // Coordenadas do time: x cresce para o gol adversário, z espelhado pelo lado.
-import { PITCH, TACTICS as TC } from '../config.js';
+import { Math } from '../core/mat.js';
+import { TACTICS as TC } from '../config.js';
+import { HL, HW } from './campo.js';
 import { clamp, smoothstep } from './util.js';
 import { attackDir } from './sides.js';
 import { tacState, tune } from './tactics.js';
 
-const HL = PITCH.halfLength, HW = PITCH.halfWidth;
 const at = (T, v) => {
   for (let i = 1; i < T.length; i++) if (v <= T[i][0]) { const a = T[i - 1], b = T[i]; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); }
   return T[T.length - 1][1];
@@ -150,7 +151,7 @@ export function zoneMen(m, T, st) {
   for (const p of m.players) {
     if (p.team !== T || p.role === 'GK' || p.sentOff) continue;
     const old = p.zone; p.zone = null;
-    if (p.bsX === undefined || p === m.controlled) continue;
+    if (p.bsX === undefined || p.hum) continue;
     const back = p.fn === 'CB' || p.fn === 'FB' || p.fn === 'WB';
     if (p.fn === 'ST') continue;
     for (const q of m.players) {
