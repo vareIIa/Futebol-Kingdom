@@ -145,6 +145,7 @@ export const ADIANTA = {
   tras: 2.1,             // empurrão para trás: sai no máximo tanto para o lado (rad), rente ao corpo
   torto: 0.05, nota: 0.4, // quanto o rumo erra (rad) e quanto a nota de drible muda o tempo
   segura: 10,            // analógico segurado por tantos passos: tapa comprido
+  junto: 9,              // RT solto até tantos passos depois do empurrão, com ela ainda no pé: ele queria driblar
   longe: 1.1,            // bola a mais que isto do dono (m): o marcador vai nela, e não nele
   antes: 15,             // a tantos passos de alcançá-la ele já acerta a passada para o toque
   folga: 45,             // e depois de quantos além do previsto ela deixa de ser dele, se ele não a alcançou

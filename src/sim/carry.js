@@ -292,8 +292,9 @@ export const carryMethods = {
       if (T.n < NMIN || (T.kind !== 'sola' && kd !== 'sola' && (Math.abs(T.b) < 0.6 || (T.n < 9 && !novo)))) T.kind = kd;
       if (T.n < 9 && T.kind === kd) { const g = novo ? 0.3 : 0.1; T.b = semVirar(kd, T.foot, bd, bd + clamp(angleDiff(bd, T.b), -g, g)); }
     }
-    // Drible à espera: o toque de que ele sai é o mais cedo que der.
-    if ((p.sklEsp || p.adiCmd) && T && T.n > NMIN + 2) { const N = escolher(p, nMin, Math.min(nMax, T.n - 2), parado, ido); if (N && N.custo < cT + 0.6) { T = N; T.tvx = TX[T.n]; T.tvz = TZ[T.n]; cT = N.custo; } }
+    // Drible à espera: o toque de que ele sai é o mais cedo que der. (Se ele já soltou a direção, continua longo: sem isso
+    // ele freava antes de chegar na bola, e ela ia embora.)
+    if ((p.sklEsp || p.adiCmd) && T && T.n > NMIN + 2) { const N = escolher(p, nMin, Math.min(nMax, T.n - 2), parado, ido); if (N && N.custo < cT + 0.6) { T = N; T.tvx = TX[T.n]; T.tvz = TZ[T.n]; cT = N.custo; if (p.gPara && maiorDistancia(T.n) > R - 0.05) T.longo = maiorDistancia(T.n) + 0.12; } }
     // (Pé quase na bola: vai até o fim. Trocar aí por um toque mais tarde, passo após
     // passo, era passar por cima da bola sem tocar nela.)
     if (!T || (T.n >= NMIN && (cT > T.custo + (T.longo ? 1.5 : 0.2) || this.mudouDeIdeia(T)))) {
@@ -577,14 +578,14 @@ export const carryMethods = {
   // de skills.js. side: lado da saída (+1 direita, -1 esquerda).
   // Com a bola longe do pé, fica combinado para o próximo toque (skillTenta).
   startSkill(p, kind, side = 1) {
-    if (this.owner !== p || p.busy || p.skillCd > 0 || p.role === 'GK') return false;
+    if (this.owner !== p || p.busy || p.skillCd > 0 || naMao(p)) return false;
     p.sklEsp = { kind: OLD_IDS[kind] || kind, side, ate: this.tick + PLAYER.sklWait };
     return this.skillTenta(p, false) || !!p.sklEsp;
   },
 
   // Comando do humano: cmd = { id, lado, ang (para onde o analógico direito aponta, no campo) } (comandos.js).
   startHumanSkill(p, cmd, chain = false) {
-    if (this.owner !== p || p.role === 'GK') return false;
+    if (this.owner !== p || naMao(p)) return false;
     // O empurrão durante a carga do chute cancela a carga, e o soltar do botão
     // que vem depois é engolido (senão sairia um chute fraco sozinho).
     if (this.charge > 0) { this.charge = 0; this.swallowShot = true; }
@@ -625,7 +626,7 @@ export const carryMethods = {
   // Devolve false se a bola ainda não serve.
   beginSkill(p, res, extra = {}) {
     const def = SKILLS[res.id];
-    if (!def || this.owner !== p || p.role === 'GK') return false;
+    if (!def || this.owner !== p || naMao(p)) return false;
     const b = this.ball;
     const h0 = extra.h0 ?? p.facing, fx = Math.cos(h0), fz = Math.sin(h0);
     // Execução (estrelas, pé ruim, pressão, cercado): tempo, erro, finta, proteção.

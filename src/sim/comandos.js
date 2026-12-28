@@ -142,6 +142,7 @@ export class Gestos {
     this.anda = 0; this.neutro = 0; this.lbOn = false; this.lb = -99; this.r3 = -99; this.pisou = 0; this.pisouEm = -99;
     this.juntos = false; this.rosto = null; this.simples = null; this.cortou = false; // (modos.js)
     this.bate = -1; // chute no tempo certo: em que passo apertou de novo (tempo.js)
+    this.tapa = false; this.feito = null; // o último golpe foi com o RT (adianta a bola), e o drible que ele seria (match.js, leDrible)
   }
 
   // W: os golpes até aqui; ref: o rumo do corpo quando começou; peso: tamanho do que já saiu.
@@ -158,7 +159,7 @@ export function contaTempos(G, inp, tick) {
 
 // Sem a bola não há drible: só acompanha se o analógico está fora do centro (o empurrão que já vinha não conta).
 export function largaGesto(G, inp) {
-  G.limpa(); G.novo = null; G.sozinho = -1; G.rbOn = !!inp.finesseHeld; G.rbLimpo = false; G.tras = 9;
+  G.limpa(); G.novo = G.feito = null; G.tapa = false; G.sozinho = -1; G.rbOn = !!inp.finesseHeld; G.rbLimpo = false; G.tras = 9;
   G.fora = Math.hypot(inp.aimX || 0, inp.aimZ || 0) > C.dentro;
 }
 

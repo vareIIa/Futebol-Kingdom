@@ -1551,7 +1551,13 @@ E antes de a bola chegar: **deixar correr** (RB + esquerdo para longe dela), **d
 (RB + esquerdo para o lado dela), **corta-luz** (RB sem direção), **giro de primeira** (LB + RB) e
 **disputa de corpo** no alto (LT).
 
-RT com o analógico direito é sempre adiantar a bola: nunca drible.
+RT com o analógico direito é sempre adiantar a bola: nunca drible. Quem decide é o RT no começo do
+empurrão: apertado depois, para sair correndo, o drible continua. E, como o gatilho demora a voltar, o RT
+solto até 9 passos (0,15 s) depois do empurrão, com a bola ainda no pé, vale como drible (`ADIANTA.junto`;
+`leDrible`, em `match.js`). Pelo mesmo motivo, LT + RT não apagam o drible nem o tapa pedidos há menos que
+isso (`desiste`, em `modos.js`): trocando um gatilho pelo outro, os dois ficam apertados juntos por um instante.
+
+O goleiro com a bola no pé (`p.gkPes`) faz tudo isto como os outros; com ela na mão (`naMao`, em `util.js`), não.
 
 ### Adiantar a bola (`adianta.js`, `ADIANTA`)
 

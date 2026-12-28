@@ -14,7 +14,7 @@
 //
 // Métodos da partida (entram em Match.prototype), por isso usam this. Números em config.js, MODOS.
 import { Math } from '../core/mat.js';
-import { GESTO, MODOS as M, PLAYER } from '../config.js';
+import { ADIANTA, GESTO, MODOS as M, PLAYER } from '../config.js';
 import { HL } from './campo.js';
 import { angleDiff, clamp } from './util.js';
 import { attackDir } from './sides.js';
@@ -53,7 +53,12 @@ export const modosMethods = {
     if (!on || ja || (q && q.t < M.tarde)) return;
     if (q) this.desarma(p, false);
     if (this.charge > 0) this.swallowShot = !!input.shootHeld;
-    this.charge = 0; this.buf = null; this.skillQueued = 0; this.skillCmd = null; p.sklEsp = null; p.adiCmd = 0;
+    this.charge = 0; this.buf = null;
+    // (O drible e o tapa que ele acabou de pedir ficam: trocando de um gatilho para o outro, os dois se cruzam.)
+    const velho = (t) => this.tick - t > ADIANTA.junto;
+    if (!this.skillCmd || velho(this.skillCmd.em)) { this.skillQueued = 0; this.skillCmd = null; }
+    if (p.sklEsp && (!p.sklEsp.cmd || velho(p.sklEsp.cmd.em))) p.sklEsp = null;
+    if (velho(p.adiEm)) p.adiCmd = 0;
   },
 
   // ---------- com a bola ----------

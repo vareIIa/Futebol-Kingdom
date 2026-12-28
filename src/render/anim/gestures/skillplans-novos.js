@@ -60,7 +60,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // Freia inteiro com a sola em cima da bola e levanta a cabeça.
     pisada: {
       pes: [pisa('L', 0.03, 0.49, { at: 0.26, k: 0.5, s: -0.05 }), pisa('R', 0.48, 0.62)],
-      acentos: { drop: [[0, 0], [0.1, 0.09], [0.2, 0.1], [0.32, 0.03], [0.5, 0]], abd: abre(0.12, 0.34, 0.3), nod: [[0.16, 0], [0.28, 0.3], [0.38, 0.3], [0.5, 0]] },
+      acentos: { drop: [[0, 0], [0.1, 0.09], [0.2, 0.1], [0.32, 0.03], [0.5, 0]], abd: abre(0.12, 0.34, 0.08), nod: [[0.16, 0], [0.28, 0.3], [0.38, 0.3], [0.5, 0]] },
     },
     // Embaixadas: a bola sobe até a coxa e cai no outro pé.
     embaixadinha: {
@@ -79,7 +79,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
         pisa('R', 0, 0.09), via('R', 0.17, 'bola', 0.1, 0.05, 0.34), pisa('L', 0.13, 0.5, { at: 0.36, k: 0.8, s: -0.05, yaw: 0.05, yaw1: 1.1 }),
         pisa('R', 0.465, 0.575, { yaw: 2.7 }), pisa('L', 0.57, 0.715), pisa('R', 0.735, 0.87), pisa('L', 0.87, 1),
       ],
-      acentos: { drop: desce(0.1, 0.38, 0.55, 0.8, 0.13), abd: abre(0.2, 0.42, 0.35), lean: [[0.02, 0], [0.13, -0.12], [0.24, 0.05], [0.4, -0.08], [0.64, 0]] },
+      acentos: { drop: desce(0.1, 0.38, 0.55, 0.8, 0.13), abd: abre(0.2, 0.42, 0.18), lean: [[0.02, 0], [0.13, -0.12], [0.24, 0.05], [0.4, -0.08], [0.64, 0]] },
     },
     // Bica alto e espera embaixo dela, olhando para cima.
     chute_alto: {
@@ -128,7 +128,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // Rola para a esquerda com a sola, o esquerdo devolve e a parte de fora do direito leva.
     rolinho_corte: {
       pes: [rola(), pisa('R', 0.235, 0.275, { at: 0.25 }), pisa('L', 0.295, 0.43), pisa('R', 0.42, 0.56), pisa('L', 0.55, 0.68), pisa('R', 0.68, 0.8)],
-      acentos: { drop: desce(0.07, 0.24, 0.42, 0.6, 0.12), abd: abre(0.1, 0.2, 0.3), roll: [[0.12, 0], [0.22, -0.08], [0.34, 0.04], [0.46, 0]] },
+      acentos: { drop: desce(0.07, 0.24, 0.42, 0.6, 0.12), abd: abre(0.1, 0.2, 0.12), roll: [[0.12, 0], [0.22, -0.08], [0.34, 0.04], [0.46, 0]] },
     },
     // O passe inteiro, só que o pé passa por cima da bola; e volta para pisar nela.
     finta_passe: {
@@ -157,7 +157,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // Puxa com a sola e, sem baixar o pé, o calcanhar joga a bola por trás da perna de apoio.
     puxada_calcanhar: {
       pes: [junto('L', 0.07, 0.465, 0.19, -0.22, 0.34, { yaw: 0, yaw1: -1.1 }), via('R', 0.3, 'bola', 0.06, 0.2, 0.22, { yaw: 0.8 }), pisa('R', 0.43, 0.565), pisa('L', 0.55, 0.69), pisa('R', 0.69, 0.82)],
-      acentos: { drop: desce(0.1, 0.32, 0.48, 0.7, 0.13), abd: abre(0.16, 0.36, 0.3), roll: [[0.24, 0], [0.34, 0.08], [0.48, 0]] },
+      acentos: { drop: desce(0.1, 0.32, 0.48, 0.7, 0.13), abd: abre(0.16, 0.36, 0.15), roll: [[0.24, 0], [0.34, 0.08], [0.48, 0]] },
     },
     // Muda de corredor sem frear: a sola arrasta e a parte de dentro do outro pé segura.
     troca_faixa: {
@@ -175,7 +175,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // Puxa a bola já virando por dentro dela, e o mesmo pé a leva para trás.
     puxada_giro: {
       pes: [junto('L', 0.05, 0.47, -0.03, -0.23, 0.18, { yaw: 0, yaw1: -1.3 }), pisa('R', 0.445, 0.575), pisa('L', 0.56, 0.7), pisa('R', 0.7, 0.83)],
-      acentos: { drop: desce(0.1, 0.32, 0.5, 0.74, 0.13), abd: abre(0.16, 0.36, 0.35) },
+      acentos: { drop: desce(0.1, 0.32, 0.5, 0.74, 0.13), abd: abre(0.16, 0.36, 0.2) },
     },
     // Prende a bola entre os pés e pula com ela.
     pulinho: {
@@ -216,13 +216,13 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // O pé leva a bola por trás da perna de apoio e, sem descer, a traz de volta com a parte de fora.
     abracadabra: {
       pes: [pisa('L', 0, 0.09), junto('L', 0.15, 0.36, 0.2, -0.09, 0.27, { yaw1: 0.4 }), pisa('R', 0.36, 0.49), pisa('L', 0.48, 0.61), pisa('R', 0.61, 0.74)],
-      acentos: { drop: desce(0.08, 0.26, 0.4, 0.58, 0.13), roll: [[0.1, 0], [0.22, -0.12], [0.34, 0.06], [0.48, 0]], sway: [[0.1, 0], [0.22, -0.14], [0.36, 0]], head: [[0.1, 0], [0.2, -0.35], [0.32, 0]], abd: [[0, 0], [0.16, 0.35], [0.36, 0.2], [0.5, 0]] },
+      acentos: { drop: desce(0.08, 0.26, 0.4, 0.58, 0.13), roll: [[0.1, 0], [0.22, -0.12], [0.34, 0.06], [0.48, 0]], sway: [[0.1, 0], [0.22, -0.14], [0.36, 0]], head: [[0.1, 0], [0.2, -0.35], [0.32, 0]], abd: [[0, 0], [0.16, 0.05], [0.36, 0.1], [0.5, 0]] },
     },
     elastico_triplo: {
       pes: [pisa('L', 0, 0.1, { s: -0.03 }), ap('L', 0.195, 0.44, 'corpo', 0.28, -0.34, { at: 0.195 }), pisa('R', 0.445, 0.58), pisa('L', 0.565, 0.7), pisa('R', 0.7, 0.83)],
       acentos: {
         drop: desce(0.08, 0.3, 0.48, 0.64, 0.12), roll: [[0.1, 0], [0.16, 0.1], [0.27, -0.12], [0.36, 0.04], [0.5, 0]], sway: [[0.1, 0], [0.17, 0.12], [0.28, -0.14], [0.42, 0]],
-        head: [[0.08, 0], [0.16, -0.3], [0.28, 0.4], [0.4, 0]], abd: [[0, 0], [0.12, 0.3], [0.36, 0.3], [0.5, 0]],
+        head: [[0.08, 0], [0.16, -0.3], [0.28, 0.4], [0.4, 0]], abd: [[0, 0], [0.12, 0.12], [0.36, 0.15], [0.5, 0]],
       },
     },
     // Rola e, na passada, o bico do outro pé a levanta por cima do bote.
@@ -244,14 +244,14 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
         rola(), pisa('R', 0.245, 0.33), ...contorno('L', 0.17, 0.325, 'emenda'), pisa('L', 0.325, 0.68, { at: 0.48, k: 0.8, s: -0.03, yaw: 0, yaw1: 1.8 }),
         pisa('R', 0.62, 0.73, { yaw: 2.4 }), pisa('L', 0.715, 0.865), pisa('R', 0.885, 1.02), pisa('L', 1.02, 1.15),
       ],
-      acentos: { drop: desce(0.07, 0.46, 0.68, 0.94, 0.13), abd: abre(0.38, 0.56, 0.35), lean: [[0.36, 0], [0.46, 0.05], [0.58, -0.08], [0.78, 0]] },
+      acentos: { drop: desce(0.07, 0.46, 0.68, 0.94, 0.13), abd: abre(0.38, 0.56, 0.18), lean: [[0.36, 0], [0.46, 0.05], [0.58, -0.08], [0.78, 0]] },
     },
     // O calcanhar manda a bola para trás e ele freia do outro lado dela, já se virando.
     calcanhar_vira: {
       pes: [
         junto('L', 0.02, 0.2, 0.05, -0.2, 0.18, { yaw1: 0.4 }), pisa('R', 0.265, 0.42, { yaw: 1, yaw1: 2.6 }), pisa('L', 0.42, 0.645), pisa('R', 0.685, 0.82), pisa('L', 0.82, 0.95),
       ],
-      acentos: { drop: desce(0.1, 0.34, 0.56, 0.78, 0.13), abd: [[0.06, 0], [0.2, 0.35], [0.4, 0.3], [0.58, 0]] },
+      acentos: { drop: desce(0.1, 0.34, 0.56, 0.78, 0.13), abd: [[0.06, 0], [0.2, 0.18], [0.4, 0.15], [0.58, 0]] },
     },
     // Toca para um lado e dá a volta inteira pelo outro, em passos curtos.
     vira_e_gira: {
@@ -263,7 +263,7 @@ export function planosNovos({ ap, pisa, junto, via, desce, contorno, abre }) {
     // Elástico que não sai: a volta passa a bola por trás da perna de apoio.
     elastico_corte: {
       pes: [pisa('L', 0, 0.16, { s: -0.03 }), junto('L', 0.225, 0.43, 0.18, -0.06, 0.4, { yaw1: -1.2 }), pisa('R', 0.37, 0.5), pisa('L', 0.51, 0.64), pisa('R', 0.64, 0.77)],
-      acentos: { drop: desce(0.08, 0.26, 0.44, 0.66, 0.13), roll: [[0.12, 0], [0.22, 0.12], [0.34, -0.04], [0.46, 0]], sway: [[0.12, 0], [0.22, 0.14], [0.36, 0]], head: [[0.1, 0], [0.2, 0.35], [0.34, 0]], abd: [[0, 0], [0.14, 0.3], [0.34, 0.25], [0.5, 0]] },
+      acentos: { drop: desce(0.08, 0.26, 0.44, 0.66, 0.13), roll: [[0.12, 0], [0.22, 0.12], [0.34, -0.04], [0.46, 0]], sway: [[0.12, 0], [0.22, 0.14], [0.36, 0]], head: [[0.1, 0], [0.2, 0.35], [0.34, 0]], abd: [[0, 0], [0.14, 0.12], [0.34, 0.12], [0.5, 0]] },
     },
     // O calcanhar passa a bola pela frente e o corpo gira por trás dela até reencontrá-la.
     giro_toque: {

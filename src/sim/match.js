@@ -833,24 +833,31 @@ export class Match {
   // adianta a bola para onde aponta, e só isso. A direção de um drible é em relação ao corpo; no meio de outro, a
   // como ele vai sair. Com o passe ainda a caminho, já vale para o primeiro toque.
   leDrible(p, input, moving, ang) {
-    const G = this.gesto, pode = p.role !== 'GK' && !this.setPieceLock(p), vem = pode && !this.owner && this.passTarget === p;
+    const G = this.gesto, pode = !naMao(p) && !this.setPieceLock(p), vem = pode && !this.owner && this.passTarget === p;
     contaTempos(G, input, this.tick);
     if (!vem && !(pode && this.owner === p)) { largaGesto(G, input); p.adiCmd = 0; G.rosto = G.simples = null; return null; }
     const S = p.action === 'skill' ? p.sk : null, sai = S ? p.skillH0 + S.def.saida.rumo * (S.opts.espelho ? -1 : 1) : p.facing;
     const ar = !!S && (S.def.noAr === true || S.def.noAr === 'sai'), pe = ar ? toquesDe(S.def, S.opts).pop() : null;
     const c = { tick: this.tick, ref: sai, facing: p.facing, v: p.speed, estrelas: p.stars || 3, peBom: (pe ? pe.pe : p.foot) === 'L' ? -1 : 1, ar, le: 0, quadra: !!this.rua, r3: !!this.rua && !this.podeEsquentar(p.team) };
-    const cmd = leGesto(G, input, c);
+    // Quem decide é o RT na hora do empurrão: com ele, a bola é adiantada; sem ele é drible, mesmo que ele corra logo
+    // em seguida. Só que o gatilho demora a voltar: solto quase junto, com a bola ainda no pé, era drible.
+    const rt = input.sprint && !ar, soltou = G.tapa && !rt, junto = soltou && p.adiCmd > 0 && p.adiCmd < 3 && this.tick - p.adiEm <= ADIANTA.junto, feito = junto ? G.feito : null;
+    if (soltou) { G.tapa = false; if (junto) p.adiCmd = 0; else G.limpa(); }
+    const cmd = leGesto(G, input, c) || feito;
     if (p.adiCmd) {
       // (Segurando, o tapa é comprido; e até sair do pé a direção ainda acompanha o analógico.)
       if (G.fora) { p.adiA = Math.atan2(input.aimZ, input.aimX); if (p.adiCmd < 3 && this.tick - p.adiEm >= ADIANTA.segura) p.adiCmd = 2; }
       if (this.tick - p.adiEm > PLAYER.guardaMax || p.kick) p.adiCmd = 0;
     }
-    if (input.sprint && !ar) {
-      if (G.novo) this.pedeAdianta(p, G.novo.sozinho && Math.hypot(p.wishX, p.wishZ) > 0.3 ? Math.atan2(p.wishZ, p.wishX) : G.novo.ang);
-      G.limpa();
+    if (G.novo) {
+      if (rt && G.tapa && !p.adiCmd) { G.W = G.W.slice(-1); G.peso = 0; } // (o empurrão que já virou tapa não conta no desenho deste)
+      G.tapa = rt; G.feito = null;
+      if (rt) this.pedeAdianta(p, G.novo.sozinho && Math.hypot(p.wishX, p.wishZ) > 0.3 ? Math.atan2(p.wishZ, p.wishX) : G.novo.ang);
     }
-    if (vem) return this.leEsperando(p, input, input.sprint ? null : cmd, moving, ang);
-    const pede = leBotoes(G, input, c) || (this.rua && !ar ? this.dribleSimples(p, input, moving, ang) : null) || (input.sprint && !ar ? null : cmd);
+    if (G.tapa && cmd) G.feito = cmd; // (fica guardado: se o RT soltar já, é este)
+    const quer = G.tapa ? null : cmd;
+    if (vem) return this.leEsperando(p, input, quer, moving, ang);
+    const pede = leBotoes(G, input, c) || (this.rua && !ar ? this.dribleSimples(p, input, moving, ang) : null) || quer;
     if (pede && pede.id === 'ajeita') { p.adiCmd = 3; p.adiA = pede.ang; p.adiEm = this.tick; return null; }
     return pede;
   }
