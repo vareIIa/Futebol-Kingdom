@@ -1,5 +1,5 @@
-// Defesa: bote (cutucada ou bloqueio), carrinho, o tropeço de quem levou o
-// desarme, levantar do chão, cercar, disputa de ombro e proteção de bola.
+// Defesa: bote (cutucada ou bloqueio), o tropeço de quem levou o desarme, cercar,
+// disputa de ombro e proteção de bola. (O carrinho é de carrinho.js.)
 //
 // Estado novo da simulação (pode ainda não existir: ausente = falso/neutro):
 // p.tackleKind ('poke' | 'block'), p.tackleWon, p.duel/p.duelSide, p.jockey, p.shield.
@@ -53,29 +53,6 @@ const TACKLES = {
       yawP: [[-0.12, 0], [0, 0.12], [0.12, 0.08]],
     } },
 };
-
-// Levantar do carrinho (0,55 s, em segundos desde o começo da recuperação):
-// deitado → senta apoiando a mão → agacha com uma perna por baixo → em pé.
-const GETUP_SLIDE = { lag: { legs: 0, hips: 0, torso: 0.03, arms: 0.02, head: 0.03 }, fade: [0.001, 0.12],
-  set: {
-    lean: [[0, 1.15], [0.12, 0.6], [0.26, -0.15], [0.4, -0.3], [0.55, -0.05]],
-    drop: [[0, 0.62], [0.12, 0.5], [0.26, 0.34], [0.4, 0.14], [0.55, 0]],
-    thL: [[0, 0.7], [0.15, 1.1], [0.28, 1.2], [0.42, 0.5], [0.55, 0.05]],
-    knL: [[0, -1.55], [0.15, -2.0], [0.28, -2.1], [0.42, -1.0], [0.55, -0.25]],
-    thR: [[0, 1.0], [0.15, 0.9], [0.28, 0.2], [0.42, 0.1], [0.55, 0]],
-    knR: [[0, -0.05], [0.15, -0.6], [0.28, -1.5], [0.42, -0.7], [0.55, -0.2]],
-    shL: [[0, -0.9], [0.12, -1.1], [0.26, -0.5], [0.4, 0.3], [0.55, 0.1]],
-    shR: [[0, -0.5], [0.15, 0.1], [0.3, 0.5], [0.55, 0.1]],
-    elL: [[0, 0.5], [0.2, 0.2], [0.55, 0.5]], elR: [[0, 0.5], [0.55, 0.5]],
-    abd: [[0, 0.34], [0.3, 0.3], [0.55, 0.15]],
-    nod: [[0, -0.5], [0.2, -0.2], [0.55, 0]],
-    twist: [[0, 0.2], [0.2, 0.1], [0.55, 0]],
-    // Perna de baixo deitada de lado (como no carrinho) e voltando para baixo do corpo.
-    hxL: [[0, 0.38], [0.15, 0.36], [0.3, 0.28], [0.45, 0.14], [0.55, 0]],
-    hyL: [[0, -0.35], [0.15, -0.3], [0.3, -0.18], [0.45, -0.06], [0.55, 0]],
-    hxR: [[0, 0.06], [0.3, 0.03], [0.55, 0]],
-  },
-  add: { roll: [[0, -0.22], [0.15, -0.16], [0.3, -0.04], [0.55, 0]] } };
 
 const PRESSA = 2.2; // o gesto pode se adiantar para alcançar o contato, até isso vezes o tempo real
 
@@ -135,20 +112,6 @@ export function defensePose(v, t, ka, hasBall, ball) {
   if (p.mood === 'caiu') return; // no chão pela falta: react.js (fallPose)
   if (p.action === 'tackle') {
     tacklePose(v, t, ka, ball);
-  } else if (p.action === 'slide') {
-    // Carrinho: o corpo desce de lado ao entrar, desliza deitado e a perna de
-    // baixo dobra; os braços apoiam para trás.
-    const e = smooth(0, 0.28, ka);
-    // (Com o tronco deitado para trás, a perna da frente fica rente ao chão.)
-    t.thR = lerp(t.thR, 1.0, e); t.knR = lerp(t.knR, -0.05, e); t.thL = lerp(t.thL, 0.7, e); t.knL = lerp(t.knL, -1.55, e);
-    t.lean = 1.15 * e; t.drop = 0.62 * e; t.shL = -0.9 * e; t.shR = -0.5 * e; t.elL = t.elR = 0.5; t.abd = 0.5 * e; t.twist = 0.2 * e;
-    t.nod = -0.5 * e;
-    // A perna de baixo deita de lado (joelho para fora, coxa aberta) e o corpo
-    // apoia sobre ela: sem isso a canela dobrada passava por dentro da outra
-    // perna e os calções se cruzavam na vista de 3/4.
-    // (Giro da coxa para dentro: com o joelho dobrado é o que leva a canela para fora.)
-    t.hxL = lerp(t.hxL, 0.38, e); t.hyL = lerp(t.hyL, -0.35, e); t.hxR = lerp(t.hxR, 0.06, e);
-    t.roll -= 0.22 * e;
   } else if (p.action === 'stun' && (v.actT0 || 0) >= 0.6) {
     // Levou o carrinho: tropeça, vai ao chão num joelho e numa mão, e levanta
     // empurrando o chão (a perna da frente sustenta, o tronco sobe por último).
@@ -176,10 +139,8 @@ export function defensePose(v, t, ka, hasBall, ball) {
   } else if (p.action === 'stun') {
     tropeco(v, t, ka);
   } else if (p.action === 'recover') {
-    if (v.actFrom === 'slide') {
-      // A linha do tempo é de 0,55 s: esticada ou encolhida para a duração real.
-      applyGesture(t, GETUP_SLIDE, 0.55 * ka, 1, 1, v.style.lag);
-    } else if (v.actFrom === 'tackle') {
+    if (v.actFrom === 'slide') return; // (o carrinho e o levantar dele: carrinho.js)
+    if (v.actFrom === 'tackle') {
       tackleRecover(v, t, ka, hasBall);
     } else if (p.foolT > 0 || (v.fool && v.fool.id === v.actStart)) {
       foolPose(v, t, ka);

@@ -420,7 +420,7 @@ export function feetAndHeight(v, alpha, dt, hasBall, ball) {
     // No ar (mergulho, salto) ou levantando: a altura vem da pose, suavizada.
     const r = p.action === 'dive' || p.action === 'queda' || (v.gk && p.downT > 0) ? 60 : 22; // (a queda do goleiro já é a da gravidade)
     // (Indo na bola pelo ar a altura é exata: ele tem hora marcada com ela. Saltando na festa do gol, também, entrando em 0,08 s: layers.js.)
-    body.y = voando(p) || v.aq ? t.fly : body.y + (t.fly - body.y) * Math.max(v.exato ? v.exatoK : 0, 1 - Math.exp(-r * dt));
+    body.y = voando(p) || v.aq || v.chao ? t.fly : body.y + (t.fly - body.y) * Math.max(v.exato ? v.exatoK : 0, 1 - Math.exp(-r * dt));
     v.airborne = true;
   } else if (pouso) body.y = ground;
   else if (v.airborne && Math.abs(body.y - ground) > 0.03) {

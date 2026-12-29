@@ -164,7 +164,7 @@ export function locomotion(v, dt, alpha, ph, hasBall) {
     + (0.02 * back + 0.035 * lat * (1 - back)) * wg;
   // (De lado os pés já se afastam a cada passo: a base larga ali só baixaria o quadril.)
   // (O goleiro atento desliza de lado sem juntar os pés.)
-  const gkA = gk ? smooth(0.03, 0.5, v.gk ? v.gk.al * (1 - 0.6 * v.gk.hold) : 1) : 0;
+  const gkA = gk && v.gk ? smooth(0.03, 0.5, v.gk.al * (1 - 0.6 * v.gk.hold)) : 0;
   const gkL = gkA * (v.gk ? 1 - v.gk.hold : 1) * (1 - run * (1 - lat));
   const halfW = lerp(0.085, 0.07, run) + st.width + 0.02 * (1 - lat) * lowW + 0.1 * gkL;
   // Quanto do apoio fica atrás do corpo: ele pisa perto e empurra longe.
@@ -430,7 +430,7 @@ function pesDeGesto(v, q, dt) {
   // (Correndo, a passada segue por baixo do chute: é ela que dá a altura do quadril, passos.js.)
   // (Batido parado, os pés são dele até o fim, mesmo que o corpo já comece a sair.)
   q.preso = !!(chute && !v.kk.anda && (v.standing || v.kk.run < 0.15) || drible || aq);
-  if (v.pePreso && !chute && !drible && !aq) pesDaqui(v); // (o gesto acabou: o pé que ficou no ar desce de onde está)
+  if (v.pePreso && !chute && !drible && !aq) { pesDaqui(v); v.soltou = true; } // (o gesto acabou: o pé que ficou no ar desce de onde está)
   v.pePreso = !!(chute && !v.chutePousou || drible || aq);
   if (!q.preso) return;
   for (let i = 0; i < 2; i++) {

@@ -31,6 +31,7 @@ import { aquecePose } from './gestures/aquece.js';
 import { afterPose } from './gestures/after.js';
 import { acroPose } from './gestures/acro.js';
 import { quedaPose } from './gestures/queda.js';
+import { carrinhoPose } from './gestures/carrinho.js';
 import { gkThrow, keeperAir, keeperBall, keeperStance } from './gestures/keeper.js';
 import { cabecaEmPe } from './gestures/aerial.js';
 import { controlPose } from './gestures/dominio.js';
@@ -79,6 +80,18 @@ export class PlayerView {
     this.exprS = { open: 0, raise: 0, frown: 0, smile: 0, on: 0 }; // rosto pedido por um gesto (body/index.js)
 
     this.clock = player.id; this.restT = 0; this.off = false;
+    // Espera: cada jogador tem o seu ritmo (semente pelo id) para não ficarem iguais.
+    this.seed = (player.id * 2654435761) >>> 0;
+    this.stagger = (this.rand() - 0.5) * 0.14;
+    this.zera();
+    // Fica quando a pose recomeça (renasce): o que ele é, e o que a cena guarda dele (fsSlot: a sombra dos pés).
+    PlayerView.fixos ||= new Set([...Object.keys(this), 'abrigo', 'menu', 'menuProp', 'fsSlot', 'legs', 'bracos', 'jt']);
+    scene.add(this.root);
+  }
+
+  // O que passa de um quadro para o outro, como em quem acabou de entrar em campo, em pé.
+  zera() {
+    const player = this.p;
     this.target = {}; this.loco = {}; this.cur = null; this.d = null;
     // Estado da locomoção
     this.sp = 0; this.uF = 1; this.uS = 0; this.intent = 0;
@@ -88,15 +101,19 @@ export class PlayerView {
     this.plant = [{ x: 0, z: 0 }, { x: 0, z: 0 }]; this.planted = false;
     this.stepI = -1; this.stepA = 0; this.stepSX = 0; this.stepSZ = 0;
     this.feet = [{ f: 0, s: 0, y: FOOT, pitch: 0, mix: 0, wc: 1 }, { f: 0, s: 0, y: FOOT, pitch: 0, mix: 0, wc: 1 }];
-    // Espera: cada jogador tem o seu ritmo (semente pelo id) para não ficarem iguais.
-    this.seed = (player.id * 2654435761) >>> 0;
     this.idleT = 1 + this.rand() * 3; this.idleMode = 0; this.idleShift = 0;
-    this.stagger = (this.rand() - 0.5) * 0.14;
     this.reachW = [0, 0];
     // Pesos das posturas contínuas (entram e saem suavizados).
     this.jockW = 0; this.duelW = 0; this.shieldW = 0; this.callW = 0; this.callK = 3; this.idleW = 0; this.backW = 0;
     this.lockW = 0; this.lastActT = 0; this.idleName = ''; this.chargeW = 0; this.controlled = false;
-    scene.add(this.root);
+  }
+
+  // A simulação o pôs parado noutro lugar, ou virado para outro lado (falta, saída, escanteio): a passada, as
+  // molas e o gesto que ele fazia eram de lá. Recomeça em pé aqui; levados junto, as pernas saíam atrás do
+  // corpo, girando, por vários quadros.
+  renasce() {
+    for (const k of Object.keys(this)) if (!PlayerView.fixos.has(k)) this[k] = undefined;
+    this.zera(); this.inr.reset(); this.hands = makeHands();
   }
 
   rand() {
@@ -232,6 +249,7 @@ export class PlayerView {
     cabecaEmPe(this, t);
     acroPose(this, t, dt, ball); // bicicleta, tesoura, peixinho, cabeceio
     quedaPose(this, t, ball); // caiu ao bater na bola, ou vindo do ar
+    carrinhoPose(this, t, dt, ball); // desliza sentado e levanta
     aquecePose(this, t, dt); // antes do apito: pula, alonga
     return m;
   }
@@ -243,12 +261,14 @@ export class PlayerView {
 
   update(alpha, dt, controlled, hasBall, ball) {
     const p = this.p;
+    // (Reposto no meio do passo, ele aparece lá de uma vez, sem cruzar o campo.)
+    if (Math.hypot(p.x - p.px, p.z - p.pz) > 0.5) alpha = 1;
     this.root.position.set(p.px + (p.x - p.px) * alpha, 0, p.pz + (p.z - p.pz) * alpha);
     this.root.rotation.y = -lerpAngle(p.pFacing, p.facing, alpha);
     this.ring.visible = controlled;
     this.controlled = controlled;
     // Pose de menu (vitrine, entrada em campo): corpo parado, sem corrida nem gestos (gestures/menu.js).
-    if (p.menuPose) { menuUpdate(this, dt); return; }
+    if (p.menuPose) { this.onde = null; menuUpdate(this, dt); return; }
     if (this.menu) this.leaveMenu();
     // Outro entrou no lugar dele (substituição): corre do jeito dele.
     if (p.attrs !== this.notas) { this.notas = p.attrs; Object.assign(this.style, estiloDe(p)); this.inr.ajusta(this.style); }
@@ -260,6 +280,10 @@ export class PlayerView {
       this.off = true;
     } else this.off = false;
     dt = this.restT; this.restT = 0;
+    // Onde ele estava no quadro anterior: parado, ninguém anda nem vira tanto num quadro só.
+    const O = this.onde, X = this.root.position, rumo = -this.root.rotation.y;
+    if (O && p.speed < 0.5 && (Math.hypot(X.x - O.x, X.z - O.z) > Math.max(0.4, 14 * dt) || Math.abs(angleDiff(O.a, rumo)) > Math.max(0.9, 26 * dt))) this.renasce();
+    this.onde = O || {}; this.onde.x = X.x; this.onde.z = X.z; this.onde.a = rumo;
 
     this.hl.w = 0; this.hl.l = this.hl.r = 1;
     this.solve(dt, alpha, hasBall, ball);

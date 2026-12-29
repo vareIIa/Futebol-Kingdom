@@ -267,7 +267,7 @@ export function passos(v, dt, q) {
         if (vem > 0) T = Math.min(T, Math.max(0.03, 3 * (X * X + Z * Z) / vem));
       }
       // (E a perna não estica de um golpe quando o ritmo acelera com o pé lá em cima.)
-      if (!Tq && !q.parado) T = Math.max(T, (o.r[3] - FOOT) / 2.6);
+      if (!Tq) T = Math.max(T, (o.r[3] - FOOT) / (q.parado ? 1.9 : 2.6));
       const D = q.parado ? repouso(v, i, T, q) : alvo(v, i, T, Ts, q);
       // (Antes de descer, com o corpo freando de repente: pisa mais à frente, onde o embalo o deixa.)
       if (!Tq && !o.novo && !desce && !q.parado) {
@@ -307,7 +307,8 @@ export function passos(v, dt, q) {
       curva(o.r, o.u, 2, o.Y, 0, T, dt);
       // Altura, em três tempos: o calcanhar sobe atrás do corpo com o joelho dobrando; a perna passa
       // dobrada por baixo do quadril, já descendo; e estica à frente para pisar.
-      const todo = T / Math.max(1e-3, 1 - o.a), a1 = q.parado ? 0.38 : q.a1, a2 = q.parado ? a1 : q.a2, chao = FOOT + tipY(Math.max(0, -o.pl)) + calcY(Math.max(0, o.pl));
+      // (Parado e com o pé largado lá no alto por um chute desfeito: ele cai primeiro, com o joelho abrindo.)
+      const todo = T / Math.max(1e-3, 1 - o.a), a1 = q.parado ? (o.y0 > FOOT + 0.12 ? 0.62 : 0.38) : q.a1, a2 = q.parado ? a1 : q.a2, chao = FOOT + tipY(Math.max(0, -o.pl)) + calcY(Math.max(0, o.pl));
       // (E não sobe mais do que dá tempo: no passo curto e rápido o pé vai baixo.)
       const h1 = q.parado ? FOOT + 0.07 : Math.max(chao + 0.02, Math.min(FOOT + q.lift, (o.y0 || FOOT) + 2.6 * a1 * todo));
       if ((a1 - o.a) * todo > 0.008) curva(o.r, o.u, 3, h1, 0, (a1 - o.a) * todo, dt);
@@ -497,10 +498,11 @@ function pisa(v, i, x, z, yaw) {
   v.plantYaw[i] = yaw;
 }
 
-// Rumo do pé desenhado (sem a abertura natural da ponta).
+// Rumo do pé desenhado (sem a abertura natural da ponta). Com ele armado atrás, a ponta aponta para o chão
+// ou para trás e não diz mais o rumo: quem diz é o eixo de lado do pé, que continua deitado.
 function rumoDoPe(v, i) {
-  const e = (i ? v.legR : v.legL).ankle.matrixWorld.elements;
-  return Math.atan2(e[2], e[0]) - (i ? 1 : -1) * v.style.toeOut;
+  const e = (i ? v.legR : v.legL).ankle.matrixWorld.elements, lado = Math.atan2(-e[8], e[10]);
+  return lado + angleDiff(lado, Math.atan2(e[2], e[0])) * smooth(0.4, 0.8, e[5]) - (i ? 1 : -1) * v.style.toeOut;
 }
 
 // Fase em que o pé i pisou por último (contando a de agora).
@@ -536,6 +538,10 @@ export function pesDaqui(v) {
       const g = v.gaitTmp[i]; g.st = 1; g.y = a.y; g.pitch = Math.asin(clamp(e[1], -0.95, 0.3)); g.pv = g.vy = g.vp = 0;
       continue;
     }
+    // (No ar, a coxa segue no giro em que estava: a bacia ainda volta do gesto, e o joelho não vira por ela.
+    // E o comprimento da perna e a ponta do pé de um quadro atrás não são os da passada que corria por baixo.)
+    if (v.cur) v.plantYaw[i] = v.hipYaw + (i ? 1 : -1) * (v.cur[i ? 'hyR' : 'hyL'] - v.style.toeOut);
+    if (v.pernaD) { v.pernaD[i] = 0; v.pontaP[i] = Math.asin(clamp(e[1], -0.95, 0.95)); }
     decola(v, i, q, a.x, a.z, a.y, Math.asin(clamp(e[1], -0.95, 0.95)));
     // (Quem está quase pisando desce, não sobe de novo; mas só se já está à frente.)
     const f = (a.x - q.rx) * Math.cos(q.yaw) + (a.z - q.rz) * Math.sin(q.yaw);

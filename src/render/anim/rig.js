@@ -279,7 +279,7 @@ export function groundBoots(v) {
     if (lo0 > alto) continue; // pé no ar: fica como a pose quis
     // Perto do chão, a sola fica nivelada de lado (com a perna aberta ou o corpo
     // deitado, a quina da chuteira entrava na grama).
-    const sola = smooth(0.05, 0.45, an.matrixWorld.elements[5]), wl = smooth(alto, 0.015, lo0) * sola;
+    const sola = smooth(0.05, 0.45, an.matrixWorld.elements[5]) * (1 - (v.deitado ? v.deitado[i] : 0)), wl = smooth(alto, 0.015, lo0) * sola;
     if (sola <= 0) continue;
     const dy = (y[0] + y[2] - y[1] - y[3]) / 2;
     const th = Math.asin(clamp(dy / 0.11, -0.8, 0.8)) * wl;

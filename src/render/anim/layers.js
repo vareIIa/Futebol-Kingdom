@@ -20,6 +20,7 @@ const PERNA_E = ['thL', 'knL'], PERNA_D = ['thR', 'knR'], PERNAS = ['thL', 'knL'
 // (Cabeceio sem salto: o corpo é do gesto, e as pernas, da passada.)
 const CABECA = ['lean', 'nod', 'head', 'twist', 'yawP', 'roll', 'sway', 'pitch', 'fwdS', 'shift', 'drop', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA'];
 
+const PERNA_TODA = [...PERNAS, 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR'];
 const EXATO = new Set([...PERNAS, 'hyL', 'hyR', 'anL', 'anR', 'amL', 'amR', 'lean', 'roll', 'twist', 'yawP', 'drop', 'shift', 'fwdS']);
 const CIMA = new Set(['lean', 'arco', 'twist', 'yawP', 'sway', 'roll', 'head', 'nod', 'shL', 'shR', 'elL', 'elR', 'twL', 'twR', 'abd', 'abA']);
 
@@ -42,12 +43,14 @@ export function blendPose(v, dt, hasBall) {
   // Saída do drible: a partir do quadro seguinte a passada já conta com os pés onde ele
   // os deixou (handFeetToLoco); a diferença das pernas, somada de novo, os tirava do lugar.
   if (v.pesDados > 0 && --v.pesDados === 0) for (const key of PERNAS) d[key] = dv[key] = 0;
+  // (Chute desfeito no meio: a passada deste quadro já parte da perna desenhada.)
+  if (v.soltou) { v.soltou = false; for (const key of PERNA_TODA) d[key] = dv[key] = 0; }
   // Gesto que já parte da pose em que o corpo estava e devolve à corrida no fim (chute,
   // kick.js; drible, skill.js): suavizar de novo só atrasaria o chicote e tiraria o pé da
   // bola. (No voleio, só a perna do chute; no drible, as pernas do modo cheio são de contact.js.)
   // (Caindo depois do chute e finalizando no ar, idem: queda.js e acro.js partem da pose
   // desenhada e mandam no corpo todo.)
-  const direto = p.action === 'queda' || voando(p) ? POSE_KEYS : p.action === 'header' ? CABECA : p.kickT > 0 && v.kickOn ? (v.kk && v.kk.on ? KICK_KEYS : p.kickFoot === 1 ? PERNA_D : PERNA_E)
+  const direto = p.action === 'queda' || voando(p) || v.chao ? POSE_KEYS : p.action === 'header' ? CABECA : p.kickT > 0 && v.kickOn ? (v.kk && v.kk.on ? KICK_KEYS : p.kickFoot === 1 ? PERNA_D : PERNA_E)
     : sk && !sai ? (sk.cheio ? SKILL_KEYS : SKILL_UPPER) : null;
   // Gesto da comemoração que tem as pernas (celebrate.js): o que mexe nos pés sai sem atraso, entrando em 0,12 s.
   const ex = v.exatoK = v.exato ? Math.min(1, (v.exatoK || 0) + dt / 0.12) : 0;
